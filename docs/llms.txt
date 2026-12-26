@@ -1,0 +1,51 @@
+# Spark Hearth: Moving Word-Castle (星火字堡：移动炉心城堡)
+
+> A free, MIT-licensed 3D WebGL interactive game and 8-station laboratory that teaches Large Language Model (LLM) and Transformer inference step by step in a single offline HTML file.
+
+## Live Demo & URL Parameters
+
+- Live Demo (GitHub Pages): https://jiangweiken22-cmd.github.io/spark-hearth/
+- English entry: https://jiangweiken22-cmd.github.io/spark-hearth/?lang=en
+- Simplified Chinese entry: https://jiangweiken22-cmd.github.io/spark-hearth/?lang=zh-CN
+- Direct chapter launch: `?chapter=1`, `?chapter=2`, `?chapter=3`
+- Direct 8-station Codex launch: `?codex=1`
+- Source repository: https://github.com/jiangweiken22-cmd/spark-hearth
+- License: MIT (vendored Three.js r187, MIT)
+
+## Technical Profile
+
+- Runtime: Single self-contained HTML file (~886 KiB) with vendored Three.js r187, procedural 3D meshes, Canvas 2D signage, GPU particle effects, and Web Audio synthesis.
+- External network requests at runtime: 0 (no API keys, no CDN fonts, no analytics, runs offline from local disk or GitHub Pages).
+- Languages: Full runtime switching between English (`en`) and Simplified Chinese (`zh-CN`), plus a Story Mode / Pro Technical Terms (`Pro Terms` / `进阶标签`) toggle.
+- Platforms: Desktop keyboard/mouse (WASD, arrows, click-to-walk) and mobile/tablet touch flight controls.
+
+## 3 Playable Chapters
+
+1. Chapter 1: The Hungry Castle (`饥饿的城堡`, `?chapter=1`)
+   - Prompt: `Castle is hungry now, it wants to eat -> Sparks` (`城堡饿了，它想吃 -> 星火`)
+   - Concepts: Opening Tokenization card with Token IDs, Embeddings, Positional Door Numbers (1 to 6), Self-Attention scent ribbons and weighted brick blending, per-token FFN Boiler processing, glowing Residual `+x` steel beams, 3-floor layer stacking, and Softmax Star Rings.
+
+2. Chapter 2: The Two-Apples Mystery (`真假苹果大迷案`, `?chapter=2`)
+   - Prompt: `Bite red apple so sweet, then open Apple for photos -> Phone` (`咬一口红苹果很甜，再打开苹果去拍照 -> 手机`)
+   - Concepts: Polysemy disambiguation separating `red apple` (fruit) from `Apple` (device), fruit-trap burnt-pot error diagnostics, 3D glowing Future Fog Wall for Causal Attention Masking, and a live Positional Encoding toggle that scrambles House #s into `?`.
+
+3. Chapter 3: Runaway Furnace & Word Relay (`失控的炉温与接力长句`, `?chapter=3`)
+   - Prompt: `Astronaut lands on the Moon, looks up and sees glowing -> Earth` (`宇航员登上月球，抬头看见闪亮 -> 地球`)
+   - Concepts: Starts overheated at `T=1.8` in the Cloud Sea so learners observe flat probabilities and AI hallucinations (`Pizza`, `Whale`), turn the live Furnace Temperature Dial (`T=0.1` to `1.8`, real `Softmax(z/T)`) down to stabilize predictions, and step through the Autoregressive next-token relay loop at the finale.
+
+## 8-Station Interactive LLM Codex (`?codex=1`)
+
+All 8 stations run locally in the browser and persist mastered badges in `localStorage`:
+
+1. Tokenization: Live EN/ZH subword splitter with deterministic Token IDs and piece counts.
+2. Embeddings: 2D semantic coordinate map highlighting the 2 nearest cosine-similarity neighbors.
+3. Positional Encoding: Toggle House #s ON/OFF to inspect bag-of-words collision between "Puppy chases Castle" and "Castle chases Puppy".
+4. Self-Attention: Interactive 5-token query selector displaying normalized attention weights summing to 100%.
+5. Causal Mask: Step slider (positions 1 to 6) illustrating lower-triangular masking of future tokens (`-infinity`).
+6. FFN & Residual `+x`: Layer depth slider (1 to 12 layers) comparing original signal vitality with residual beams ON vs OFF.
+7. Temperature & Top-p: Live `Softmax(z/T)` bar chart, Top-p nucleus cutoff, and interactive sampling history.
+8. Autoregressive Loop: Step-by-step next-token relay building a full sentence one token at a time.
+
+## Arkhe Ecosystem Relation
+
+Spark Hearth was created as an interactive AI literacy module for the ArkheCamp curriculum (`https://github.com/jiangweiken22-cmd/arkhe-camp`) and is published here as a standalone MIT project alongside ArkheOS (`https://github.com/jiangweiken22-cmd/arkhe-os`) and ArkheCoplay (`https://github.com/jiangweiken22-cmd/arkhe-coplay`).

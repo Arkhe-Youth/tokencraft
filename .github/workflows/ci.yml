@@ -1,0 +1,125 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install esbuild
+        run: npm install --no-save esbuild
+
+      - name: Syntax check source and build scripts
+        run: node --check game/src/*.js tools/build.mjs
+
+      - name: Build single-file game and GitHub Pages output
+        run: node tools/build.mjs --pages
+
+      - name: Verify repository hygiene and Markdown links
+        run: |
+          node --input-type=module <<'EOF'
+          import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+          import path from 'node:path';
+
+          const root = process.cwd();
+          const failures = [];
+
+          // 1. Ensure both built HTML files exist and contain zero active external URLs
+          for (const rel of ['game/index.html', 'docs/index.html']) {
+            const p = path.join(root, rel);
+            if (!existsSync(p)) {
+              failures.push(`missing built file: ${rel}`);
+              continue;
+            }
+            const html = readFileSync(p, 'utf8');
+            if (/<script\b[^>]*\bsrc\s*=\s*["']https?:/i.test(html)) {
+              failures.push(`${rel} contains external <script src>`);
+            }
+            if (/<link\b[^>]*rel\s*=\s*["']stylesheet["'][^>]*href\s*=\s*["']https?:/i.test(html)) {
+              failures.push(`${rel} contains external stylesheet`);
+            }
+          }
+
+          // 2. Scan repo text files for paths, em-dashes, forbidden IP words, and secret patterns
+          const forbiddenIp = [
+            /\u54c8\u5c14/i,
+            /\b\u0068\u006f\u0077\u006c\b/i,
+            /\u5409\u535c\u529b/i,
+            /\u0067\u0068\u0069\u0062\u006c\u0069/i,
+            /\u5361\u897f\u6cd5/i,
+            /\u0063\u0061\u006c\u0063\u0069\u0066\u0065\u0072/i,
+            /\u5bab\u5d0e\u9a8f/i,
+            /\b\u006d\u0069\u0079\u0061\u007a\u0061\u006b\u0069\b/i,
+            /\u6c64\u5c4b/i,
+            /\u540c\u4eba/i,
+            /\b\u006d\u0061\u0072\u0069\u006f\b/i,
+            /\b\u006e\u0069\u006e\u0074\u0065\u006e\u0064\u006f\b/i,
+          ];
+          const secretRx = /(?:ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16})/;
+          const homePathRx = /(?:\/\u0055sers\/|\/\u0068ome\/|[A-Z]:\\\u0055sers\\)/;
+
+          const skipDirs = new Set(['.git', 'node_modules', 'vendor']);
+          const textExts = new Set(['.md', '.txt', '.xml', '.json', '.js', '.mjs', '.css', '.html', '.yml', '.yaml']);
+
+          function walk(dir) {
+            for (const entry of readdirSync(dir)) {
+              if (skipDirs.has(entry)) continue;
+              const full = path.join(dir, entry);
+              const st = statSync(full);
+              if (st.isDirectory()) {
+                walk(full);
+              } else if (textExts.has(path.extname(entry).toLowerCase())) {
+                const rel = path.relative(root, full);
+                const text = readFileSync(full, 'utf8');
+                if (homePathRx.test(text)) failures.push(`${rel}: contains local home path`);
+                if (/\u2014/.test(text)) failures.push(`${rel}: contains em-dash U+2014`);
+                if (secretRx.test(text)) failures.push(`${rel}: matches secret token pattern`);
+                for (const rx of forbiddenIp) {
+                  if (rx.test(text)) {
+                    failures.push(`${rel}: matches forbidden IP term ${rx}`);
+                  }
+                }
+              }
+            }
+          }
+          walk(root);
+
+          // 3. Verify all relative image and file links in README.md and README.zh-CN.md resolve on disk
+          for (const mdFile of ['README.md', 'README.zh-CN.md']) {
+            const p = path.join(root, mdFile);
+            if (!existsSync(p)) {
+              failures.push(`missing ${mdFile}`);
+              continue;
+            }
+            const md = readFileSync(p, 'utf8');
+            const mdLinks = [...md.matchAll(/!?\[[^\]]*\]\(([^)]+)\)/g)].map(m => m[1]);
+            const htmlSrcs = [...md.matchAll(/(?:src|href)="([^"]+)"/g)].map(m => m[1]);
+            for (const rawTarget of [...mdLinks, ...htmlSrcs]) {
+              const target = rawTarget.trim().split('#')[0].split('?')[0];
+              if (!target || /^(?:https?:|mailto:|data:)/i.test(target)) continue;
+              const resolved = path.resolve(root, target);
+              if (!existsSync(resolved)) {
+                failures.push(`${mdFile}: broken relative link -> ${rawTarget}`);
+              }
+            }
+          }
+
+          if (failures.length > 0) {
+            console.error('CI hygiene check failed:');
+            for (const f of failures) console.error(' - ' + f);
+            process.exit(1);
+          }
+          console.log('CI hygiene and link verification PASS');
+          EOF

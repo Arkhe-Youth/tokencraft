@@ -1,0 +1,169 @@
+// 教学机制控制：非阻塞微观小课堂浮条、针对性糊锅诊断、第 1 幕开场切词仪式
+
+import { SLOT_IDS } from './data.js';
+import { getPack, getChapterPack, tokenChar } from './i18n.js';
+
+// 纯函数：按章节语境与已吃列表生成针对性糊锅诊断
+export function diagnoseBurntBowl(chapter, layer, eatenIds, wrongId, lang = 'zh-CN') {
+  const p = getPack(lang);
+  const D = p.diagnostics;
+  const chIdx = chapter ? chapter.index : 0;
+  const ch = tokenChar(lang, wrongId, chIdx);
+
+  if (chapter && Array.isArray(chapter.fruitTrapIds) && chapter.fruitTrapIds.includes(wrongId)) {
+    return { code: 'burnt_fruit_trap', text: D.burnt_fruit_trap(ch) };
+  }
+  if (chapter && Array.isArray(chapter.fillerIds) && chapter.fillerIds.includes(wrongId)) {
+    return { code: 'burnt_filler', text: D.burnt_filler(ch) };
+  }
+  const list = Array.isArray(eatenIds) ? eatenIds : [...(eatenIds || [])];
+  const hadValidBefore = list.some(id => id !== wrongId && layer && layer.weights && (layer.weights[id] || 0) > 0);
+  if (hadValidBefore) {
+    return { code: 'burnt_overfill', text: D.burnt_overfill(ch) };
+  }
+  return { code: 'burnt_wrong', text: D.burnt_wrong(ch) };
+}
+
+export function createPedagogy({ els, getLang, getProMode, onOpenCodex, onTokenizeDone, audio }) {
+  const seenLessons = new Set();
+  let activeLessonIdx = -1;
+  let lessonTimer = 0;
+  let tokenizeOpen = false;
+  let tokenizeChapter = null;
+
+  function renderLesson() {
+    if (activeLessonIdx < 0 || !els.lessonToast) return;
+    const lang = getLang();
+    const p = getPack(lang);
+    const item = p.lessons[activeLessonIdx];
+    if (!item) return;
+    const pro = getProMode();
+    els.lessonTag.textContent = p.lessonToast.tag(item.station + 1);
+    els.lessonTitle.textContent = pro ? (item.title + ' · ' + item.proTerm) : item.title;
+    els.lessonBody.textContent = item.body;
+    els.lessonOpenCodex.textContent = p.lessonToast.openCodex;
+    els.lessonDismiss.textContent = p.lessonToast.dismiss;
+  }
+
+  function showLesson(stationIdx, opts = {}) {
+    const idx = Math.max(0, Math.min(7, Math.floor(Number(stationIdx) || 0)));
+    if (!opts.force && seenLessons.has(idx)) return false;
+    seenLessons.add(idx);
+    activeLessonIdx = idx;
+    lessonTimer = opts.duration || 7.5;
+    renderLesson();
+    if (els.lessonToast) els.lessonToast.classList.remove('hidden');
+    return true;
+  }
+
+  function hideLesson() {
+    activeLessonIdx = -1;
+    lessonTimer = 0;
+    if (els.lessonToast) els.lessonToast.classList.add('hidden');
+  }
+
+  function renderTokenizeCard() {
+    if (!tokenizeOpen || !tokenizeChapter || !els.tokenizeCard) return;
+    const lang = getLang();
+    const p = getPack(lang);
+    const cp = getChapterPack(lang, tokenizeChapter.index);
+    const pro = getProMode();
+    const T = p.tokenizeCard;
+    if (els.tokenizeKicker) els.tokenizeKicker.textContent = T.kicker;
+    if (els.tokenizeTitle) els.tokenizeTitle.textContent = T.title;
+    if (els.tokenizeRaw) els.tokenizeRaw.textContent = '「' + cp.rawSentence + '」';
+    if (els.tokenizeDesc) els.tokenizeDesc.textContent = T.desc;
+    if (els.tokenizeGoBtn) els.tokenizeGoBtn.textContent = T.goBtn;
+    if (els.tokenizeChips) {
+      els.tokenizeChips.innerHTML = '';
+      SLOT_IDS.forEach((slotId, i) => {
+        const chip = document.createElement('span');
+        chip.className = 'tok-chip';
+        chip.style.animationDelay = (i * 75) + 'ms';
+        const num = document.createElement('span');
+        num.className = 'tok-num';
+        num.textContent = '#' + (i + 1);
+        const txt = document.createElement('span');
+        txt.className = 'tok-txt';
+        txt.textContent = (cp.tokens[slotId] && cp.tokens[slotId].char) || slotId;
+        chip.appendChild(num);
+        chip.appendChild(txt);
+        const tid = tokenizeChapter.tokenIds && tokenizeChapter.tokenIds[slotId];
+        if (tid) {
+          const idSpan = document.createElement('span');
+          idSpan.className = 'tok-id';
+          idSpan.textContent = pro ? ('ID ' + tid) : tid;
+          chip.appendChild(idSpan);
+        }
+        els.tokenizeChips.appendChild(chip);
+      });
+    }
+  }
+
+  function openTokenizeCard(chapter) {
+    if (!els.tokenizeCard || !chapter) return;
+    tokenizeChapter = chapter;
+    tokenizeOpen = true;
+    renderTokenizeCard();
+    els.tokenizeCard.classList.remove('hidden');
+  }
+
+  function dismissTokenize(silent = false) {
+    if (!tokenizeOpen) return false;
+    tokenizeOpen = false;
+    tokenizeChapter = null;
+    if (els.tokenizeCard) els.tokenizeCard.classList.add('hidden');
+    if (!silent) {
+      audio?.chime?.();
+      onTokenizeDone?.();
+    }
+    return true;
+  }
+
+  function update(dt) {
+    if (activeLessonIdx >= 0 && lessonTimer > 0) {
+      lessonTimer -= dt;
+      if (lessonTimer <= 0) hideLesson();
+    }
+  }
+
+  function refreshLanguage() {
+    if (activeLessonIdx >= 0) renderLesson();
+    if (tokenizeOpen) renderTokenizeCard();
+  }
+
+  // 事件绑定
+  if (els.lessonDismiss) {
+    els.lessonDismiss.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      audio?.ui?.();
+      hideLesson();
+    });
+  }
+  if (els.lessonOpenCodex) {
+    els.lessonOpenCodex.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      const targetStation = activeLessonIdx >= 0 ? activeLessonIdx : 0;
+      hideLesson();
+      onOpenCodex?.(targetStation);
+    });
+  }
+  if (els.tokenizeGoBtn) {
+    els.tokenizeGoBtn.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      dismissTokenize(false);
+    });
+  }
+
+  return {
+    showLesson,
+    hideLesson,
+    openTokenizeCard,
+    dismissTokenize,
+    isTokenizeOpen: () => tokenizeOpen,
+    isLessonVisible: () => activeLessonIdx >= 0,
+    update,
+    refreshLanguage,
+    diagnoseBurntBowl,
+  };
+}

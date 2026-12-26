@@ -1,0 +1,48 @@
+{
+  "id": "spark-hearth-castle",
+  "title": "星火字堡：移动炉心城堡",
+  "titleEn": "Spark Hearth: Moving Word-Castle",
+  "subtitle": "3 幕闯关 + 8 站交互实验，把整颗大语言模型讲成一座会走、会吃、会煮、会飞的 3D 城堡",
+  "subtitleEn": "3 playable chapters and 8 interactive labs turning a full LLM into a 3D castle that walks, tastes words, cooks layers, and flies",
+  "version": "2.0.0",
+  "genre": "3D 探索驾驶 + 交互科普解谜",
+  "entry": "game/index.html",
+  "minutes": 8,
+  "platforms": [
+    "desktop",
+    "mobile"
+  ],
+  "orientation": "landscape",
+  "languages": [
+    "zh-CN",
+    "en"
+  ],
+  "domain": "大语言模型与 Transformer 核心原理（切词、词向量、位置编码、自注意力、因果遮罩、FFN、残差、温度与自回归）",
+  "knowledgeGoal": "通过 3 幕渐进式 3D 体验与 8 站交互实验，让孩子与老师亲手走通大模型完整推理链：切词与 Token ID、词向量语义邻居、位置编码门牌号、多头自注意力消歧、因果遮罩未来迷雾墙、FFN 锅炉单煮与残差钢梁、Temperature Softmax 控温防幻觉，以及自回归接力生成。",
+  "claims": {
+    "knowledge": true,
+    "agents": false
+  },
+  "license": {
+    "code": "MIT",
+    "file": "LICENSE"
+  },
+  "play": {
+    "mode": "finite",
+    "steps": [
+      { "click": "#start", "expect": "第 1 层 · 指代头" },
+      { "click": "#tokenizeGoBtn", "expect": "第 1 层 · 指代头" },
+      { "click": "#codexBtn", "expect": "星火炉匠原理图鉴" },
+      { "click": "#codexClose", "expect": "第 1 层 · 指代头" },
+      { "click": "#proModeBtn", "expect": "进阶：开" },
+      { "click": "#proModeBtn", "expect": "进阶标签" },
+      { "click": "#helpBtn", "expect": "3 步玩懂整颗大语言模型" },
+      { "click": "#helpClose", "expect": "第 1 层 · 指代头" },
+      { "click": "#langBtn", "expect": "Layer 1 · Reference Head" },
+      { "click": "#langBtn", "expect": "第 1 层 · 指代头" },
+      { "key": "m", "expect": "音效：静音" },
+      { "key": "m", "expect": "音效：开" },
+      { "click": "#restartBtn", "expect": "出发！" }
+    ]
+  }
+}

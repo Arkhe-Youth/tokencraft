@@ -1,0 +1,155 @@
+{
+  "version": 2,
+  "goal": "通过 3 幕剧情闯关（基础推理、一词多义消歧、过热炉温排险）与 8 站离线交互实验室，让学习者亲手操作并直观理解大语言模型从切词到自回归生成的完整推理链。",
+  "player": "8-14 岁中文或英文学习者，以及希望在课堂上用 3D 互动直观讲解 LLM / Transformer 原理的教师与家长（内置一键进阶专业术语模式）。",
+  "chapters": [
+    {
+      "id": "ch1",
+      "title": "第 1 幕：饥饿的城堡",
+      "sentence": "城堡 饿 了 ， 它 想 吃 ？ -> 星火",
+      "focus": ["K0", "K1", "K2", "K3", "K4"]
+    },
+    {
+      "id": "ch2",
+      "title": "第 2 幕：真假苹果大迷案",
+      "sentence": "咬一口 红苹果 很甜 ， 再打开 苹果 去拍照 ？ -> 手机",
+      "focus": ["K1", "K5", "K7"]
+    },
+    {
+      "id": "ch3",
+      "title": "第 3 幕：失控的炉温与接力长句",
+      "sentence": "宇航员 登上 月球 ， 抬头 看见 闪亮 ？ -> 地球",
+      "focus": ["K6", "K8"]
+    }
+  ],
+  "rules": [
+    {
+      "id": "K0",
+      "kind": "fact",
+      "role": "background",
+      "boundary": "simplified",
+      "statement": "切词与词向量（Tokenization & Embeddings）：原始文本先切分为带数字编号的词元（Token），每个词元映射到高维语义坐标，相近概念在向量空间距离更近。",
+      "boundaryNote": "教学简化：第 1 幕开场卡片演示 6 词元编号切分；8 站图鉴第 1-2 站提供离线中英文切词器与 2D 余弦相似度语义地图。",
+      "misconception": "大模型直接整段读懂汉字，或词典只是纯文字查表没有几何距离。",
+      "misconceptionSource": "hypothesised",
+      "source": "Sennrich et al. (2016) BPE；Vaswani et al. (2017) §3.4",
+      "dependsOn": [],
+      "mechanic": "第 1 幕开场切词卡片将句子切为 6 个编号词块落成字堡；图鉴第 1-2 站可实时输入中英文切词并点击概念查看语义近邻与余弦相似度。",
+      "verification": "开场展示 6 枚带 ID 词元并支持一键开跑；图鉴第 1 站实时更新中英文切词统计，第 2 站高亮 2 个最高余弦相似度邻居。"
+    },
+    {
+      "id": "K1",
+      "kind": "skill",
+      "role": "deciding",
+      "boundary": "simplified",
+      "statement": "自注意力与一词多义消歧（Self-Attention）：当前查询 Q（心愿牌）与上下文键 K（字堡招牌）按相关度打分并 softmax 归一成权重，按比例混合值 V（建材）；同一词（如『苹果』）靠不同上下文权重切换词义。",
+      "boundaryNote": "教学简化：每层突出一位师傅头的注意力权重；第 2 幕引入水果干扰陷阱，误食触发针对性糊锅诊断。",
+      "misconception": "只看最近一个词或把所有词平均混合也能正确消歧。",
+      "misconceptionSource": "hypothesised",
+      "source": "Vaswani et al., Attention Is All You Need (NeurIPS 2017), §3.2.1",
+      "dependsOn": ["K0"],
+      "mechanic": "玩家顺着金色丝带与香味火苗挑词混入建材碗；第 2 幕误食『红苹果』『很甜』时弹出专属水果陷阱诊断提示。",
+      "verification": "正确配比进入锅炉盖楼；缺词触发漏料；误食语气词或水果陷阱输出对应原理诊断。"
+    },
+    {
+      "id": "K2",
+      "kind": "fact",
+      "role": "deciding",
+      "boundary": "simplified",
+      "statement": "前馈网络（FFN）逐位置独立加工：同一个两层前馈网络（升维 -> 非线性激活 -> 降维）对每个词元分别提纯，彼此不串门。",
+      "boundaryNote": "教学简化：以锅炉房里每个词元单独胀大、收汁示意，进阶模式标注 W2·GELU(W1·x)。",
+      "misconception": "进锅炉后字与字重新混成一团，或 FFN 只是多余装饰。",
+      "misconceptionSource": "hypothesised",
+      "source": "Vaswani et al. (2017), §3.3 Position-wise Feed-Forward Networks",
+      "dependsOn": ["K1"],
+      "mechanic": "配齐建材碗后送入中央锅炉房，每个词元团子依次胀大浓缩再落成新楼层。",
+      "verification": "每层开煮逐颗演示胀大收汁并生成对应配比砖墙。"
+    },
+    {
+      "id": "K3",
+      "kind": "fact",
+      "role": "fixed",
+      "fixedReason": "原样钢梁随楼层逐级向上贯通，并在图鉴第 6 站开放开关对比实验。",
+      "boundary": "simplified",
+      "statement": "残差连接（Residual Connection, x + f(x)）：将子层输入直接加回输出，形成贯穿深层的残差流，避免多层堆叠导致原始信号衰减消失。",
+      "boundaryNote": "教学简化：以老墙不拆、原样钢梁直通顶层示意，并在图鉴第 6 站通过 1-12 层滑杆对比开启与关闭残差钢梁的信号保留率。",
+      "misconception": "每盖新一层会覆盖或抹掉底层原始词义。",
+      "misconceptionSource": "hypothesised",
+      "source": "He et al., Deep Residual Learning (2016)；Vaswani et al. (2017) §3.1",
+      "dependsOn": [],
+      "mechanic": "3D 城堡外侧发光钢梁随楼层升高脉冲点亮；图鉴第 6 站可切换 +x 开关观察信号衰减。",
+      "verification": "12 层关闭残差信号跌至 4%，开启残差保持 88% 以上。"
+    },
+    {
+      "id": "K4",
+      "kind": "fact",
+      "role": "background",
+      "boundary": "simplified",
+      "statement": "层堆叠（Layer Stacking）：多头注意力、FFN 与残差按层堆叠，逐层提炼从指代、动作到意图的高阶语境理解。",
+      "boundaryNote": "教学简化：每幕固定 3 层与 3 颗星火，真实大模型通常堆叠数十到上百层。",
+      "misconception": "单层就能一次解完复杂长句的所有关系。",
+      "misconceptionSource": "hypothesised",
+      "source": "Vaswani et al. (2017), §3.1",
+      "dependsOn": ["K1", "K2", "K3"],
+      "mechanic": "逐层盖满 3 层楼、收集 3 点星火点亮 3 扇窗后解锁蒸汽翅膀起飞。",
+      "verification": "三层分别聚焦不同语境维度，集齐后方可起飞进入云海预测阶段。"
+    },
+    {
+      "id": "K5",
+      "kind": "skill",
+      "role": "deciding",
+      "boundary": "simplified",
+      "statement": "位置编码（Positional Encoding）：自注意力本身对顺序不敏感，必须为每个词元赋予位置信号（门牌号 1-6），否则语序打乱会导致语义撞车。",
+      "boundaryNote": "教学简化：以字堡门牌号示意，第 2 幕提供一键拆除门牌号体验按钮，图鉴第 3 站对比『小狗追城堡』与『城堡追小狗』词袋撞车。",
+      "misconception": "只要词都相同，前后顺序无关紧要。",
+      "misconceptionSource": "hypothesised",
+      "source": "Vaswani et al. (2017), §3.5 Positional Encoding；Su et al. (2021) RoPE",
+      "dependsOn": ["K0"],
+      "mechanic": "第 2 幕心愿牌可一键切换拆门牌号，3D 字堡编号变问号并摇晃，同时句子条编号同步变问号。",
+      "verification": "切换按钮可往返验证 1-6 门牌号与问号无序态。"
+    },
+    {
+      "id": "K6",
+      "kind": "skill",
+      "role": "deciding",
+      "boundary": "simplified",
+      "statement": "温度缩放与幻觉排险（Temperature & Top-p Softmax）：Softmax(z / T) 控制输出概率尖锐度；T 越低越稳妥集中，T 过高会拉平概率并让离谱冷门词发亮，引发 AI 幻觉。",
+      "boundaryNote": "教学简化：云海飞行阶段右侧实时炉温旋钮（T=0.1..1.8）驱动 3 个候选星环的真实 Softmax 概率、火苗大小与炉心色调；第 3 幕故意从 T=1.8 过热起飞让玩家亲手降温排险。",
+      "misconception": "模型胡说八道只是记错了事实，和采样温度无关。",
+      "misconceptionSource": "hypothesised",
+      "source": "Holtzman et al. (2020) Nucleus Sampling；Vaswani et al. (2017) §3.4",
+      "dependsOn": ["K1", "K4"],
+      "mechanic": "拖动炉温滑杆或点击 0.1/0.7/1.8 预设实时改写星环概率；在 T>=1.35 时误穿非目标星环会触发专属 AI 幻觉诊断并引导降温。",
+      "verification": "所有 3 幕在不同温度下 Softmax 概率严格归一且随 T 升高单调趋平。"
+    },
+    {
+      "id": "K7",
+      "kind": "fact",
+      "role": "fixed",
+      "fixedReason": "第 2 幕地面阶段在字堡后方常驻未来迷雾墙，并在图鉴第 5 站提供交互滑杆。",
+      "boundary": "simplified",
+      "statement": "因果遮罩（Causal Attention Mask）：解码器式大语言模型只能关注当前及之前的词元，未来位置的注意力分数被置为负无穷（概率归零），防止偷看答案。",
+      "boundaryNote": "教学简化：以 3D 场景中的半透明未来迷雾墙与图鉴第 5 站 1-6 位置滑杆示意下三角遮罩。",
+      "misconception": "预测下一个字时模型已经提前看到了后面的整段话。",
+      "misconceptionSource": "hypothesised",
+      "source": "Vaswani et al. (2017), §3.1 Decoder Masked Self-Attention",
+      "dependsOn": ["K1"],
+      "mechanic": "第 2 幕字堡后方呈现发光未来迷雾墙；图鉴第 5 站拖动步进滑杆实时锁定未来词元。",
+      "verification": "地面阶段展示遮罩墙、升空自动淡出；图鉴滑杆严格区分过去可见与未来 MASK。"
+    },
+    {
+      "id": "K8",
+      "kind": "skill",
+      "role": "deciding",
+      "boundary": "simplified",
+      "statement": "自回归接力生成（Autoregressive Loop）：每完成一次前向推理仅选出 1 个新词，将其追加到输入序列末尾后再循环运行整套流程，逐词接力写完长句。",
+      "boundaryNote": "教学简化：穿过最亮星环后触发彗星回流与终章自回归接力条，支持逐词点击演示后续接力；图鉴第 8 站可手动接力生成 9 词完整句。",
+      "misconception": "大模型是一次性把整段回答全部同时想好再吐出来的。",
+      "misconceptionSource": "hypothesised",
+      "source": "Radford et al. (2018) GPT；Vaswani et al. (2017)",
+      "dependsOn": ["K4", "K6", "K7"],
+      "mechanic": "中签词落成城堡第 4 扇窗并拼入句子末尾，终章卡片与图鉴第 8 站可步进体验多轮自回归接力。",
+      "verification": "终章接力按钮每点一次追加 1 个后续词并点亮第 8 站徽章。"
+    }
+  ]
+}
