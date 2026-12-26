@@ -381,7 +381,7 @@ export function createCodex({ els, getLang, getProMode, onOpenChange, onProgress
     labBox.appendChild(toggleBtn);
 
     const grid = document.createElement('div');
-    grid.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px';
+    grid.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:10px';
     labBox.appendChild(grid);
 
     const verdict = document.createElement('div');
@@ -521,7 +521,7 @@ export function createCodex({ els, getLang, getProMode, onOpenChange, onProgress
     labBox.appendChild(ctrl);
 
     const strip = document.createElement('div');
-    strip.style.cssText = 'display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px';
+    strip.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(78px,1fr));gap:6px';
     labBox.appendChild(strip);
 
     function renderMask() {
@@ -636,7 +636,7 @@ export function createCodex({ els, getLang, getProMode, onOpenChange, onProgress
   function buildStation6(labBox, st) {
     const L = st.lab;
     const sliders = document.createElement('div');
-    sliders.style.cssText = 'display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px';
+    sliders.style.cssText = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;margin-bottom:10px';
 
     function makeRange(min, max, step, val) {
       const box = document.createElement('div');

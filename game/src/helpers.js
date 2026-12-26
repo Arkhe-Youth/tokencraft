@@ -3,6 +3,159 @@ import * as THREE from '../vendor/three/three.module.js';
 const FONT = '"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif';
 const SERIF = '"Songti SC","STSong","Noto Serif SC","SimSun",serif';
 
+export const celGradient = new THREE.DataTexture(new Uint8Array([48, 106, 169, 233]), 4, 1, THREE.RedFormat);
+celGradient.minFilter = celGradient.magFilter = THREE.NearestFilter;
+celGradient.needsUpdate = true;
+
+export function toonMaterial(options) {
+  return new THREE.MeshToonMaterial({ gradientMap: celGradient, ...options });
+}
+
+const outlineMats = new Map();
+export function addInkOutline(mesh, scale = 1.018, colorHex = 0x2b211a) {
+  if (!outlineMats.has(colorHex)) {
+    outlineMats.set(colorHex, new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.BackSide }));
+  }
+  const ink = new THREE.Mesh(mesh.geometry, outlineMats.get(colorHex));
+  ink.scale.setScalar(scale);
+  mesh.add(ink);
+  return ink;
+}
+
+const paintTextures = new Map();
+function paintTexture(key, size, painter) {
+  if (paintTextures.has(key)) return paintTextures.get(key);
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  let seed = 832741;
+  const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  painter(canvas.getContext('2d'), size, rand);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  paintTextures.set(key, tex);
+  return tex;
+}
+
+function cssColor(hex) { return new THREE.Color(hex).getStyle(); }
+
+function brush(ctx, x, y, w, h, tilt, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.ellipse(x, y, w, h, tilt, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+export function makeStuccoTex(baseHex, grainHex) {
+  return paintTexture(`plaster:${cssColor(baseHex)}:${cssColor(grainHex)}`, 128, (ctx, s, rand) => {
+    ctx.fillStyle = cssColor(baseHex); ctx.fillRect(0, 0, s, s);
+    const grain = cssColor(grainHex);
+    for (let i = 0; i < 620; i++) {
+      ctx.globalAlpha = 0.035 + rand() * 0.24;
+      brush(ctx, rand() * s, rand() * s, 0.5 + rand() * 10, 0.4 + rand() * 2, -0.19,
+        i % 3 ? grain : '#fffaf0');
+    }
+  });
+}
+
+export function makeShingleTex(baseHex, shadeHex) {
+  return paintTexture(`shingle:${cssColor(baseHex)}:${cssColor(shadeHex)}`, 128, (ctx, s, rand) => {
+    ctx.fillStyle = cssColor(shadeHex); ctx.fillRect(0, 0, s, s);
+    const color = new THREE.Color(baseHex);
+    for (let row = 0; row < 8; row++) {
+      for (let col = -1; col < 6; col++) {
+        const x = col * 23 + row % 2 * 11.5, y = row * 16 - 1;
+        rr(ctx, x + 0.65, y, 21.7, 15.1, 3.4);
+        ctx.fillStyle = color.set(baseHex).multiplyScalar(0.83 + rand() * 0.31).getStyle();
+        ctx.fill();
+        brush(ctx, x + 11, y + 10, 8, 2, 0.03, 'rgba(255,235,205,0.17)');
+        brush(ctx, x + 10, y + 13, 6, 0.7, 0, 'rgba(255,245,213,0.29)');
+      }
+    }
+  });
+}
+
+export function makeWoodTex(baseHex, grainHex) {
+  return paintTexture(`wood:${cssColor(baseHex)}:${cssColor(grainHex)}`, 128, (ctx, s, rand) => {
+    ctx.fillStyle = cssColor(baseHex); ctx.fillRect(0, 0, s, s);
+    const grain = cssColor(grainHex);
+    for (let i = 0; i < 145; i++) {
+      const x = rand() * s, y = rand() * s;
+      ctx.globalAlpha = 0.14 + rand() * 0.42;
+      ctx.strokeStyle = i % 4 ? grain : '#eabb81';
+      ctx.lineWidth = 0.4 + rand() * 1.15;
+      ctx.beginPath(); ctx.moveTo(x, y);
+      ctx.bezierCurveTo(x + 18, y - 2, x + 28, y + 2, x + 46 + rand() * 23, y - 1);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 0.75;
+    for (let i = 0; i < 3; i++) {
+      const x = 20 + rand() * 85, y = 12 + rand() * 100;
+      brush(ctx, x, y, 9, 2.7, -0.06, grain);
+      brush(ctx, x - 1, y - 0.6, 4, 0.8, -0.06, cssColor(baseHex));
+    }
+  });
+}
+
+export function makeCopperTex(baseHex) {
+  return paintTexture(`metal:${cssColor(baseHex)}`, 128, (ctx, s, rand) => {
+    const color = new THREE.Color(baseHex);
+    const streak = ctx.createLinearGradient(0, 0, s, s);
+    streak.addColorStop(0, color.clone().multiplyScalar(0.48).getStyle());
+    streak.addColorStop(0.37, color.clone().lerp(new THREE.Color(0xffe1a0), 0.34).getStyle());
+    streak.addColorStop(0.66, color.getStyle());
+    streak.addColorStop(1, color.clone().multiplyScalar(0.5).getStyle());
+    ctx.fillStyle = streak; ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 210; i++) {
+      brush(ctx, rand() * s, rand() * s, 1 + rand() * 5.5, 0.4 + rand() * 1.2, -0.3,
+        i % 3 ? 'rgba(84,48,25,0.13)' : 'rgba(255,240,174,0.24)');
+    }
+    for (const y of [8, s - 8]) {
+      ctx.fillStyle = 'rgba(84,48,25,0.38)'; ctx.fillRect(0, y + 5, s, 1);
+      for (let x = 8; x < s; x += 16) {
+        brush(ctx, x, y, 2.8, 2.8, 0, '#774b2d');
+        brush(ctx, x - 0.7, y - 0.8, 1.5, 1.5, 0, '#ffe6ad');
+      }
+    }
+  });
+}
+
+export function makeMeadowTex() {
+  return paintTexture('alpine courtyard', 1024, (ctx, s, rand) => {
+    const greens = ['#65a758', '#86b954', '#a4c966', '#599c65', '#bed47b', '#398f63'];
+    ctx.fillStyle = '#79ae62'; ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 580; i++) {
+      ctx.globalAlpha = 0.09 + rand() * 0.26;
+      brush(ctx, rand() * s, rand() * s, 18 + rand() * 120, 7 + rand() * 53, -0.31, greens[i % greens.length]);
+    }
+    for (let i = 0; i < 6800; i++) {
+      ctx.globalAlpha = 0.14 + rand() * 0.33;
+      const x = rand() * s, y = rand() * s;
+      brush(ctx, x, y, 1 + rand() * 5.7, 0.55 + rand() * 1.6, -0.37, greens[i % greens.length]);
+      if (i % 10 === 0) {
+        brush(ctx, x - 1.4, y + 1.4, 1.4, 2.1, 0.6, '#368955');
+        brush(ctx, x + 1.6, y + 1.4, 1.4, 2.1, -0.6, '#368955');
+        brush(ctx, x, y, 1.45, 1.14, 0, ['#fff5d6', '#ffd15e', '#f69798'][i % 3]);
+      }
+    }
+    ctx.globalAlpha = 1;
+    ctx.save();
+    ctx.beginPath(); ctx.arc(s / 2, s / 2, 78.5, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = '#b2a37f'; ctx.fillRect(425, 425, 174, 174);
+    const stones = ['#e7cba4', '#dbc19b', '#d1b894', '#edd4b1', '#c4af92'];
+    for (let j = 0; j < 10; j++) {
+      for (let i = -1; i < 10; i++) {
+        const x = 430 + i * 18 + j % 2 * 9, y = 428 + j * 17 + rand() * 1.5;
+        rr(ctx, x, y, 16.8, 15.6, 2.5);
+        ctx.fillStyle = stones[Math.floor(rand() * stones.length)]; ctx.fill();
+        brush(ctx, x + 8, y + 3, 6, 0.7, 0, 'rgba(255,248,208,0.6)');
+        brush(ctx, x + 8, y + 11, 4, 1.5, 0.14, 'rgba(144,101,74,0.18)');
+      }
+    }
+    ctx.restore();
+  });
+}
+
 function rr(ctx, x, y, w, h, r) {
   const rad = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
@@ -103,7 +256,7 @@ const TEXT_DEFAULTS = {
   family: FONT, serif: false, weight: 800, pad: 26,
   titleY: 0.40, subtitleY: 0.79, scale: 2.6, subtitleWeight: 600,
   doubleBorder: false, nails: false, innerBg: null,
-  brass: '#d8a24a', maxStretch: 2.4,
+  brass: '#d8a24a', maxStretch: 2.4, subtitleBg: null,
 };
 
 // 画一块招牌：暖羊皮纸/深夜蓝底 + 外框 + 黄铜内细边 + 分层字号。返回画布与最终逻辑宽度。
@@ -188,6 +341,12 @@ function drawSign(o) {
   if (o.subtitle) {
     const ss = fitFont(ctx, o.subtitle, maxW, o.subtitleSize, o.subtitleWeight, fam);
     ctx.font = o.subtitleWeight + ' ' + ss + 'px ' + fam;
+    if (o.subtitleBg) {
+      ctx.shadowColor = 'transparent';
+      const w = Math.min(W - o.pad * 2, ctx.measureText(o.subtitle).width + 28);
+      rr(ctx, (W - w) / 2, H * o.subtitleY - ss * 0.55, w, ss * 1.12, ss * 0.5);
+      ctx.fillStyle = o.subtitleBg; ctx.fill();
+    }
     ctx.fillStyle = o.subtitleColor;
     shadowFor(o.subtitleColor);
     ctx.fillText(o.subtitle, W / 2, H * o.subtitleY);
@@ -208,7 +367,7 @@ function signTexture(canvas) {
 export function makeTextSprite(opts = {}) {
   const o = Object.assign({}, TEXT_DEFAULTS, opts);
   const { canvas, W, H } = drawSign(o);
-  const mat = new THREE.SpriteMaterial({ map: signTexture(canvas), transparent: true, depthWrite: false, depthTest: true });
+  const mat = new THREE.SpriteMaterial({ map: signTexture(canvas), transparent: true, depthWrite: false, depthTest: true, toneMapped: false });
   const sp = new THREE.Sprite(mat);
   const k = o.scale / H;
   sp.scale.set(W * k, H * k, 1);
@@ -323,6 +482,31 @@ export function makeStarGeometry() {
   shape.closePath();
   const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.28, bevelEnabled: true, bevelSize: 0.08, bevelThickness: 0.08, bevelSegments: 1 });
   geo.center();
+  return geo;
+}
+
+// Normalized roof with UVs running from the ridge down to the timber eaves.
+export function makeGableGeometry() {
+  const l = [-0.5, 0, -0.5], r = [0.5, 0, -0.5], peak = [0, 1, -0.5];
+  const L = [-0.5, 0, 0.5], R = [0.5, 0, 0.5], Peak = [0, 1, 0.5];
+  const faces = [[l, L, Peak, peak], [r, peak, Peak, R], [L, R, Peak], [r, l, peak], [l, r, R, L]];
+  const pos = [], uv = [], index = [];
+  for (const face of faces) {
+    const i = pos.length / 3;
+    pos.push(...face.flat());
+    if (face.length === 4) {
+      uv.push(...(face[0] === r ? [0, 0, 0, 1, 1, 1, 1, 0] : [0, 0, 1, 0, 1, 1, 0, 1]));
+      index.push(i, i + 1, i + 2, i, i + 2, i + 3);
+    } else {
+      uv.push(0, 0, 1, 0, 0.5, 1);
+      index.push(i, i + 1, i + 2);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(index);
+  geo.computeVertexNormals();
   return geo;
 }
 

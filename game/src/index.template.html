@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>星火字堡：移动炉心城堡</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%231a1536'/%3E%3Cpath d='M32 8l6 16 17 1-13 11 4 17-14-9-14 9 4-17L9 25l17-1z' fill='%23ffcf6a'/%3E%3C/svg%3E">
 <style>/*__CSS__*/</style>
@@ -17,6 +17,7 @@
       <div class="stat" id="sparkStat"><span class="ico">✦</span><span id="sparkLabel">星火</span><span class="num" id="sparkCount">0/3</span></div>
       <div class="stat" id="windowStat"><span class="ico">▣</span><span id="windowLabel">窗</span><span class="num" id="windowCount">0/4</span></div>
     </div>
+    <button id="mobileMenuBtn" class="btn ghost mobile-only" type="button" aria-label="打开菜单" aria-expanded="false">☰</button>
     <div id="topbtns">
       <button id="chapterBadgeBtn" class="btn ghost chip-btn" type="button" aria-label="切换或选择章节">第1幕/3</button>
       <button id="codexBtn" class="btn ghost accent-btn" type="button" aria-label="打开 8 站交互原理图鉴">图鉴 0/8</button>
@@ -27,10 +28,13 @@
       <button id="restartBtn" class="btn ghost" type="button">重新开始</button>
     </div>
   </header>
+  <div id="mobileDrawerBackdrop" class="hidden" aria-hidden="true"></div>
 
   <aside id="wishCard" aria-label="当前楼层心愿牌">
     <div id="floorLabel">第 1 层 · 指代头</div>
     <div id="wishQuestion">『它』说的是谁？</div>
+    <span id="wishMiniStatus">空碗</span>
+    <button id="wishToggleBtn" class="wish-toggle" type="button" aria-label="展开或收起心愿牌" aria-expanded="true">▾</button>
     <div id="wishHint">闻闻香味：吃 3 缕香气的字堡</div>
     <div id="bowlBox">
       <div id="bowlTitle">建材碗</div>
@@ -74,6 +78,12 @@
     </div>
   </aside>
 
+  <div id="mobileJoystick" class="touch-joy hidden" aria-label="移动摇杆">
+    <div class="joy-base" id="joyBase">
+      <div class="joy-knob" id="joyKnob"></div>
+    </div>
+  </div>
+
   <div id="nearInfo"></div>
   <div id="coach" aria-live="polite"></div>
   <button id="actionBtn" class="btn primary" type="button">互动（空格）</button>
@@ -93,9 +103,9 @@
 
 <div id="intro">
   <div id="introCard">
-    <div class="kicker" id="introKicker">ArkheCamp 互动科普 · Three.js 原创 3D · v2.0</div>
+    <div class="kicker" id="introKicker">ArkheCamp 互动科普 · Three.js 原创 3D · v3.0</div>
     <h1><span class="t1" id="introT1">星火字堡</span><span class="t2" id="introT2">移动炉心城堡</span></h1>
-    <p class="tagline" id="introTagline">3 幕闯关 + 8 站交互实验，把整颗大语言模型变成一座会走、会吃、会煮、会飞的 3D 城堡。</p>
+    <p class="tagline" id="introTagline">AI 聊天时其实在玩「猜下一个字」的接力游戏。你要驾驶一座会吃的 3D 炉心城堡，用 3 步亲手把大模型内部原理演一遍！</p>
 
     <div id="chapterPicker" class="chapter-picker">
       <button type="button" class="ch-opt active" data-chapter="0">
@@ -116,30 +126,58 @@
     </div>
 
     <div class="howto" id="introHowto">
-      <div class="how">
+      <div class="how desktop-only">
         <span class="keys"><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd><span class="or">/</span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
         <span class="desc">走城堡；也可以点地面自动走过去</span>
       </div>
-      <div class="how">
+      <div class="how desktop-only">
         <span class="keys"><kbd>空格</kbd><span class="or">/</span><kbd>E</kbd></span>
         <span class="desc">靠近字堡<strong>吃</strong> · 到锅炉房<strong>开煮</strong> · 满星火<strong>起飞</strong></span>
       </div>
-      <div class="how">
+      <div class="how desktop-only">
         <span class="keys"><kbd>R</kbd><kbd>M</kbd><kbd>?</kbd></span>
         <span class="desc"><kbd>R</kbd> 倒掉重吃 · <kbd>M</kbd> 静音 · <kbd>?</kbd> 玩法帮助 · 右上角打开 8 站图鉴</span>
       </div>
-      <div class="how">
+      <div class="how desktop-only">
         <span class="keys"><kbd>←</kbd><kbd>→</kbd><span class="or">转向</span><kbd>↑</kbd><kbd>↓</kbd><span class="or">升降</span></span>
         <span class="desc">云海飞行：调右侧炉温旋钮观察 Softmax 概率，穿过最亮星环</span>
       </div>
+      <div class="how touch-only">
+        <span class="keys"><kbd>左手摇杆</kbd></span>
+        <span class="desc">移动 3D 城堡，或点地面自动走过去</span>
+      </div>
+      <div class="how touch-only">
+        <span class="keys"><kbd>右下按钮</kbd></span>
+        <span class="desc">靠近字堡<strong>吃</strong> · 回中间锅炉<strong>煮盖楼</strong> · 满星火<strong>起飞</strong></span>
+      </div>
     </div>
-    <p class="storyline" id="introStoryline">第 1 幕学前向推理骨架 → 第 2 幕破解一词多义与因果遮罩 → 第 3 幕驯服过热炉温与 AI 幻觉 → 随时进 8 站交互图鉴做实验。</p>
+    <p class="storyline desktop-only" id="introStoryline">第 1 幕学前向推理骨架 → 第 2 幕破解一词多义与因果遮罩 → 第 3 幕驯服过热炉温与 AI 幻觉 → 随时进 8 站交互图鉴做实验。</p>
     <div id="introActions" class="intro-actions">
       <button id="start" class="btn primary" type="button">出发！</button>
+      <button id="introTourBtn" class="btn ghost" type="button">先看 1 分钟原理故事</button>
       <button id="introCodexBtn" class="btn ghost" type="button">8 站原理图鉴</button>
       <button id="introLangBtn" class="btn ghost" type="button">EN</button>
     </div>
     <div class="footnote" id="introFootnote">支持键鼠与触屏 · 3 幕完整旅程 · 离线单文件可玩 · 零联网</div>
+  </div>
+</div>
+
+<div id="onboardModal" class="hidden" role="dialog" aria-modal="true" aria-labelledby="obTitle">
+  <div id="onboardCard">
+    <div class="ob-head">
+      <div class="kicker" id="obKicker">1 分钟原理故事 · 1 / 3</div>
+      <div id="obDots" role="tablist" aria-label="新手引导页码"></div>
+      <button id="obSkipBtn" class="btn ghost small" type="button">跳过直接玩</button>
+    </div>
+    <div id="obStage">
+      <div class="ob-art"></div>
+      <h2 id="obTitle">大模型到底在做什么？</h2>
+      <p id="obBody"></p>
+    </div>
+    <div class="ob-foot">
+      <button id="obPrevBtn" class="btn ghost" type="button">上一页</button>
+      <button id="obNextBtn" class="btn primary" type="button">下一页 →</button>
+    </div>
   </div>
 </div>
 
@@ -150,7 +188,10 @@
         <div class="kicker" id="helpKicker">操作与原理解说</div>
         <h2 id="helpTitle">3 步玩懂整颗大语言模型</h2>
       </div>
-      <button id="helpClose" class="btn ghost" type="button">继续玩 (ESC)</button>
+      <div class="help-head-actions">
+        <button id="helpTourBtn" class="btn ghost small" type="button">重看原理故事</button>
+        <button id="helpClose" class="btn ghost" type="button">继续玩 (ESC)</button>
+      </div>
     </div>
     <div id="helpLiveHint" class="help-live"></div>
     <div class="help-steps" id="helpSteps"></div>

@@ -1,7 +1,11 @@
 // 玩家城堡：补丁屋群 + 机械腿 + 炉心 + 蒸汽翅膀 + 三位师傅头 + 建材碗 + 楼层 + 原样钢梁 + 4 扇窗
 import * as THREE from '../vendor/three/three.module.js';
 import { TOKEN_BY_ID, LAYERS } from './data.js';
-import { makeTextSprite, makeGlowSprite, glowTexture, retextSprite, makeContactShadow } from './helpers.js';
+import {
+  makeTextSprite, makeGlowSprite, glowTexture, retextSprite, makeContactShadow,
+  toonMaterial, makeStuccoTex, makeShingleTex, makeWoodTex, makeCopperTex, makeGableGeometry, addInkOutline,
+} from './helpers.js';
+import { createFx } from './fx.js';
 
 export const CASTLE_SCALE = 0.66;
 export const FLOOR_BASE_Y = 8.10;
@@ -37,6 +41,8 @@ function hex(n) { return '#' + n.toString(16).padStart(6, '0'); }
 
 export function createCastle() {
   const group = new THREE.Group();
+  group.name = 'moving-castle';
+  const stepFx = createFx(group, 84, { worldSpace: true, blending: THREE.NormalBlending });
   const torso = new THREE.Group();
   torso.scale.setScalar(CASTLE_SCALE);
   group.add(torso);
@@ -45,26 +51,50 @@ export function createCastle() {
   group.add(groundShadow);
 
   // ---------- 材质 ----------
-  const matWood = std(0x5a3d2b, { roughness: 0.9 });
-  const matWoodDark = std(0x3a281f, { roughness: 0.92 });
-  const matPlaster = std(0xe7c189, { roughness: 0.96 });
-  const matPlasterTeal = std(0x7da6a0, { roughness: 0.96 });
-  const matPlasterRust = std(0xc87d58, { roughness: 0.96 });
-  const matRoof = std(0xa84632, { roughness: 0.82 });
-  const matRoofTeal = std(0x2f6f70, { roughness: 0.82 });
-  const matStone = std(0x7d6a60, { roughness: 0.95 });
-  const matIron = std(0x352f3f, { metalness: 0.5, roughness: 0.42 });
-  const matBrass = std(0xe2b25a, { metalness: 0.5, roughness: 0.3, emissive: 0x7a4c10, emissiveIntensity: 0.35 });
-  const matBeam = std(0xf0bf5c, { metalness: 0.5, roughness: 0.28, emissive: 0x9a6216, emissiveIntensity: 0.5 });
+  const plasterGrain = makeStuccoTex(0xfff0d0, 0xc79f7b);
+  const brassMap = makeCopperTex(0xe7ac54);
+  const matWood = toonMaterial({ map: makeWoodTex(0x8e593a, 0x543520) });
+  const matWoodDark = toonMaterial({ map: matWood.map, color: 0xb59a7c });
+  const matPlaster = toonMaterial({ map: plasterGrain });
+  const matPlasterTeal = toonMaterial({ map: plasterGrain, color: 0x9bbdb4 });
+  const matPlasterRust = toonMaterial({ map: plasterGrain, color: 0xf1baa0 });
+  const matRoof = toonMaterial({ map: makeShingleTex(0xbc644e, 0x723d36) });
+  const matRoofTeal = toonMaterial({ map: makeShingleTex(0x6688aa, 0x3c516f) });
+  const matStone = toonMaterial({ map: makeStuccoTex(0xc6ad91, 0x94755c) });
+  const matIron = toonMaterial({ color: 0x514959 });
+  const matBrass = toonMaterial({ map: brassMap, emissive: 0x7a4c10, emissiveIntensity: 0.35 });
+  const matBeam = toonMaterial({ map: brassMap, emissive: 0x9a6216, emissiveIntensity: 0.5 });
+  const gable = makeGableGeometry();
+
+  function gableRoof(w, h, d, mat, x, y, z, yaw = 0) {
+    const roof = new THREE.Mesh(gable, mat);
+    roof.position.set(x, y, z);
+    roof.scale.set(w, h, d);
+    roof.rotation.y = yaw;
+    torso.add(roof);
+    addInkOutline(roof, 1.020);
+  }
 
   // ---------- 底座车架 ----------
-  torso.add(box(6.9, 0.62, 5.1, matWoodDark, 0, 2.04, 0));
+  const stoneChassis = box(6.9, 0.68, 5.1, matStone, 0, 2.05, 0);
+  torso.add(stoneChassis);
+  addInkOutline(stoneChassis, 1.013);
+  const stones = toonMaterial({ map: matStone.map, color: 0xbca28c });
+  for (let row = 0; row < 2; row++) {
+    const y = 1.88 + row * 0.27;
+    for (let i = 0; i < 7; i++) {
+      const x = -2.95 + i * 0.91 + row * 0.18;
+      torso.add(box(0.82, 0.23, 0.15, i % 3 === row ? stones : matStone, x, y, 2.57));
+    }
+  }
   torso.add(box(7.12, 0.16, 5.32, matWood, 0, 2.38, 0));
   [-2.15, 0, 2.15].forEach(x => torso.add(box(0.13, 0.7, 5.16, matIron, x, 2.04, 0)));
 
   // ---------- 补丁屋群 ----------
   // 主屋
-  torso.add(box(4.8, 3.55, 3.9, matPlaster, 0, 4.12, 0));
+  const core = box(4.8, 3.55, 3.9, matPlaster, 0, 4.12, 0);
+  torso.add(core);
+  addInkOutline(core, 1.014);
   [-2.34, 2.34].forEach(x => {
     [-1.88, 1.88].forEach(z => torso.add(box(0.2, 3.41, 0.2, matWood, x * 1.008, 4.12, z * 1.012)));
   });
@@ -75,19 +105,18 @@ export function createCastle() {
   const braceR = box(0.14, 1.5, 0.14, matWood, 0, 0, 0);
   braceR.position.set(1.82, 3.25, 1.99); braceR.rotation.z = 0.62; torso.add(braceR);
   // 主屋顶
-  const mainRoof = cone(3.72, 2.15, 4, matRoof, 0, 6.98, 0);
-  mainRoof.rotation.y = Math.PI / 4; torso.add(mainRoof);
-  torso.add(box(5.25, 0.16, 4.25, matWoodDark, 0, 5.9, 0));
+  gableRoof(5.35, 2.0, 4.35, matRoof, 0, 5.9, 0);
+  torso.add(box(5.40, 0.20, 4.42, matWoodDark, 0, 5.88, 0));
   // 屋顶小装饰
   torso.add(cone(0.32, 0.6, 6, matBrass, 0, 8.0, 0));
 
   // 左侧蓝绿补丁屋
   torso.add(box(2.3, 2.7, 2.6, matPlasterTeal, -3.0, 3.7, 0.45));
-  const roofL = cone(1.95, 1.35, 4, matRoofTeal, -3.0, 5.72, 0.45); roofL.rotation.y = Math.PI / 4; torso.add(roofL);
+  gableRoof(2.63, 1.63, 2.97, matRoofTeal, -3.0, 5.12, 0.45, -0.12);
   torso.add(box(0.18, 2.56, 0.18, matWood, -4.12, 3.7, 1.73));
   torso.add(box(0.18, 2.56, 0.18, matWood, -1.88, 3.7, 1.73));
   // 左屋小窗（装饰）
-  const sideWinMat = std(0x1b2740, { roughness: 0.4, emissive: 0x5a3c1c, emissiveIntensity: 0.45 });
+  const sideWinMat = toonMaterial({ color: 0xf1b560, emissive: 0xc97937, emissiveIntensity: 0.45 });
   torso.add(box(0.62, 0.74, 0.08, matWood, -3.25, 4.0, 1.79));
   torso.add(box(0.44, 0.56, 0.08, sideWinMat, -3.25, 4.0, 1.83));
   // 左屋门
@@ -95,18 +124,34 @@ export function createCastle() {
 
   // 右侧锈红披屋
   torso.add(box(2.2, 2.35, 2.5, matPlasterRust, 3.05, 3.53, 0.4));
-  const roofR = cone(1.9, 1.25, 4, matRoofTeal, 3.05, 5.32, 0.4); roofR.rotation.y = Math.PI / 4; torso.add(roofR);
+  gableRoof(2.55, 1.29, 2.85, matRoof, 3.05, 4.78, 0.4, 0.16);
   torso.add(box(0.18, 2.21, 0.18, matWood, 4.08, 3.53, 1.65));
   torso.add(box(0.18, 2.21, 0.18, matWood, 2.02, 3.53, 1.65));
-  torso.add(box(0.56, 0.62, 0.08, sideWinMat.clone(), 3.35, 3.85, 1.66));
+  torso.add(box(0.56, 0.62, 0.08, sideWinMat, 3.35, 3.85, 1.66));
   // 右侧小门
   torso.add(box(0.6, 1.05, 0.09, matWoodDark, 3.35, 2.92, 1.68));
   torso.add(sphere(0.055, matBrass, 3.55, 2.95, 1.76, 8, 6));
 
   // 左后小圆塔
-  torso.add(cyl(0.62, 0.68, 2.9, 12, matStone, -2.95, 6.7, -1.1));
-  torso.add(cone(0.95, 1.5, 10, matRoof, -2.95, 8.95, -1.1));
-  torso.add(sphere(0.13, matBrass, -2.95, 10.2, -1.1, 8, 6));
+  torso.add(cyl(0.65, 0.73, 3.4, 10, matPlaster, -3.30, 6.78, -1.10));
+  torso.add(cyl(0.77, 0.79, 0.16, 10, matWoodDark, -3.30, 8.43, -1.10));
+  const slateSpire = cone(0.93, 2.12, 9, matRoofTeal, -3.30, 9.49, -1.10);
+  slateSpire.rotation.z = -0.13;
+  torso.add(slateSpire);
+  addInkOutline(slateSpire, 1.025);
+  torso.add(sphere(0.13, matBrass, -3.17, 10.60, -1.1, 8, 6));
+  torso.add(cyl(0.54, 0.64, 2.29, 9, matPlasterRust, 2.70, 6.01, -1.33));
+  const redSpire = cone(0.80, 1.45, 9, matRoof, 2.70, 7.89, -1.33);
+  redSpire.rotation.z = 0.15;
+  torso.add(redSpire);
+  addInkOutline(redSpire, 1.023);
+  torso.add(box(0.32, 0.62, 0.10, sideWinMat, -3.30, 7.68, -0.44));
+  // A small balcony below the slate bay, clear of the teaching deck above.
+  torso.add(box(1.60, 0.19, 0.64, matWoodDark, -3.14, 4.81, 1.88));
+  torso.add(box(1.67, 0.07, 0.07, matBrass, -3.14, 5.25, 2.19));
+  for (const x of [-3.91, -3.53, -3.14, -2.75, -2.36]) {
+    torso.add(box(0.055, 0.47, 0.058, matBrass, x, 5.04, 2.18));
+  }
 
   // 烟囱
   torso.add(cyl(0.34, 0.4, 2.6, 8, matStone, -1.6, 7.3, -1.3));
@@ -116,15 +161,25 @@ export function createCastle() {
   const chimneyTip = new THREE.Object3D();
   chimneyTip.position.set(-1.6, 8.85, -1.3);
   torso.add(chimneyTip);
-  // 双石烟囱缓慢上升的烟雾
-  const smokeMat = () => new THREE.SpriteMaterial({ map: glowTexture(), color: 0xd8c8d8, transparent: true, opacity: 0, depthWrite: false });
+  // Wobbling cream rings read as steam against both the lawn and the night sky.
+  const smokeGeo = new THREE.TorusGeometry(0.47, 0.15, 7, 26);
+  const smokePos = smokeGeo.attributes.position;
+  for (let i = 0; i < smokePos.count; i++) {
+    const a = Math.atan2(smokePos.getY(i), smokePos.getX(i));
+    const w = 1 + 0.09 * Math.sin(5 * a) + 0.055 * Math.cos(3 * a);
+    smokePos.setXYZ(i, smokePos.getX(i) * w, smokePos.getY(i) * w, smokePos.getZ(i) * (1 + 0.28 * Math.sin(6 * a)));
+  }
+  smokeGeo.computeVertexNormals();
+  const smokeMat = toonMaterial({ color: 0xffedd4, emissive: 0xc7b6ce, emissiveIntensity: 0.17, transparent: true, depthWrite: false });
   const smokePuffs = [];
   [[-1.6, 8.8, -1.3], [0.85, 8.68, -1.55]].forEach(([x, y, z], c) => {
-    for (let i = 0; i < 5; i++) {
-      const sp = new THREE.Sprite(smokeMat());
-      sp.position.set(x, y, z);
-      torso.add(sp);
-      smokePuffs.push({ sp, x, y, z, phase: i / 5 + c * 0.1, drift: c ? -1 : 1 });
+    const count = c === 0 ? 4 : 3;
+    for (let i = 0; i < count; i++) {
+      const mesh = new THREE.Mesh(smokeGeo, smokeMat.clone());
+      mesh.position.set(x, y, z);
+      mesh.material.opacity = 0;
+      torso.add(mesh);
+      smokePuffs.push({ mesh, x, y, z, phase: i / count + c * 0.16, drift: c ? -1 : 1 });
     }
   });
 
@@ -191,16 +246,35 @@ export function createCastle() {
     moodPower = a.power + (b.power - a.power) * k;
   }
 
-  // ---------- 四扇计数窗 ----------
+  // Four arched panes retain their original counter and glow states.
   const windows = [];
+  const arch = new THREE.Shape();
+  arch.moveTo(-0.5, -0.5);
+  arch.lineTo(0.5, -0.5); arch.lineTo(0.5, 0.04);
+  arch.quadraticCurveTo(0.5, 0.39, 0, 0.5);
+  arch.quadraticCurveTo(-0.5, 0.39, -0.5, 0.04);
+  arch.closePath();
+  const archGeo = new THREE.ShapeGeometry(arch, 7);
+  const uv = archGeo.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) + 0.5, uv.getY(i) + 0.5);
+  function archPane(mat, w, h, x, y, z) {
+    const panel = new THREE.Mesh(archGeo, mat);
+    panel.position.set(x, y, z);
+    panel.scale.set(w, h, 1);
+    torso.add(panel);
+  }
+  const paneTrim = toonMaterial({ color: 0xd4a56b });
   function addWindow(x, y, idx) {
-    // 外框背面 z=1.97，离开墙面 1.95；窗台、玻璃、两根窗棂依次错开深度
-    torso.add(box(1.02, 1.22, 0.1, matWood, x, y, 2.02));
-    torso.add(box(1.16, 0.14, 0.2, matWoodDark, x, y - 0.69, 2.07));
-    const paneMat = new THREE.MeshStandardMaterial({ color: 0x1b2740, roughness: 0.35, metalness: 0.15, emissive: 0x000000, emissiveIntensity: 0 });
-    torso.add(box(0.72, 0.92, 0.06, paneMat, x, y, 2.09));
-    torso.add(box(0.07, 0.9, 0.05, matWood, x, y, 2.135));
-    torso.add(box(0.7, 0.07, 0.05, matWood, x, y + 0.04, 2.155));
+    archPane(matWoodDark, 1.04, 1.27, x, y, 1.99);
+    archPane(paneTrim, 0.86, 1.12, x, y, 2.019);
+    torso.add(box(1.16, 0.14, 0.25, matWoodDark, x, y - 0.67, 2.09));
+    const paneMat = toonMaterial({ color: 0x594d56, emissive: 0xb27a46, emissiveIntensity: 0.19 });
+    archPane(paneMat, 0.73, 0.99, x, y, 2.042);
+    torso.add(box(0.055, 0.85, 0.05, matWood, x, y + 0.03, 2.079));
+    torso.add(box(0.70, 0.051, 0.05, matWood, x, y + 0.02, 2.092));
+    const glass = new THREE.Mesh(new THREE.CircleGeometry(0.14, 4), new THREE.MeshBasicMaterial({ color: 0xe7aa68, transparent: true, opacity: 0.65, depthWrite: false }));
+    glass.position.set(x, y + 0.025, 2.13);
+    torso.add(glass);
     const glow = makeGlowSprite(0xffb347, 2.9, 0.0);
     glow.position.set(x, y, 2.3);
     glow.visible = false;
@@ -211,6 +285,56 @@ export function createCastle() {
   addWindow(1.62, 3.2, 1);
   addWindow(-1.62, 4.92, 2);
   addWindow(1.62, 4.92, 3);
+
+  const gears = [];
+  const gearShape = new THREE.Shape();
+  const teeth = 16;
+  for (let i = 0; i < teeth * 4; i++) {
+    const a = i / (teeth * 4) * Math.PI * 2;
+    const r = i % 4 === 0 || i % 4 === 3 ? 0.88 : 1;
+    if (i === 0) gearShape.moveTo(r * Math.cos(a), r * Math.sin(a));
+    else gearShape.lineTo(r * Math.cos(a), r * Math.sin(a));
+  }
+  gearShape.closePath();
+  const centerCut = new THREE.Path();
+  centerCut.absarc(0, 0, 0.62, 0, Math.PI * 2, true);
+  gearShape.holes.push(centerCut);
+  const gearGeo = new THREE.ExtrudeGeometry(gearShape, { depth: 0.15, bevelEnabled: false, curveSegments: 18 });
+  const gearSpokeGeo = new THREE.BoxGeometry(0.65, 0.15, 0.13);
+  const gearRivetGeo = new THREE.SphereGeometry(0.062, 8, 5);
+  const gearPose = new THREE.Object3D();
+  [-1, 1].forEach(side => {
+    const mount = new THREE.Group();
+    mount.position.set(side * 3.27, side < 0 ? 2.79 : 2.65, 2.03);
+    mount.rotation.y = side * 0.50;
+    const wheel = new THREE.Group();
+    wheel.name = 'brass-gear';
+    if (side > 0) wheel.scale.setScalar(0.78);
+    wheel.add(new THREE.Mesh(gearGeo, matBrass));
+    wheel.add(cyl(0.22, 0.22, 0.2, 12, matIron, 0, 0, 0.12));
+    wheel.children[1].rotation.x = Math.PI / 2;
+    wheel.add(sphere(0.115, matBrass, 0, 0, 0.25, 9, 6));
+    const spokes = new THREE.InstancedMesh(gearSpokeGeo, matBrass, 5);
+    const rivets = new THREE.InstancedMesh(gearRivetGeo, matBrass, teeth);
+    for (let i = 0; i < teeth; i++) {
+      const a = (i + 0.44) / teeth * Math.PI * 2;
+      gearPose.position.set(0.78 * Math.cos(a), 0.78 * Math.sin(a), 0.16);
+      gearPose.rotation.z = 0;
+      gearPose.updateMatrix();
+      rivets.setMatrixAt(i, gearPose.matrix);
+    }
+    for (let i = 0; i < spokes.count; i++) {
+      const a = i / spokes.count * Math.PI * 2;
+      gearPose.position.set(0.37 * Math.cos(a), 0.37 * Math.sin(a), 0.09);
+      gearPose.rotation.z = a;
+      gearPose.updateMatrix();
+      spokes.setMatrixAt(i, gearPose.matrix);
+    }
+    wheel.add(spokes, rivets);
+    mount.add(wheel);
+    torso.add(mount);
+    gears.push({ wheel, side });
+  });
 
   // ---------- 机械腿 ----------
   const legDefs = [
@@ -243,13 +367,19 @@ export function createCastle() {
     knee.add(box(0.3, 0.16, 0.32, matBrass, 0, -0.24, 0));
     knee.add(box(0.6, 0.17, 0.82, matIron, 0, -1.1, 0.08));
     knee.add(box(0.66, 0.09, 0.2, matBrass, 0, -1.19, 0.32));
+    const foot = new THREE.Object3D();
+    foot.position.set(0, -1.18, 0.13);
+    knee.add(foot);
     hip.add(knee);
     torso.add(hip);
-    legs.push({ hip, knee, phase: def.phase, side: def.side });
+    legs.push({ hip, knee, foot, phase: def.phase, side: def.side });
   });
 
   // ---------- 蒸汽翅膀 ----------
-  const wingMat = std(0xf2dfc0, { roughness: 0.92, side: THREE.DoubleSide, emissive: 0x3a1e0c, emissiveIntensity: 0.22 });
+  const wingMat = toonMaterial({
+    map: makeStuccoTex(0xffefd3, 0xd0a780), side: THREE.DoubleSide, emissive: 0x3a1e0c, emissiveIntensity: 0.22,
+  });
+  const wingEdgeMat = new THREE.LineBasicMaterial({ color: 0x765138 });
   function buildWingChild(side) {
     const child = new THREE.Group();
     const shape = new THREE.Shape();
@@ -262,10 +392,20 @@ export function createCastle() {
     shape.quadraticCurveTo(1.15, -0.95, 0.82, -1.18);
     shape.quadraticCurveTo(0.42, -0.98, 0, -0.72);
     shape.closePath();
-    const memGeo = new THREE.ShapeGeometry(shape, 14);
+    const memGeo = new THREE.ShapeGeometry(shape, 12);
+    const uv = memGeo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 3.8, (uv.getY(i) + 1.18) / 2.13);
     memGeo.rotateX(-Math.PI / 2);
+    const membrane = memGeo.attributes.position;
+    const camber = (x, z) => Math.sin(x / 3.8 * Math.PI) * 0.20 * (1 - Math.abs(z) * 0.68);
+    for (let i = 0; i < membrane.count; i++) {
+      membrane.setY(i, camber(membrane.getX(i), membrane.getZ(i)));
+    }
+    memGeo.computeVertexNormals();
     const mem = new THREE.Mesh(memGeo, wingMat);
     child.add(mem);
+    const edgePts = shape.getPoints(12).map(({ x, y }) => new THREE.Vector3(x, camber(x, -y) + 0.016, -y));
+    child.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(edgePts), wingEdgeMat));
     // 骨架
     function rib(x1, z1, x2, z2, thick = 0.11) {
       const dx = x2 - x1, dz = z2 - z1;
@@ -279,7 +419,11 @@ export function createCastle() {
     rib(0.15, 0.15, 2.3, 0.98);
     rib(0.1, 0.05, 1.5, 1.0);
     rib(1.45, -0.1, 3.2, -0.4, 0.08);
-    child.scale.x = side;
+    rib(0.08, -0.65, 1.14, -0.90);
+    rib(1.14, -0.90, 2.55, -0.90);
+    const hub = sphere(0.21, matBrass, 0, 0.05, 0, 10, 8);
+    child.add(hub);
+    child.scale.set(1.21 * side, 1, 1.38);
     return child;
   }
   const wingPivots = [];
@@ -358,7 +502,6 @@ export function createCastle() {
     bowlPuffs.push({ sp, phase: i * 0.27 });
   }
   torso.add(bowlGroup);
-  let bowlState = 'empty';
 
 
   // ---------- 三位师傅头 ----------
@@ -452,16 +595,15 @@ export function createCastle() {
       w.glow.visible = true;
       w.glow.material.opacity = 0.55;
     } else {
-      w.paneMat.color.set(0x1b2740);
-      w.paneMat.emissive.set(0x000000);
-      w.paneMat.emissiveIntensity = 0;
+      w.paneMat.color.set(0x594d56);
+      w.paneMat.emissive.set(0xb27a46);
+      w.paneMat.emissiveIntensity = 0.19;
       w.glow.visible = false;
       w.glow.material.opacity = 0;
     }
   }
 
   function setBowlVisual(info) {
-    bowlState = info.state;
     bowlBurnt = info.state === 'burnt';
     bowlComplete = info.state === 'complete';
     if (bowlBurnt) {
@@ -535,7 +677,7 @@ export function createCastle() {
       mix.r += c.r * w; mix.g += c.g * w; mix.b += c.b * w;
     });
     mix.multiplyScalar(0.72);
-    const wallMat = new THREE.MeshStandardMaterial({ color: mix, roughness: 0.9, metalness: 0.03 });
+    const wallMat = toonMaterial({ color: mix, map: plasterGrain });
     g.add(box(4.3, FLOOR_VIS_H - 0.08, 3.1, wallMat, 0, 0, 0));
     // 正面砖块（12 块，按权重分配颜色）
     const N = 12;
@@ -543,7 +685,7 @@ export function createCastle() {
     const colorMats = {};
     ids.forEach(id => {
       const c = new THREE.Color(TOKEN_BY_ID[id].color);
-      colorMats[id] = new THREE.MeshStandardMaterial({ color: c, roughness: 0.82, metalness: 0.02, emissive: c, emissiveIntensity: 0.14 });
+      colorMats[id] = toonMaterial({ color: c, map: plasterGrain, emissive: c, emissiveIntensity: 0.14 });
     });
     let acc = 0;
     const assign = [];
@@ -611,7 +753,7 @@ export function createCastle() {
       const mats = Array.isArray(o.material) ? o.material : (o.material ? [o.material] : []);
       mats.forEach(m => {
         if (shared.has(m)) return;
-        if (m.map && m.map !== glowTexture()) m.map.dispose();
+        if (m.map && m.map !== glowTexture() && m.map !== plasterGrain) m.map.dispose();
         m.dispose();
       });
     });
@@ -630,6 +772,20 @@ export function createCastle() {
     walkPhase = 0;
     tuck = 0;
     wingDeploy = 0;
+    lastStepIndex = 0;
+    stepAlt = false;
+    prevFlapSign = 0;
+    seedDelay = 0.45;
+    flightMode = false;
+    flightK = 0;
+    stepFx.clear();
+    groundShadow.visible = true;
+    poseWings(0, 0);
+    gears.forEach(({ wheel }) => { wheel.rotation.z = 0; });
+    smokePuffs.forEach(({ mesh }) => { mesh.material.opacity = 0; });
+    bowlPuffs.forEach(({ sp }) => { sp.material.opacity = 0; });
+    wingMat.emissiveIntensity = 0.22;
+    wingMat.emissive.setRGB(0.23, 0.12, 0.05);
     torso.position.y = 0;
     torso.rotation.z = 0;
     terraceCur = terraceY;
@@ -645,11 +801,27 @@ export function createCastle() {
   let lastStepIndex = 0;
   let stepAlt = false;
   let prevFlapSign = 0;
-  let timeRef = 0;
+  let seedDelay = 0.45;
+  const dustPoint = new THREE.Vector3();
+  const dustColors = [0xc1a782, 0xe1c796, 0xf2ddb1];
+  const seedColors = [0xffe6a5, 0xfff1cc, 0xfffbe1];
+  const dustOptions = { style: 'dust', speed: 1.85, up: 0.59, life: 0.68, gravity: -0.65, size: 0.76 };
+  const seedOptions = { style: 'seed', speed: 0.72, up: 0.46, life: 1.9, gravity: 0.11, drag: 0.33, size: 0.32 };
+
+  function poseWings(deploy, flap) {
+    wingPivots.forEach(({ pivot, side }) => {
+      const foldedZ = side * 1.12;
+      const openZ = side * (0.12 + 0.31 * flap * deploy);
+      pivot.rotation.z = foldedZ + (openZ - foldedZ) * deploy;
+      pivot.rotation.y = side * 0.55 * (1 - deploy);
+      pivot.rotation.x = Math.sin(flap) * 0.13 * deploy;
+      pivot.scale.setScalar(0.58 + 0.55 * deploy);
+    });
+  }
+  poseWings(0, 0);
 
   function update(dt, p) {
     const time = p.time;
-    timeRef = time;
     const ev = { step: false, beat: false, stepAlt: false };
     const stride = Math.max(0, Math.min(1, p.stride || 0));
 
@@ -679,6 +851,23 @@ export function createCastle() {
       : Math.sin(time * 2.05) * 0.17;
     torso.position.y = bob;
     torso.rotation.z = p.grounded ? Math.sin(walkPhase) * 0.018 * stride : Math.sin(time * 1.3) * 0.02;
+    groundShadow.visible = p.grounded;
+    gears.forEach(({ wheel, side }) => { wheel.rotation.z = side * (time * 0.78 + walkPhase * 0.28); });
+    if (ev.step) {
+      for (const leg of legs) {
+        if ((leg.phase === 0) !== ev.stepAlt) continue;
+        leg.foot.getWorldPosition(dustPoint);
+        dustPoint.y = Math.max(0.08, dustPoint.y);
+        stepFx.burst(dustPoint, dustColors, 6, dustOptions);
+      }
+    }
+    seedDelay -= dt;
+    if (seedDelay <= 0) {
+      dustPoint.set(2.35 * Math.sin(time * 0.75), p.grounded ? 0.9 : 4.1, p.grounded ? 2.8 : 0.9);
+      stepFx.burst(group.localToWorld(dustPoint), seedColors, p.grounded ? 3 : 2, seedOptions);
+      seedDelay = p.grounded ? 0.88 : 0.62;
+    }
+    stepFx.update(dt);
 
     // 翅膀
     const targetWing = p.wingsTarget ? 1 : 0;
@@ -688,14 +877,7 @@ export function createCastle() {
     const flapSign = flap >= 0 ? 1 : -1;
     if (d > 0.65 && flapSign !== prevFlapSign && flapSign > 0) { ev.beat = true; }
     prevFlapSign = flapSign;
-    wingPivots.forEach(w => {
-      const foldedZ = w.side * 1.12;
-      const openZ = w.side * (0.12 + 0.26 * flap * d);
-      w.pivot.rotation.z = foldedZ + (openZ - foldedZ) * d;
-      w.pivot.rotation.y = w.side * 0.55 * (1 - d);
-      const sc = 0.58 + 0.42 * d;
-      w.pivot.scale.setScalar(sc);
-    });
+    poseWings(d, flap);
 
     // 炉火
     const heat = THREE.MathUtils.clamp(p.heat ?? 0, 0, 1);
@@ -784,11 +966,13 @@ export function createCastle() {
 
     // 烟囱烟雾：缓慢上升、逐渐放大变淡
     smokePuffs.forEach(pf => {
-      const prog = ((time * 0.16 + pf.phase) % 1 + 1) % 1;
-      pf.sp.position.set(pf.x + Math.sin(time * 0.5 + pf.phase * 6) * 0.25 * prog + pf.drift * prog * 0.5, pf.y + prog * 3.4, pf.z - prog * 0.6);
-      const sc = 0.7 + prog * 2.0;
-      pf.sp.scale.set(sc, sc, 1);
-      pf.sp.material.opacity = Math.sin(Math.PI * prog) * 0.3 * (1 - 0.5 * flightK);
+      const prog = ((time * 0.24 + pf.phase) % 1 + 1) % 1;
+      const drift = Math.sin(time * 0.5 + pf.phase * 6) * 0.27 + pf.drift * 0.63;
+      pf.mesh.position.set(pf.x + drift * prog, pf.y + prog * 3.7, pf.z - prog * (0.7 + 2.0 * flightK));
+      const sc = 0.43 + prog * 1.35;
+      pf.mesh.scale.set(sc, sc * 0.71, sc);
+      pf.mesh.rotation.set(0.79 + 0.30 * prog, 0.21 * pf.drift, time * 0.19 + pf.phase);
+      pf.mesh.material.opacity = Math.pow(Math.sin(Math.PI * prog), 0.72) * (0.76 - 0.20 * flightK);
     });
 
     // 星火新城堡
@@ -800,7 +984,10 @@ export function createCastle() {
     return ev;
   }
 
-  function setFlightVisualMode(isFlying) { flightMode = !!isFlying; }
+  function setFlightVisualMode(isFlying) {
+    if (isFlying && !flightMode) stepFx.clear();
+    flightMode = !!isFlying;
+  }
 
   function applyLabels(labels) {
     if (!labels) return;
@@ -812,6 +999,32 @@ export function createCastle() {
       if (starToken) retextSprite(starToken.userData.label, { title: starTokenTitle });
     }
   }
+
+  // Batch fixed beams and masonry by material. Moving teaching props stay separate.
+  const fixedMats = new Set([matWood, matWoodDark, matPlaster, matPlasterTeal, matPlasterRust, matStone, stones, matIron, matBrass, sideWinMat]);
+  const fixed = new Map();
+  for (const mesh of torso.children) {
+    if (mesh.geometry?.type !== 'BoxGeometry' || mesh.children.length || !fixedMats.has(mesh.material)) continue;
+    if (!fixed.has(mesh.material)) fixed.set(mesh.material, []);
+    fixed.get(mesh.material).push(mesh);
+  }
+  const unitBox = new THREE.BoxGeometry();
+  const pose = new THREE.Object3D();
+  fixed.forEach((meshes, mat) => {
+    if (meshes.length < 2) return;
+    const batch = new THREE.InstancedMesh(unitBox, mat, meshes.length);
+    meshes.forEach((mesh, i) => {
+      const { width, height, depth } = mesh.geometry.parameters;
+      pose.position.copy(mesh.position);
+      pose.quaternion.copy(mesh.quaternion);
+      pose.scale.set(width * mesh.scale.x, height * mesh.scale.y, depth * mesh.scale.z);
+      pose.updateMatrix();
+      batch.setMatrixAt(i, pose.matrix);
+      torso.remove(mesh);
+      mesh.geometry.dispose();
+    });
+    torso.add(batch);
+  });
 
   return {
     group, torso, chimneyTip, bowlAnchor, bowlGroup, furnaceLight, windows, floors,

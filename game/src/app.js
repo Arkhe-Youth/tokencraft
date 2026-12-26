@@ -1,5 +1,5 @@
-// 《星火字堡：移动炉心城堡》 v2.0 / Spark Hearth: Moving Word-Castle v2.0
-// 主程序：3 幕状态机、实时炉温 Softmax、双语本地化、进阶术语模式、微观小课堂、8 站交互图鉴、触控飞行与完整闭环
+// 《星火字堡：移动炉心城堡》 v3.0 / Spark Hearth: Moving Word-Castle v3.0
+// 主程序：3 页插画故事引导、首步金光导航、原生移动端摇杆与紧凑 HUD、3 幕状态机、实时炉温 Softmax、双语本地化与 8 站图鉴
 
 import * as THREE from '../vendor/three/three.module.js';
 import {
@@ -16,6 +16,7 @@ import { createWorld } from './world.js';
 import { createFx } from './fx.js';
 import { createPedagogy, diagnoseBurntBowl } from './pedagogy.js';
 import { createCodex } from './codex.js';
+import { createOnboarding } from './onboarding.js';
 
 const $ = id => document.getElementById(id);
 
@@ -23,8 +24,12 @@ const $ = id => document.getElementById(id);
 const stageEl = $('stage'), hudEl = $('hud'), introEl = $('intro'), finaleEl = $('finale'), fatalEl = $('fatal');
 const startBtn = $('start'), replayBtn = $('replay'), restartBtn = $('restartBtn'), muteBtn = $('muteBtn');
 const langBtn = $('langBtn'), helpBtn = $('helpBtn'), helpModalEl = $('helpModal'), helpCloseBtn = $('helpClose');
+const helpTourBtn = $('helpTourBtn');
 const chapterBadgeBtn = $('chapterBadgeBtn'), codexBtn = $('codexBtn'), proModeBtn = $('proModeBtn');
-const introCodexBtn = $('introCodexBtn'), introLangBtn = $('introLangBtn'), chapterPickerEl = $('chapterPicker');
+const introTourBtn = $('introTourBtn'), introCodexBtn = $('introCodexBtn'), introLangBtn = $('introLangBtn'), chapterPickerEl = $('chapterPicker');
+const mobileMenuBtn = $('mobileMenuBtn'), topbtnsEl = $('topbtns'), mobileDrawerBackdropEl = $('mobileDrawerBackdrop');
+const wishCardEl = $('wishCard'), wishToggleBtn = $('wishToggleBtn'), wishMiniStatusEl = $('wishMiniStatus');
+const mobileJoystickEl = $('mobileJoystick'), joyBaseEl = $('joyBase'), joyKnobEl = $('joyKnob');
 const posToggleBtn = $('posToggleBtn');
 const tempPanelEl = $('tempPanel'), tempTitleEl = $('tempTitle'), tempValueEl = $('tempValue');
 const tempSliderEl = $('tempSlider'), tempHintEl = $('tempHint');
@@ -53,16 +58,31 @@ const wrapAngle = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.
 function detectUrlOptions() {
   let chapterIdx = 0;
   let openCodexOnBoot = false;
+  let skipTour = false;
+  let hasChapterParam = false;
   try {
     const sp = new URLSearchParams(window.location.search);
     const chParam = parseInt(sp.get('chapter') || '', 10);
     if (!Number.isNaN(chParam) && chParam >= 1 && chParam <= CHAPTERS.length) {
       chapterIdx = chParam - 1;
+      hasChapterParam = chParam >= 2;
     }
     const cxParam = (sp.get('codex') || '').trim().toLowerCase();
     if (cxParam === '1' || cxParam === 'true') openCodexOnBoot = true;
+    const stParam = (sp.get('skipTour') || '').trim().toLowerCase();
+    if (stParam === '1' || stParam === 'true' || hasChapterParam || openCodexOnBoot) {
+      skipTour = true;
+    }
   } catch (_) {}
-  return { chapterIdx, openCodexOnBoot };
+  return { chapterIdx, openCodexOnBoot, skipTour };
+}
+
+function isCompactViewport() {
+  return window.innerWidth <= 768 || window.innerHeight <= 500;
+}
+
+function isTouchOrNarrow() {
+  return window.innerWidth <= 960 || !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
 }
 
 const initialLang = detectInitialLang();
@@ -115,6 +135,9 @@ const keys = new Set();
 const flyTouch = { left: false, right: false, up: false, down: false };
 const flyDrag = { active: false, pointerId: null, startX: 0, startY: 0, dx: 0, dy: 0 };
 const auto = { active: false, x: 0, z: 0, stuck: 0 };
+const JOY_MAX_R = 34;
+const JOY_DEADZONE = 0.14;
+const joystick = { active: false, pointerId: null, x: 0, y: 0 };
 
 const state = {
   lang: initialLang,
@@ -123,6 +146,10 @@ const state = {
   proMode: false,
   posScrambled: false,
   codexOpen: false,
+  onboardOpen: false,
+  drawerOpen: false,
+  wishCollapsed: isCompactViewport(),
+  guideTarget: null,
   relayStep: 0,
   phase: 'intro', // intro | ground | boiling | flying | finale
   started: false,
@@ -156,6 +183,8 @@ let finaleFxT = 0;
 let camSnap = true;
 let lastNearText = null;
 let lastActionLabel = null;
+let lastWorldGuideTarget = undefined;
+let lastCompactMode = isCompactViewport();
 
 const camPos = new THREE.Vector3(18.5, 12.2, -1.0);
 const camLook = new THREE.Vector3(-14.5, 4.5, -6.5);
@@ -174,8 +203,206 @@ function curProbs() { return softmaxProbs(curChapter().ringLogits, state.tempera
 function curPercents() { return softmaxPercents(curProbs()); }
 
 function isPaused() {
-  return state.helpOpen || state.codexOpen;
+  return state.helpOpen || state.codexOpen || state.onboardOpen;
 }
+
+// ---------- 移动端抽屉、心愿牌折叠与虚拟摇杆 ----------
+function toggleMobileDrawer(forceOpen) {
+  const next = typeof forceOpen === 'boolean' ? forceOpen : !state.drawerOpen;
+  state.drawerOpen = next;
+  if (topbtnsEl) topbtnsEl.classList.toggle('drawer-open', next);
+  if (mobileDrawerBackdropEl) mobileDrawerBackdropEl.classList.toggle('hidden', !next);
+  if (mobileMenuBtn) {
+    const H = pack().hud;
+    mobileMenuBtn.setAttribute('aria-expanded', String(next));
+    mobileMenuBtn.setAttribute('aria-label', next ? H.mobileMenuCloseAria : H.mobileMenuAria);
+    mobileMenuBtn.classList.toggle('active', next);
+  }
+}
+
+function applyWishCollapsedUI() {
+  if (!wishCardEl) return;
+  wishCardEl.classList.toggle('collapsed', state.wishCollapsed);
+  if (wishToggleBtn) {
+    const H = pack().hud;
+    wishToggleBtn.setAttribute('aria-expanded', String(!state.wishCollapsed));
+    wishToggleBtn.setAttribute('aria-label', state.wishCollapsed ? H.wishExpandAria : H.wishCollapseAria);
+    wishToggleBtn.textContent = state.wishCollapsed ? '▾' : '▴';
+  }
+}
+
+function toggleWishCard(expanded) {
+  state.wishCollapsed = typeof expanded === 'boolean' ? !expanded : !state.wishCollapsed;
+  applyWishCollapsedUI();
+}
+
+function updateWishMiniStatus() {
+  if (!wishMiniStatusEl) return;
+  const H = pack().hud;
+  wishMiniStatusEl.className = '';
+  if (state.phase === 'flying') {
+    wishMiniStatusEl.textContent = 'T=' + state.temperature.toFixed(1);
+    if (state.temperature >= 1.35) wishMiniStatusEl.className = 'burnt';
+    return;
+  }
+  if (state.phase === 'boiling') {
+    wishMiniStatusEl.textContent = H.miniBoiling;
+    wishMiniStatusEl.className = 'warn';
+    return;
+  }
+  if (state.burnt) {
+    wishMiniStatusEl.textContent = H.miniBurnt;
+    wishMiniStatusEl.className = 'burnt';
+    return;
+  }
+  if (lockedToSpark()) {
+    wishMiniStatusEl.textContent = H.miniSpark;
+    wishMiniStatusEl.className = 'ok';
+    return;
+  }
+  if (isReadyToFly()) {
+    wishMiniStatusEl.textContent = H.miniFly;
+    wishMiniStatusEl.className = 'ok';
+    return;
+  }
+  if (state.bowl.length === 0) {
+    wishMiniStatusEl.textContent = H.miniEmpty;
+    return;
+  }
+  const layer = curLayer(Math.min(state.builtLayers, 2));
+  const missing = layer.recipe.filter(id => !state.eaten.has(id));
+  if (missing.length === 0) {
+    wishMiniStatusEl.textContent = H.miniReady;
+    wishMiniStatusEl.className = 'ok';
+  } else {
+    wishMiniStatusEl.textContent = state.bowl.length + '/' + layer.recipe.length;
+    wishMiniStatusEl.className = 'warn';
+  }
+}
+
+function updateJoyVisual() {
+  if (joyKnobEl) {
+    const px = (joystick.x * JOY_MAX_R).toFixed(1);
+    const py = (joystick.y * JOY_MAX_R).toFixed(1);
+    joyKnobEl.style.transform = 'translate3d(' + px + 'px,' + py + 'px,0)';
+  }
+  if (mobileJoystickEl) {
+    mobileJoystickEl.classList.toggle('active', joystick.active);
+  }
+}
+
+function resetJoystick() {
+  joystick.active = false;
+  joystick.pointerId = null;
+  joystick.x = 0;
+  joystick.y = 0;
+  updateJoyVisual();
+}
+
+function setJoystick(dx, dy) {
+  let x = Number(dx) || 0;
+  let y = Number(dy) || 0;
+  const len = Math.hypot(x, y);
+  if (len > 1) { x /= len; y /= len; }
+  joystick.x = x;
+  joystick.y = y;
+  joystick.active = Math.hypot(x, y) > 0.001;
+  joystick.pointerId = null;
+  if (joystick.active) auto.active = false;
+  updateJoyVisual();
+}
+
+function syncMobileJoystickVisibility() {
+  if (!mobileJoystickEl) return;
+  const show = state.phase === 'ground'
+    && !pedagogy.isTokenizeOpen()
+    && !state.onboardOpen
+    && !state.helpOpen
+    && !state.codexOpen
+    && isTouchOrNarrow();
+  mobileJoystickEl.classList.toggle('hidden', !show);
+  if (!show && joystick.active) resetJoystick();
+}
+
+// ---------- 首步实时金光导航 ----------
+function getNextGuideTarget() {
+  if (state.phase !== 'ground' || pedagogy.isTokenizeOpen()) return null;
+  if (state.burnt) return 'reset';
+  if (world.sparkState.active && world.sparkState.landed) return 'spark';
+  if (state.sparkPending || world.sparkState.active) return null;
+  if (state.builtLayers >= 3 && state.sparks >= 3) return 'fly';
+  if (state.builtLayers >= 3) return null;
+  const layer = curLayer(state.builtLayers);
+  const nextId = layer.recipe.find(id => !state.eaten.has(id));
+  return nextId || 'boiler';
+}
+
+function syncGuideTarget(force = false) {
+  const target = getNextGuideTarget();
+  state.guideTarget = target;
+  const worldTarget = (target && target !== 'reset' && target !== 'fly') ? target : null;
+  if (force || worldTarget !== lastWorldGuideTarget) {
+    lastWorldGuideTarget = worldTarget;
+    world.setGuideTarget?.(worldTarget);
+  }
+  if (actionBtn) {
+    const near = computeNear();
+    const layer = curLayer(Math.min(state.builtLayers, 2));
+    const shouldPulse = state.phase === 'ground' && !pedagogy.isTokenizeOpen() && (
+      state.burnt
+      || near.type === 'fly'
+      || (near.type === 'token' && (layer.weights[near.token.id] || 0) > 0)
+      || (near.type === 'boiler' && target === 'boiler')
+    );
+    actionBtn.classList.toggle('guide-pulse', shouldPulse);
+  }
+}
+
+// ---------- 3 页插画故事新手引导模块 ----------
+const onboarding = createOnboarding({
+  els: {
+    onboardModal: $('onboardModal'),
+    onboardCard: $('onboardCard'),
+    obKicker: $('obKicker'),
+    obDots: $('obDots'),
+    obSkipBtn: $('obSkipBtn'),
+    obStage: $('obStage'),
+    obPrevBtn: $('obPrevBtn'),
+    obNextBtn: $('obNextBtn'),
+  },
+  getLang: () => state.lang,
+  isTouchMode: isTouchOrNarrow,
+  onOpenChange: (isOpen) => {
+    state.onboardOpen = isOpen;
+    if (isOpen) {
+      keys.clear();
+      clearFlyInputs();
+      resetJoystick();
+      auto.active = false;
+      pedagogy.hideLesson();
+      if (state.drawerOpen) toggleMobileDrawer(false);
+      if (state.helpOpen) setHelpOpen(false);
+      if (state.codexOpen) codex.close();
+    }
+    syncMobileJoystickVisibility();
+  },
+  onComplete: ({ completed, source }) => {
+    if (source === 'intro' && completed && state.phase === 'intro') {
+      startGame(false, { skipOnboard: true, skipTokenize: true });
+      return;
+    }
+    if (state.phase === 'ground') {
+      const firstId = curLayer(Math.min(state.builtLayers, 2)).recipe.find(id => !state.eaten.has(id));
+      if (state.builtLayers === 0 && state.bowl.length === 0 && !state.burnt && firstId) {
+        showCoachKey('guideStep1', { tokenId: firstId });
+      }
+      syncGuideTarget(true);
+      updateActionUIForce();
+    }
+    syncMobileJoystickVisibility();
+  },
+  audio,
+});
 
 // ---------- 教学与 8 站交互图鉴模块 ----------
 const codex = createCodex({
@@ -195,10 +422,13 @@ const codex = createCodex({
     if (isOpen) {
       keys.clear();
       clearFlyInputs();
+      resetJoystick();
       auto.active = false;
       pedagogy.hideLesson();
+      if (state.drawerOpen) toggleMobileDrawer(false);
       if (state.helpOpen) setHelpOpen(false);
     }
+    syncMobileJoystickVisibility();
   },
   onProgressChange: () => {
     syncCodexBadgesUI();
@@ -228,16 +458,18 @@ const pedagogy = createPedagogy({
   getProMode: () => state.proMode,
   onOpenCodex: (stationIdx) => codex.open(stationIdx),
   onTokenizeDone: () => {
-    maybeShowLesson(0);
+    maybeOpenLesson(0);
+    syncGuideTarget(true);
+    syncMobileJoystickVisibility();
     updateActionUIForce();
   },
   audio,
 });
 
-function maybeShowLesson(stationIdx) {
-  if (state.codexOpen || state.helpOpen) return;
+function maybeOpenLesson(stationIdx) {
+  if (state.codexOpen || state.helpOpen || state.onboardOpen) return;
   if (state.phase === 'flying' && (window.innerWidth <= 760 || window.innerHeight <= 640)) return;
-  pedagogy.showLesson(stationIdx);
+  pedagogy.openLesson(stationIdx);
 }
 
 // ---------- 文本与双语格式化辅助 ----------
@@ -530,7 +762,7 @@ function togglePosScramble(forceVal) {
   audio.ui();
   if (next) {
     showCoachKey('posScrambledOn');
-    maybeShowLesson(2);
+    maybeOpenLesson(2);
   } else {
     showCoachKey('posScrambledOff');
   }
@@ -558,7 +790,7 @@ function selectChapter(idx, opts = {}) {
   renderChapterPicker();
   updateTempUI();
   if (opts.autoStart || (state.phase !== 'intro' && opts.autoStart !== false)) {
-    startGame(true);
+    startGame(true, { skipOnboard: true });
     return;
   }
   world.setLayer(curLayer(0));
@@ -629,6 +861,7 @@ function updateWishUI() {
     wishQuestionEl.textContent = H.flightQuestion;
     wishHintEl.textContent = state.temperature >= 1.35 ? H.flightWishHintHot : H.flightWishHint;
     setSentenceFocus([]);
+    updateWishMiniStatus();
     return;
   }
   if (state.phase === 'finale') return;
@@ -637,6 +870,7 @@ function updateWishUI() {
     floorLabelEl.textContent = H.floorTag(1, state.proMode ? l0.proName : l0.name);
     wishQuestionEl.textContent = l0.question;
     wishHintEl.textContent = l0.hint;
+    updateWishMiniStatus();
     return;
   }
   const idx0 = Math.min(state.builtLayers, 2);
@@ -662,6 +896,7 @@ function updateWishUI() {
   }
   const focus = (state.phase === 'ground' && !lockedToSpark() && !isReadyToFly() && state.builtLayers < 3) ? layer.focus : [];
   setSentenceFocus(focus);
+  updateWishMiniStatus();
 }
 
 function updateBowlUI() {
@@ -672,6 +907,7 @@ function updateBowlUI() {
     bowlListEl.textContent = bowlSummary();
     bowlStatusEl.textContent = H.bowlBoiling;
     bowlStatusEl.className = 'warn';
+    updateWishMiniStatus();
     return;
   }
   if (state.burnt) {
@@ -696,6 +932,7 @@ function updateBowlUI() {
       bowlStatusEl.className = 'ok';
     }
   }
+  updateWishMiniStatus();
 }
 
 function updateBowlVisual() {
@@ -731,6 +968,7 @@ function setFlightUI(on) {
     flightHintEl.classList.remove('hidden');
     touchFlightEl.classList.remove('hidden');
     if (tempPanelEl) tempPanelEl.classList.remove('hidden');
+    resetJoystick();
     updateTempUI();
   } else {
     bowlBoxEl.classList.remove('hidden');
@@ -743,6 +981,7 @@ function setFlightUI(on) {
     syncPosToggleUI();
     clearFlyInputs();
   }
+  syncMobileJoystickVisibility();
   lastNearText = null;
   lastActionLabel = null;
 }
@@ -865,6 +1104,7 @@ function renderHelpStatic() {
   const H = p.help;
   helpKickerEl.textContent = H.kicker;
   helpTitleEl.textContent = H.title;
+  if (helpTourBtn) helpTourBtn.textContent = H.tourBtn;
   helpCloseBtn.textContent = H.closeBtn;
   helpControlsTitleEl.textContent = H.controlsTitle;
   helpMapTitleEl.textContent = H.mapTitle;
@@ -931,11 +1171,14 @@ function setHelpOpen(open) {
   if (next) {
     keys.clear();
     clearFlyInputs();
+    resetJoystick();
     auto.active = false;
     pedagogy.hideLesson();
+    if (state.drawerOpen) toggleMobileDrawer(false);
     if (state.codexOpen) codex.close();
     updateHelpLiveHint();
   }
+  syncMobileJoystickVisibility();
   audio.ui();
 }
 
@@ -965,6 +1208,13 @@ function applyLanguage(lang) {
   // HUD 静态文字
   sparkLabelEl.textContent = p.hud.sparkLabel;
   windowLabelEl.textContent = p.hud.windowLabel;
+  if (mobileMenuBtn) {
+    mobileMenuBtn.setAttribute('aria-label', state.drawerOpen ? p.hud.mobileMenuCloseAria : p.hud.mobileMenuAria);
+  }
+  if (mobileJoystickEl) {
+    mobileJoystickEl.setAttribute('aria-label', p.hud.joystickAria);
+  }
+  applyWishCollapsedUI();
   langBtn.textContent = p.hud.langBtn;
   langBtn.setAttribute('aria-label', p.hud.langBtnAria);
   helpBtn.textContent = p.hud.helpBtn;
@@ -989,7 +1239,20 @@ function applyLanguage(lang) {
   introHowtoEl.innerHTML = '';
   p.intro.how.forEach(item => {
     const row = document.createElement('div');
-    row.className = 'how';
+    row.className = 'how desktop-only';
+    const k = document.createElement('span');
+    k.className = 'keys';
+    k.innerHTML = item.keysHtml;
+    const d = document.createElement('span');
+    d.className = 'desc';
+    d.innerHTML = item.descHtml;
+    row.appendChild(k);
+    row.appendChild(d);
+    introHowtoEl.appendChild(row);
+  });
+  (p.intro.howTouch || []).forEach(item => {
+    const row = document.createElement('div');
+    row.className = 'how touch-only';
     const k = document.createElement('span');
     k.className = 'keys';
     k.innerHTML = item.keysHtml;
@@ -1002,12 +1265,14 @@ function applyLanguage(lang) {
   });
   introStorylineEl.textContent = p.intro.storyline;
   startBtn.textContent = p.intro.startBtn;
+  if (introTourBtn) introTourBtn.textContent = p.intro.tourBtn;
   if (introLangBtn) introLangBtn.textContent = p.intro.langBtn;
   introFootnoteEl.textContent = p.intro.footnote;
 
-  // Finale + 帮助 + 教学浮条 + 8 站图鉴
+  // Finale + 帮助 + 新手引导 + 教学浮条 + 8 站图鉴
   renderFinaleStatic();
   renderHelpStatic();
+  onboarding.refreshLanguage();
   pedagogy.refreshLanguage();
   codex.refreshLanguage();
 
@@ -1063,7 +1328,7 @@ function tickNearUI() {
 
   if (state.burnt) {
     text = near.type === 'boiler' ? N.boilerBurnt : N.burnt;
-    label = A.dumpRetry;
+    label = A.dumpBurntGuide || A.dumpRetry;
   } else if (near.type === 'spark') {
     text = (state.sparkPending && !world.sparkState.active) ? N.sparkPending : N.sparkLanded;
     label = A.pickSpark;
@@ -1102,10 +1367,14 @@ function tickNearUI() {
     nearInfoEl.textContent = text;
     nearInfoEl.style.display = text ? '' : 'none';
   }
+  if (isTouchOrNarrow()) {
+    label = String(label).replace(/\s*[（(](?:空格|Space|R|F)[）)]/g, '').trim();
+  }
   if (label !== lastActionLabel) {
     lastActionLabel = label;
     actionBtn.textContent = label;
   }
+  syncGuideTarget();
 }
 
 function updateActionUIForce() {
@@ -1210,6 +1479,7 @@ function tryEat(id) {
     updateBowlUI();
     updateActionUIForce();
     syncAttentionBeams();
+    syncGuideTarget(true);
     showCoachKey('burntCustom', { diag: state.burntDiag });
     return;
   }
@@ -1220,15 +1490,16 @@ function tryEat(id) {
   updateBowlUI();
   updateActionUIForce();
   syncAttentionBeams();
+  syncGuideTarget(true);
   const missing = layer.recipe.filter(rid => !state.eaten.has(rid));
   if (missing.length === 0) {
     audio.chime();
-    showCoachKey('eatComplete', { summaryLayerIdx: layerIdx });
-    if (layer.recipe.length >= 2) maybeShowLesson(3);
-    else maybeShowLesson(1);
+    showCoachKey('guideBoiler');
+    if (layer.recipe.length >= 2) maybeOpenLesson(3);
+    else maybeOpenLesson(1);
   } else {
     showCoachKey('eatPartial', { tokenId: id, weight, missingIds: missing });
-    maybeShowLesson(1);
+    maybeOpenLesson(1);
   }
 }
 
@@ -1256,6 +1527,7 @@ function resetBowl() {
   updateBowlVisual();
   updateActionUIForce();
   syncAttentionBeams();
+  syncGuideTarget(true);
   showCoachKey('resetDone');
 }
 
@@ -1300,6 +1572,8 @@ function startBoil() {
   const layer = curLayer(layerIdx);
   state.phase = 'boiling';
   auto.active = false;
+  resetJoystick();
+  syncMobileJoystickVisibility();
   player.speed = 0;
   boil.active = true;
   boil.t = 0;
@@ -1307,6 +1581,7 @@ function startBoil() {
   boil.layerIdx = layerIdx;
   removeBoilBlobs();
   syncAttentionBeams();
+  syncGuideTarget(true);
   const startPos = castle.bowlAnchorWorld(new THREE.Vector3());
   const topPos = new THREE.Vector3(0, 4.9, 0);
   const endPos = new THREE.Vector3(player.x, (FLOOR_BASE_Y + castle.builtFloors * FLOOR_H + 0.95) * CASTLE_SCALE, player.z);
@@ -1405,13 +1680,15 @@ function finishBoil() {
   fx.burst(castle.bowlAnchorWorld(tmpV), [0xffd36a, 0xffe9b0], 12, { speed: 2.6, up: 1.8, life: 0.7, size: 0.42 });
   audio.build();
   showCoachKey('floorDone', { idx: layer.index });
-  if (layer.index === 1) maybeShowLesson(5);
+  if (layer.index === 1) maybeOpenLesson(5);
   updateHUD();
   updateWishUI();
   updateBowlUI();
   updateBowlVisual();
   updateActionUIForce();
   syncAttentionBeams();
+  syncGuideTarget(true);
+  syncMobileJoystickVisibility();
   const idx = layerIdx;
   schedule(1.25, () => {
     if (state.phase !== 'ground') return;
@@ -1425,6 +1702,7 @@ function finishBoil() {
     updateWishUI();
     updateBowlUI();
     updateActionUIForce();
+    syncGuideTarget(true);
   });
 }
 
@@ -1447,8 +1725,9 @@ function collectSparkPickup() {
     fx.burst({ x: player.x, y: 4.6, z: player.z }, [0xffd36a, 0xff8a2e, 0xfff2b0], 40, { speed: 6.2, up: 3.6, life: 1.2, size: 0.68 });
     showCoachKey('sparkAllReady');
   } else {
-    showCoachKey('sparkCollected', { sparks: state.sparks, nextLayer: state.builtLayers + 1 });
-    if (state.builtLayers === 1 && state.chapterIdx === 0) maybeShowLesson(2);
+    const nextTokId = curLayer(Math.min(state.builtLayers, 2)).recipe[0];
+    showCoachKey('sparkCollected', { sparks: state.sparks, nextLayer: state.builtLayers + 1, tokenId: nextTokId });
+    if (state.builtLayers === 1 && state.chapterIdx === 0) maybeOpenLesson(2);
   }
   syncTokensForLayer();
   updateHUD();
@@ -1457,6 +1736,7 @@ function collectSparkPickup() {
   updateBowlVisual();
   updateActionUIForce();
   syncAttentionBeams();
+  syncGuideTarget(true);
 }
 
 // ---------- 起飞与飞行 ----------
@@ -1498,6 +1778,7 @@ function startTakeoff() {
   castle.setFlightVisualMode?.(true);
   syncCausalMask();
   syncAttentionBeams();
+  syncGuideTarget(true);
   syncRingProbs();
   castle.setTemperatureMood?.(state.temperature);
   setFlightUI(true);
@@ -1609,8 +1890,12 @@ function enterFinale() {
   world.setRingsVisible(false);
   castle.setFlightVisualMode?.(true);
   clearFlyInputs();
+  resetJoystick();
+  if (state.drawerOpen) toggleMobileDrawer(false);
   setHelpOpen(false);
   pedagogy.hideLesson();
+  syncGuideTarget(true);
+  syncMobileJoystickVisibility();
   finaleFxT = 0;
   renderFinaleStatic();
   hudEl.classList.add('hidden');
@@ -1642,7 +1927,7 @@ function updateFlight(dt) {
         lastNearText = null;
         if (state.temperature >= 1.35) showCoachKey('cruiseStartHot');
         else showCoachKey('cruiseStart');
-        maybeShowLesson(6);
+        maybeOpenLesson(6);
       }
     } else if (flight.stage === 'cruise') {
       const right = (keys.has('ArrowRight') || keys.has('KeyD') || flyTouch.right) ? 1 : 0;
@@ -1722,11 +2007,38 @@ function updateGround(dt) {
   const backKey = (keys.has('ArrowDown') || keys.has('KeyS')) ? 1 : 0;
   const turn = right - left;
   let fwd = fwdKey - backKey;
-  if (turn !== 0 || fwd !== 0) auto.active = false;
+  const joyMag = Math.hypot(joystick.x, joystick.y);
+  const usingJoy = turn === 0 && fwd === 0 && joyMag > JOY_DEADZONE;
+  if (turn !== 0 || fwd !== 0 || usingJoy) auto.active = false;
 
   let targetSpeed = 0;
   let autoTurn = 0;
-  if (auto.active) {
+  let joyTurn = 0;
+
+  if (usingJoy) {
+    const mag = clamp((joyMag - JOY_DEADZONE) / (1 - JOY_DEADZONE), 0, 1);
+    let camFx = camLook.x - camera.position.x;
+    let camFz = camLook.z - camera.position.z;
+    const camLen = Math.hypot(camFx, camFz);
+    if (camLen > 0.001) {
+      camFx /= camLen;
+      camFz /= camLen;
+    } else {
+      camFx = Math.sin(player.yaw);
+      camFz = -Math.cos(player.yaw);
+    }
+    const camRx = -camFz;
+    const camRz = camFx;
+    const wx = camFx * (-joystick.y) + camRx * joystick.x;
+    const wz = camFz * (-joystick.y) + camRz * joystick.x;
+    const desired = Math.atan2(wx, -wz);
+    const diff = wrapAngle(desired - player.yaw);
+    if (Math.abs(diff) > 0.04) {
+      joyTurn = Math.sign(diff) * Math.min(Math.abs(diff), 6.2 * dt);
+    }
+    const align = clamp(Math.cos(diff) * 0.45 + 0.55, 0.25, 1);
+    targetSpeed = 8.4 * mag * align;
+  } else if (auto.active) {
     const dx = auto.x - player.x, dz = auto.z - player.z;
     const dist = Math.hypot(dx, dz);
     if (dist < 1.15) {
@@ -1739,12 +2051,13 @@ function updateGround(dt) {
     }
   }
 
-  player.yaw = wrapAngle(player.yaw + turn * 2.15 * dt + autoTurn);
+  player.yaw = wrapAngle(player.yaw + turn * 2.15 * dt + autoTurn + joyTurn);
 
-  const turning = turn !== 0 || Math.abs(autoTurn) > 0.005;
+  const turning = turn !== 0 || Math.abs(autoTurn) > 0.005 || Math.abs(joyTurn) > 0.01;
   state.turnTickCd = Math.max(0, state.turnTickCd - dt);
   if (turning && state.turnTickCd <= 0) {
-    audio.gearTick(turn !== 0 ? turn : Math.sign(autoTurn));
+    const dir = turn !== 0 ? turn : (Math.abs(joyTurn) > 0.01 ? Math.sign(joyTurn) : Math.sign(autoTurn));
+    audio.gearTick(dir);
     state.turnTickCd = 0.16;
   }
 
@@ -1761,7 +2074,7 @@ function updateGround(dt) {
     if (auto.stuck > 0.9) auto.active = false;
   }
   player.x = res.x; player.z = res.z;
-  const strideTarget = Math.min(1, Math.abs(player.speed) / 8.4 + Math.abs(turn) * 0.28 + (auto.active ? 0.35 : 0));
+  const strideTarget = Math.min(1, Math.abs(player.speed) / 8.4 + Math.abs(turn) * 0.28 + (usingJoy ? 0.35 : 0) + (auto.active ? 0.35 : 0));
   player.stride += (strideTarget - player.stride) * Math.min(1, dt * 8);
 
   castle.group.position.set(player.x, 0, player.z);
@@ -1773,6 +2086,10 @@ function updateGround(dt) {
       state.sparkLandedNoted = true;
       fx.burst({ x: sp.x, y: 2.0, z: sp.z }, [0xffd36a, 0xfff2b0], 22, { speed: 4.6, up: 2.8, life: 0.95, size: 0.6 });
       audio.chime();
+      showCoachKey('guideSparkLanded');
+      syncGuideTarget(true);
+      updateWishUI();
+      updateBowlUI();
     }
     if (sp.landed && Math.hypot(player.x - sp.x, player.z - sp.z) <= 3.8) collectSparkPickup();
   }
@@ -1873,7 +2190,9 @@ function resetStateVars() {
   boil.active = false; boil.t = 0; boil.blobs = [];
   bowlShake = 0; finaleFxT = 0;
   clickMarker.visible = false;
-  keys.clear(); clearFlyInputs(); auto.active = false; auto.stuck = 0;
+  keys.clear(); clearFlyInputs(); resetJoystick(); auto.active = false; auto.stuck = 0;
+  state.guideTarget = null;
+  lastWorldGuideTarget = undefined;
   castle.furnaceLight.color.set(0xff8a3c);
 }
 
@@ -1887,11 +2206,14 @@ function resetToIntro() {
   clearBoil();
   pedagogy.dismissTokenize(true);
   pedagogy.hideLesson();
-  auto.active = false; keys.clear(); clearFlyInputs();
+  auto.active = false; keys.clear(); clearFlyInputs(); resetJoystick();
+  if (state.drawerOpen) toggleMobileDrawer(false);
+  if (state.onboardOpen) onboarding.close({ completed: false, markSeen: false, silent: true });
   state.helpOpen = false;
   helpModalEl.classList.add('hidden');
   fx.clear();
   world.reset();
+  world.setGuideTarget?.(null);
   world.setLayer(curLayer(0));
   world.setRingsVisible(false);
   world.setAurora(0);
@@ -1903,6 +2225,8 @@ function resetToIntro() {
   castle.furnaceLight.color.set(0xff8a3c);
   resetPlayer(true);
   resetStateVars();
+  state.wishCollapsed = isCompactViewport();
+  applyWishCollapsedUI();
   renderSentence();
   state.phase = 'intro';
   state.started = false;
@@ -1924,23 +2248,28 @@ function resetToIntro() {
   updateBowlUI();
   updateBowlVisual();
   syncAttentionBeams();
+  syncGuideTarget(true);
   syncChapterVisuals();
+  syncMobileJoystickVisibility();
   camSnap = true;
 }
 
-function startGame(snap = false) {
+function startGame(snap = false, opts = {}) {
   audio.init();
   audio.setMuted(state.muted);
   clearTimers();
   clearBoil();
   pedagogy.dismissTokenize(true);
   pedagogy.hideLesson();
-  auto.active = false; keys.clear(); clearFlyInputs();
+  auto.active = false; keys.clear(); clearFlyInputs(); resetJoystick();
+  if (state.drawerOpen) toggleMobileDrawer(false);
+  if (state.onboardOpen) onboarding.close({ completed: false, markSeen: false, silent: true });
   state.helpOpen = false;
   helpModalEl.classList.add('hidden');
   if (state.codexOpen) codex.close();
   fx.clear();
   world.reset();
+  world.setGuideTarget?.(null);
   world.setLayer(curLayer(0));
   world.setRingsVisible(false);
   world.setAurora(0);
@@ -1951,6 +2280,8 @@ function startGame(snap = false) {
   castle.furnaceLight.color.set(0xff8a3c);
   resetPlayer(false);
   resetStateVars();
+  state.wishCollapsed = isCompactViewport();
+  applyWishCollapsedUI();
   renderSentence();
   state.phase = 'ground';
   state.started = true;
@@ -1967,12 +2298,24 @@ function startGame(snap = false) {
   updateActionUIForce();
   syncAttentionBeams();
   syncChapterVisuals();
-  showCoachKey('startLayer1', { keyStart: true });
-  if (curChapter().hasTokenizeBeat) {
+  const firstId = curLayer(0).recipe[0];
+  if (firstId) showCoachKey('guideStep1', { tokenId: firstId });
+  else showCoachKey('startLayer1', { keyStart: true });
+
+  const shouldAutoOnboard = !opts.skipOnboard
+    && state.chapterIdx === 0
+    && !urlOpts.skipTour
+    && !onboarding.hasSeen();
+
+  if (shouldAutoOnboard) {
+    onboarding.open(0, { source: 'firstStart', silent: true });
+  } else if (curChapter().hasTokenizeBeat && !opts.skipTokenize) {
     pedagogy.openTokenizeCard(curChapter());
   } else if (curChapter().hasCausalMask) {
-    maybeShowLesson(4);
+    maybeOpenLesson(4);
   }
+  syncGuideTarget(true);
+  syncMobileJoystickVisibility();
   if (snap) camSnap = true;
   audio.ui();
 }
@@ -2102,6 +2445,48 @@ touchFlightEl.querySelectorAll('[data-fly]').forEach(btn => {
   btn.addEventListener('lostpointercapture', () => setDir(false));
 });
 
+// 移动端 360° 虚拟摇杆
+if (joyBaseEl) {
+  const updateJoyFromPointer = (clientX, clientY) => {
+    const rect = joyBaseEl.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > JOY_MAX_R) {
+      dx = (dx / dist) * JOY_MAX_R;
+      dy = (dy / dist) * JOY_MAX_R;
+    }
+    joystick.x = dx / JOY_MAX_R;
+    joystick.y = dy / JOY_MAX_R;
+    auto.active = false;
+    updateJoyVisual();
+  };
+  joyBaseEl.addEventListener('pointerdown', (e) => {
+    if (isPaused() || state.phase !== 'ground' || pedagogy.isTokenizeOpen()) return;
+    e.preventDefault();
+    e.stopPropagation();
+    joystick.active = true;
+    joystick.pointerId = e.pointerId;
+    try { joyBaseEl.setPointerCapture(e.pointerId); } catch (_) {}
+    updateJoyFromPointer(e.clientX, e.clientY);
+  });
+  joyBaseEl.addEventListener('pointermove', (e) => {
+    if (!joystick.active || e.pointerId !== joystick.pointerId) return;
+    e.preventDefault();
+    updateJoyFromPointer(e.clientX, e.clientY);
+  });
+  const endJoy = (e) => {
+    if (!joystick.active) return;
+    if (e && e.pointerId !== undefined && e.pointerId !== joystick.pointerId) return;
+    resetJoystick();
+  };
+  joyBaseEl.addEventListener('pointerup', endJoy);
+  joyBaseEl.addEventListener('pointercancel', endJoy);
+  joyBaseEl.addEventListener('lostpointercapture', endJoy);
+}
+
 const MOVE_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'];
 
 window.addEventListener('keydown', (e) => {
@@ -2110,7 +2495,13 @@ window.addEventListener('keydown', (e) => {
   const typing = tag === 'INPUT' || tag === 'TEXTAREA';
   const code = e.code;
 
+  if (onboarding.isOpen()) {
+    onboarding.handleKeyDown(e);
+    return;
+  }
+
   if (code === 'Escape') {
+    if (state.drawerOpen) { e.preventDefault(); toggleMobileDrawer(false); return; }
     if (state.codexOpen) { e.preventDefault(); codex.close(); return; }
     if (state.helpOpen) { e.preventDefault(); setHelpOpen(false); return; }
     if (pedagogy.isTokenizeOpen()) { e.preventDefault(); pedagogy.dismissTokenize(false); return; }
@@ -2148,7 +2539,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (state.phase === 'finale') {
-    if (code === 'Enter' && !e.repeat) startGame(true);
+    if (code === 'Enter' && !e.repeat) startGame(true, { skipOnboard: true });
     return;
   }
   if (code === 'KeyR') {
@@ -2170,30 +2561,78 @@ window.addEventListener('keydown', (e) => {
   }
 });
 window.addEventListener('keyup', (e) => { keys.delete(e.code); });
-window.addEventListener('blur', () => { keys.clear(); clearFlyInputs(); });
+window.addEventListener('blur', () => { keys.clear(); clearFlyInputs(); resetJoystick(); });
 
 // ---------- 按钮与控件绑定 ----------
+const closeDrawerIfOpen = () => { if (state.drawerOpen) toggleMobileDrawer(false); };
 startBtn.addEventListener('click', (e) => { e.currentTarget.blur(); startGame(false); });
-replayBtn.addEventListener('click', (e) => { e.currentTarget.blur(); startGame(true); });
-restartBtn.addEventListener('click', (e) => { e.currentTarget.blur(); if (state.phase !== 'intro') resetToIntro(); });
-muteBtn.addEventListener('click', (e) => { e.currentTarget.blur(); toggleMute(); });
-langBtn.addEventListener('click', (e) => { e.currentTarget.blur(); toggleLanguage(); });
+replayBtn.addEventListener('click', (e) => { e.currentTarget.blur(); startGame(true, { skipOnboard: true }); });
+restartBtn.addEventListener('click', (e) => { e.currentTarget.blur(); closeDrawerIfOpen(); if (state.phase !== 'intro') resetToIntro(); });
+muteBtn.addEventListener('click', (e) => { e.currentTarget.blur(); closeDrawerIfOpen(); toggleMute(); });
+langBtn.addEventListener('click', (e) => { e.currentTarget.blur(); closeDrawerIfOpen(); toggleLanguage(); });
 if (introLangBtn) introLangBtn.addEventListener('click', (e) => { e.currentTarget.blur(); toggleLanguage(); });
-helpBtn.addEventListener('click', (e) => { e.currentTarget.blur(); toggleHelp(); });
+if (introTourBtn) {
+  introTourBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    audio.init();
+    onboarding.open(0, { source: 'intro' });
+  });
+}
+if (helpTourBtn) {
+  helpTourBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    setHelpOpen(false);
+    onboarding.open(0, { source: 'help' });
+  });
+}
+helpBtn.addEventListener('click', (e) => { e.currentTarget.blur(); closeDrawerIfOpen(); toggleHelp(); });
 helpCloseBtn.addEventListener('click', (e) => { e.currentTarget.blur(); setHelpOpen(false); });
 helpModalEl.addEventListener('click', (e) => { if (e.target === helpModalEl) setHelpOpen(false); });
 resetBtn.addEventListener('click', (e) => { e.currentTarget.blur(); resetBowl(); });
 actionBtn.addEventListener('click', (e) => { e.currentTarget.blur(); doAction(); });
 
+if (mobileMenuBtn) {
+  mobileMenuBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    e.stopPropagation();
+    toggleMobileDrawer();
+    audio.ui();
+  });
+}
+if (mobileDrawerBackdropEl) {
+  mobileDrawerBackdropEl.addEventListener('click', () => {
+    toggleMobileDrawer(false);
+    audio.ui();
+  });
+}
+if (wishToggleBtn) {
+  wishToggleBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    e.stopPropagation();
+    toggleWishCard();
+    audio.ui();
+  });
+}
+if (wishCardEl) {
+  wishCardEl.addEventListener('click', (e) => {
+    if (!state.wishCollapsed || !isCompactViewport()) return;
+    if (e.target && e.target.closest('button')) return;
+    toggleWishCard(true);
+    audio.ui();
+  });
+}
+
 if (chapterBadgeBtn) {
   chapterBadgeBtn.addEventListener('click', (e) => {
     e.currentTarget.blur();
+    closeDrawerIfOpen();
     resetToIntro();
   });
 }
 if (codexBtn) {
   codexBtn.addEventListener('click', (e) => {
     e.currentTarget.blur();
+    closeDrawerIfOpen();
     codex.open();
   });
 }
@@ -2206,6 +2645,7 @@ if (introCodexBtn) {
 if (proModeBtn) {
   proModeBtn.addEventListener('click', (e) => {
     e.currentTarget.blur();
+    closeDrawerIfOpen();
     toggleProMode();
   });
 }
@@ -2267,6 +2707,15 @@ function onResize() {
   renderer.setSize(w, h);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  const compact = isCompactViewport();
+  if (compact !== lastCompactMode) {
+    lastCompactMode = compact;
+    state.wishCollapsed = compact;
+    applyWishCollapsedUI();
+    if (!compact && state.drawerOpen) toggleMobileDrawer(false);
+  }
+  syncMobileJoystickVisibility();
+  onboarding.refreshLanguage();
 }
 window.addEventListener('resize', onResize);
 
@@ -2295,11 +2744,13 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-// ---------- 供验收与调试观测（保持 v1 全部方法与字段向后兼容） ----------
+// ---------- 供验收与调试观测（保持 v1 / v2 全部方法与字段向后兼容 + v3 扩展） ----------
 window.__game = {
   getSnapshot() {
     return {
       lang: state.lang, helpOpen: state.helpOpen,
+      onboardOpen: state.onboardOpen, drawerOpen: state.drawerOpen,
+      wishCollapsed: state.wishCollapsed, guideTarget: state.guideTarget,
       chapter: state.chapterIdx, chapterId: curChapter().id,
       temperature: state.temperature, proMode: state.proMode,
       posScrambled: state.posScrambled, codexOpen: state.codexOpen,
@@ -2322,6 +2773,7 @@ window.__game = {
       hudHidden: hudEl.classList.contains('hidden'), introHidden: introEl.classList.contains('hidden'),
       finaleHidden: finaleEl.classList.contains('hidden'),
       touchFlightHidden: touchFlightEl.classList.contains('hidden'),
+      joystickHidden: mobileJoystickEl ? mobileJoystickEl.classList.contains('hidden') : true,
     };
   },
   teleport(x, z, yaw) {
@@ -2338,19 +2790,24 @@ window.__game = {
       if (typeof yaw === 'number') flight.yaw = yaw;
     }
   },
-  start: () => startGame(true),
+  start: () => startGame(true, { skipOnboard: true }),
   action: () => doAction(),
   resetBowl: () => resetBowl(),
   tryTakeoff: () => tryTakeoff(),
   toggleMute: () => toggleMute(),
   setLang: (lang) => applyLanguage(lang),
   toggleHelp: (open) => (typeof open === 'boolean' ? setHelpOpen(open) : toggleHelp()),
-  selectChapter: (idx, autoStart) => selectChapter(idx, { autoStart }),
+  selectChapter: (idx, autoStart) => selectChapter(idx, { autoStart, skipOnboard: true }),
   setTemperature: (t) => setTemperature(t),
   toggleProMode: (on) => toggleProMode(on),
   togglePosScramble: (on) => togglePosScramble(on),
   openCodex: (stationIdx) => codex.open(stationIdx),
   closeCodex: () => codex.close(),
+  openOnboarding: (slide) => onboarding.open(slide ?? 0, { source: 'manual' }),
+  closeOnboarding: () => onboarding.close({ completed: false, markSeen: true }),
+  toggleMobileDrawer: (open) => toggleMobileDrawer(open),
+  toggleWishCard: (expanded) => toggleWishCard(expanded),
+  setJoystick: (dx, dy) => setJoystick(dx, dy),
   dismissTokenize: () => pedagogy.dismissTokenize(false),
   resize: onResize,
   audioState: () => audio.state(),

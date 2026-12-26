@@ -45,12 +45,13 @@ export function createPedagogy({ els, getLang, getProMode, onOpenCodex, onTokeni
     els.lessonDismiss.textContent = p.lessonToast.dismiss;
   }
 
-  function showLesson(stationIdx, opts = {}) {
+  function openLesson(stationIdx, opts = {}) {
     const idx = Math.max(0, Math.min(7, Math.floor(Number(stationIdx) || 0)));
     if (!opts.force && seenLessons.has(idx)) return false;
     seenLessons.add(idx);
     activeLessonIdx = idx;
-    lessonTimer = opts.duration || 7.5;
+    const compact = window.innerWidth <= 768 || window.innerHeight <= 500;
+    lessonTimer = opts.duration || (compact ? 5.0 : 7.5);
     renderLesson();
     if (els.lessonToast) els.lessonToast.classList.remove('hidden');
     return true;
@@ -156,7 +157,7 @@ export function createPedagogy({ els, getLang, getProMode, onOpenCodex, onTokeni
   }
 
   return {
-    showLesson,
+    openLesson,
     hideLesson,
     openTokenizeCard,
     dismissTokenize,
