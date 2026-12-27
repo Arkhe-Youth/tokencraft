@@ -53,7 +53,7 @@ export function createPedagogy({ els, getLang, getProMode, onOpenCodex, onTokeni
     seenLessons.add(idx);
     activeLessonIdx = idx;
     const compact = window.innerWidth <= 768 || window.innerHeight <= 500;
-    lessonTimer = opts.duration || (compact ? 5.0 : 7.5);
+    lessonTimer = opts.duration || (compact ? 3.8 : 5.2);
     renderLesson();
     if (els.lessonToast) els.lessonToast.classList.remove('hidden');
     return true;
@@ -128,7 +128,8 @@ export function createPedagogy({ els, getLang, getProMode, onOpenCodex, onTokeni
     customRawText = '';
     if (els.tokenizeCard) els.tokenizeCard.classList.add('hidden');
     if (!silent) {
-      audio?.chime?.();
+      if (typeof audio?.steamWhistle === 'function') audio.steamWhistle();
+      else audio?.chime?.();
       onTokenizeDone?.();
     }
     return true;

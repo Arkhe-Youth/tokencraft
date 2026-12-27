@@ -363,7 +363,10 @@ export function createOnboarding({ els, getLang, isTouchMode, onOpenChange, onCo
     render();
     if (els.onboardModal) els.onboardModal.classList.remove('hidden');
     onOpenChange?.(true);
-    if (!opts.silent) audio?.ui?.();
+    if (!opts.silent) {
+      if (typeof audio?.drawerSlide === 'function') audio.drawerSlide(true);
+      else audio?.ui?.();
+    }
   }
 
   function closeOnboarding(opts = {}) {
@@ -376,6 +379,7 @@ export function createOnboarding({ els, getLang, isTouchMode, onOpenChange, onCo
     onOpenChange?.(false);
     if (!opts.silent) {
       if (completed) audio?.chime?.();
+      else if (typeof audio?.drawerSlide === 'function') audio.drawerSlide(false);
       else audio?.ui?.();
     }
     onComplete?.({ completed, source: src });

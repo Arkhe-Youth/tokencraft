@@ -1,5 +1,5 @@
-// 《词灵号：玩懂大模型》 TokenCraft v4.0
-// 主程序：原创磁暴断信世界观、同船三档分级（9-11 / 12-15 / 16+）、第 1 岛零糊锅真因果推理、第 2-6 岛 3D 机械器官实验室、夜班盲盒急诊台、5 槽词灵造物台与 #challenge 分享
+// 《词灵号：玩懂大模型》 TokenCraft v5.0
+// 主程序：四幕 3D 开场电影、极简减字一级 HUD + 二级深潜抽屉（海图 / 原理与实验 / 16+ 矩阵代码 / 私有规则）、第 1 岛真因果推理、第 2-6 岛 3D 机械器官、夜班五大失控 Boss 战与 5 槽词灵造物台
 
 import * as THREE from '../vendor/three/three.module.js';
 import {
@@ -15,18 +15,53 @@ import {
   TIERS, tokenizeText, computeIsland1Causal,
 } from './kernel.js';
 import {
-  createCabin, renderStarMeterEl, renderDlDrawerEl, renderShareBarEl, safeBuildChallengeHash,
+  createCabin, renderStarMeterEl, renderDlContentEl, renderDlDrawerEl, renderShareBarEl, safeBuildChallengeHash,
 } from './cabin.js';
 import { createAudio } from './audio.js';
 import { createCastle, FLOOR_BASE_Y, FLOOR_H, CASTLE_SCALE } from './castle.js';
 import { createWorld } from './world.js';
 import { createFx } from './fx.js';
+import { createCinematic } from './cinematic.js';
 import { createPedagogy, diagnoseBurntBowl } from './pedagogy.js';
 import { createCodex } from './codex.js';
 import { createOnboarding } from './onboarding.js';
 
 const $ = id => document.getElementById(id);
 const TIER_STORAGE_KEY = 'tokencraft_v4_tier';
+const CINEMA_SESSION_KEY = 'tokencraft_v5_cinema_seen';
+let cinemaSeenMemory = false;
+
+function hasSeenCinemaSession() {
+  if (cinemaSeenMemory) return true;
+  try {
+    return window.sessionStorage.getItem(CINEMA_SESSION_KEY) === '1';
+  } catch (_) {
+    return cinemaSeenMemory;
+  }
+}
+
+function markCinemaSeenSession() {
+  cinemaSeenMemory = true;
+  try {
+    window.sessionStorage.setItem(CINEMA_SESSION_KEY, '1');
+  } catch (_) {}
+}
+
+const MINI_ICONS = {
+  play: '<svg class="tc-ico" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="vertical-align:-1.5px;margin-right:5px;fill:currentColor"><polygon points="3,2 14,8 3,14"/></svg>',
+  film: '<svg class="tc-ico" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="vertical-align:-2px;margin-right:5px;fill:none;stroke:currentColor;stroke-width:1.6"><rect x="1.5" y="3" width="13" height="10" rx="2"/><line x1="1.5" y1="6.2" x2="14.5" y2="6.2"/><line x1="5" y1="3" x2="6.8" y2="6.2"/><line x1="9.5" y1="3" x2="11.3" y2="6.2"/></svg>',
+  map: '<svg class="tc-ico" width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="vertical-align:-2px;margin-right:5px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round"><polygon points="1.5,3.5 5.8,2 10.2,3.8 14.5,2.2 14.5,12.5 10.2,14 5.8,12.2 1.5,13.8"/><line x1="5.8" y1="2" x2="5.8" y2="12.2"/><line x1="10.2" y1="3.8" x2="10.2" y2="14"/></svg>',
+  book: '<svg class="tc-ico" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="vertical-align:-2px;margin-right:4px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round"><path d="M2 3.2C4 2.4 6.2 2.6 8 3.8C9.8 2.6 12 2.4 14 3.2V12.8C12 12 9.8 12.2 8 13.4C6.2 12.2 4 12 2 12.8Z"/><line x1="8" y1="3.8" x2="8" y2="13.4"/></svg>',
+  matrix: '<svg class="tc-ico" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="vertical-align:-2px;margin-right:4px;fill:none;stroke:currentColor;stroke-width:1.5"><path d="M4.5 2.5H2.5V13.5H4.5M11.5 2.5H13.5V13.5H11.5"/><rect x="5.5" y="5" width="2" height="2" fill="currentColor" stroke="none"/><rect x="8.8" y="5" width="2" height="2" fill="currentColor" stroke="none"/><rect x="5.5" y="8.8" width="2" height="2" fill="currentColor" stroke="none"/><rect x="8.8" y="8.8" width="2" height="2" fill="currentColor" stroke="none"/></svg>',
+  bolt: '<svg class="tc-ico" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="vertical-align:-1.5px;margin-right:4px;fill:currentColor"><polygon points="9.5,1.5 3.5,9 8,9 6.5,14.5 12.5,7 8,7"/></svg>',
+};
+
+function setBtnIconLabel(btn, iconKey, labelText) {
+  if (!btn) return;
+  btn.innerHTML = (MINI_ICONS[iconKey] || '') + '<span></span>';
+  const sp = btn.querySelector('span');
+  if (sp) sp.textContent = labelText;
+}
 
 // 自适应检测 kernel.js 中 computeIsland1Causal 的 selectedSlots 参数使用槽位 ID 字符串还是下标
 let SLOTS_USE_INDEX = false;
@@ -48,11 +83,17 @@ finaleEl.style.pointerEvents = 'none';
 finaleCardEl.style.pointerEvents = 'auto';
 
 const langBtn = $('langBtn'), helpBtn = $('helpBtn'), helpModalEl = $('helpModal'), helpCloseBtn = $('helpClose');
-const helpTourBtn = $('helpTourBtn');
+const helpTourBtn = $('helpTourBtn'), helpCinemaBtn = $('helpCinemaBtn');
 const chapterBadgeBtn = $('chapterBadgeBtn'), tierBtn = $('tierBtn'), codexBtn = $('codexBtn'), proModeBtn = $('proModeBtn');
 const quickNavBarEl = $('quickNavBar');
 const introTourBtn = $('introTourBtn'), introCodexBtn = $('introCodexBtn'), introLangBtn = $('introLangBtn');
+const introCinemaBtn = $('introCinemaBtn'), introMapBtn = $('introMapBtn');
 const tierPickerEl = $('tierPicker'), chapterPickerEl = $('chapterPicker');
+const voyageModalEl = $('voyageModal'), voyageModalKickerEl = $('voyageModalKicker'), voyageModalTitleEl = $('voyageModalTitle');
+const voyageControlsTitleEl = $('voyageControlsTitle'), voyageCinemaBtn = $('voyageCinemaBtn'), voyageCodexBtn = $('voyageCodexBtn');
+const voyageTourBtn = $('voyageTourBtn'), voyageModalCloseBtn = $('voyageModalClose');
+const detailModalEl = $('detailModal'), detailModalKickerEl = $('detailModalKicker'), detailModalTitleEl = $('detailModalTitle');
+const detailSubtabsEl = $('detailSubtabs'), detailModalBodyEl = $('detailModalBody'), detailModalCloseBtn = $('detailModalClose');
 const mobileMenuBtn = $('mobileMenuBtn'), topbtnsEl = $('topbtns'), mobileDrawerBackdropEl = $('mobileDrawerBackdrop');
 const wishCardEl = $('wishCard'), wishToggleBtn = $('wishToggleBtn'), wishMiniStatusEl = $('wishMiniStatus');
 const mobileJoystickEl = $('mobileJoystick'), joyBaseEl = $('joyBase'), joyKnobEl = $('joyKnob');
@@ -61,6 +102,7 @@ const i1ActRowEl = $('i1ActRow'), i1CustomRowEl = $('i1CustomRow'), i1CustomInpu
 const i1CustomApplyBtn = $('i1CustomApplyBtn'), i1CustomResetBtn = $('i1CustomResetBtn');
 const i1DetectiveBoxEl = $('i1DetectiveBox'), i1TokenChipsLabelEl = $('i1TokenChipsLabel'), i1TokenChipsEl = $('i1TokenChips');
 const i1StarMeterEl = $('i1StarMeter'), quickFlyBtn = $('quickFlyBtn');
+const openIsland1LabBtn = $('openIsland1LabBtn'), openIsland1CodeBtn = $('openIsland1CodeBtn');
 const posToggleBtn = $('posToggleBtn'), maskToggleBtn = $('maskToggleBtn'), resToggleBtn = $('resToggleBtn');
 const i1ShareBtn = $('i1ShareBtn'), i1ShareBoxEl = $('i1ShareBox');
 const i1DlToggleRowEl = $('i1DlToggleRow'), i1DlToggleBtn = $('i1DlToggleBtn'), i1DlDrawerEl = $('i1DlDrawer');
@@ -80,6 +122,7 @@ const introKickerEl = $('introKicker'), introT1El = $('introT1'), introT2El = $(
 const introTaglineEl = $('introTagline'), introHowtoEl = $('introHowto'), introStorylineEl = $('introStoryline'), introFootnoteEl = $('introFootnote');
 const finaleKickerEl = $('finaleKicker'), finaleTitleEl = $('finaleTitle'), finaleSentenceEl = $('finaleSentence');
 const finaleStarMeterEl = $('finaleStarMeter'), finaleCausalBoxEl = $('finaleCausalBox');
+const finaleWhyBtn = $('finaleWhyBtn'), finaleCodeBtn = $('finaleCodeBtn');
 const finaleDlToggleRowEl = $('finaleDlToggleRow'), finaleDlToggleBtn = $('finaleDlToggleBtn'), finaleDlDrawerEl = $('finaleDlDrawer');
 const finaleLeadEl = $('finaleLead'), finaleRecapEl = $('finaleRecap'), finaleNoteEl = $('finaleNote');
 const relayBannerEl = $('relayBanner'), relayTitleEl = $('relayTitle'), relayStripEl = $('relayStrip'), relayNoteEl = $('relayNote'), relayStepBtn = $('relayStepBtn');
@@ -111,11 +154,19 @@ function detectUrlOptions() {
   let autoBootDest = false;
   let openCodexOnBoot = false;
   let skipTour = false;
+  let skipCinema = false;
+  let forceCinema = false;
+  let hasDeepLink = false;
   let tier = null;
   try {
     const sp = new URLSearchParams(window.location.search);
     const tierParam = (sp.get('tier') || '').trim().toLowerCase();
     if (TIERS.includes(tierParam)) tier = tierParam;
+
+    const cinemaParam = (sp.get('cinema') || '').trim().toLowerCase();
+    if (cinemaParam === '1' || cinemaParam === 'true') forceCinema = true;
+    const scParam = (sp.get('skipCinema') || '').trim().toLowerCase();
+    if (scParam === '1' || scParam === 'true') skipCinema = true;
 
     const modeParam = (sp.get('mode') || '').trim().toLowerCase();
     const islandParam = parseInt(sp.get('island') || '', 10);
@@ -125,33 +176,48 @@ function detectUrlOptions() {
     if (modeParam === 'clinic') {
       destKey = 'clinic';
       autoBootDest = true;
+      hasDeepLink = true;
     } else if (modeParam === 'forge') {
       destKey = 'forge';
       autoBootDest = true;
+      hasDeepLink = true;
     } else if (!Number.isNaN(islandParam) && islandParam >= 1 && islandParam <= 6) {
       destKey = 'island-' + islandParam;
       autoBootDest = true;
+      hasDeepLink = true;
       if (islandParam === 1 && !Number.isNaN(actParam) && actParam >= 1 && actParam <= 3) {
         chapterIdx = actParam - 1;
       }
     } else if (!Number.isNaN(chParam) && chParam >= 1 && chParam <= CHAPTERS.length) {
       chapterIdx = chParam - 1;
       destKey = 'island-1';
+      hasDeepLink = true;
       if (chParam >= 2) skipTour = true;
     } else if (!Number.isNaN(actParam) && actParam >= 1 && actParam <= CHAPTERS.length) {
       chapterIdx = actParam - 1;
       destKey = 'island-1';
       autoBootDest = true;
+      hasDeepLink = true;
     }
 
     const cxParam = (sp.get('codex') || '').trim().toLowerCase();
-    if (cxParam === '1' || cxParam === 'true') openCodexOnBoot = true;
+    if (cxParam === '1' || cxParam === 'true') {
+      openCodexOnBoot = true;
+      hasDeepLink = true;
+    }
     const stParam = (sp.get('skipTour') || '').trim().toLowerCase();
-    if (stParam === '1' || stParam === 'true' || autoBootDest || openCodexOnBoot) {
+    if (stParam === '1' || stParam === 'true') {
+      skipTour = true;
+      hasDeepLink = true;
+    }
+    if (autoBootDest || openCodexOnBoot) {
       skipTour = true;
     }
+    if (window.location.hash && window.location.hash.includes('challenge=')) {
+      hasDeepLink = true;
+    }
   } catch (_) {}
-  return { chapterIdx, destKey, autoBootDest, openCodexOnBoot, skipTour, tier };
+  return { chapterIdx, destKey, autoBootDest, openCodexOnBoot, skipTour, skipCinema, forceCinema, hasDeepLink, tier };
 }
 
 function isCompactViewport() {
@@ -190,6 +256,7 @@ const world = createWorld(scene, renderer);
 const castle = createCastle();
 scene.add(castle.group);
 const fx = createFx(scene);
+const cinemaFx = createFx(scene);
 const audio = createAudio();
 
 // 点击地面标记
@@ -231,6 +298,9 @@ const state = {
   i1DlManualOpen: null,
   finaleDlManualOpen: null,
   quickNavOpen: false,
+  voyageMapOpen: false,
+  detailModalOpen: false,
+  detailModalTab: 'lab',
   codexOpen: false,
   onboardOpen: false,
   drawerOpen: false,
@@ -343,7 +413,7 @@ function curPercents() {
 }
 
 function isPaused() {
-  return state.helpOpen || state.codexOpen || state.onboardOpen;
+  return state.helpOpen || state.codexOpen || state.onboardOpen || state.voyageMapOpen || state.detailModalOpen;
 }
 
 // ---------- 第 1 岛真因果核心计算 ----------
@@ -475,35 +545,372 @@ function recomputeIsland1(opts = {}) {
   return res;
 }
 
-// ---------- 移动端抽屉、心愿牌折叠与虚拟摇杆 ----------
+// ---------- 二级海图弹窗 (#voyageModal)、二级原理抽屉 (#detailModal) 与移动端控件 ----------
 function toggleQuickNav(forceOpen) {
-  const next = typeof forceOpen === 'boolean' ? forceOpen : !state.quickNavOpen;
-  state.quickNavOpen = next;
-  if (!quickNavBarEl) return;
-  quickNavBarEl.classList.toggle('hidden', !next);
-  if (next) renderQuickNavBar();
+  const next = typeof forceOpen === 'boolean' ? forceOpen : !state.voyageMapOpen;
+  if (next) openVoyageMap();
+  else closeVoyageMap();
 }
 
-function renderQuickNavBar() {
-  if (!quickNavBarEl) return;
+function renderVoyageModal() {
+  const p = pack();
+  const M = p.v4.modals;
+  if (voyageModalKickerEl) voyageModalKickerEl.textContent = M.voyageKicker;
+  if (voyageModalTitleEl) voyageModalTitleEl.textContent = M.voyageTitle;
+  if (voyageControlsTitleEl) voyageControlsTitleEl.textContent = M.voyageControlsTitle;
+  if (voyageModalCloseBtn) voyageModalCloseBtn.textContent = M.closeBtn;
+  if (voyageCinemaBtn) setBtnIconLabel(voyageCinemaBtn, 'film', p.intro.cinemaBtn);
+  if (voyageTourBtn) voyageTourBtn.textContent = p.intro.tourBtn;
+  const badgeCount = codex ? codex.getBadges().length : 0;
+  if (voyageCodexBtn) voyageCodexBtn.textContent = p.intro.codexBtn + ' (' + badgeCount + '/8)';
+  renderChapterPicker();
+}
+
+function openVoyageMap(opts = {}) {
+  if (state.detailModalOpen) closeDetailModal({ silent: true });
+  if (state.drawerOpen) toggleMobileDrawer(false);
+  if (state.helpOpen) setHelpOpen(false);
+  if (state.codexOpen) codex.close();
+  if (state.onboardOpen) onboarding.close({ completed: false, markSeen: true, silent: true });
+  keys.clear();
+  clearFlyInputs();
+  resetJoystick();
+  auto.active = false;
+  pedagogy.hideLesson();
+  state.voyageMapOpen = true;
+  state.quickNavOpen = false;
+  if (quickNavBarEl) quickNavBarEl.classList.add('hidden');
+  renderVoyageModal();
+  if (voyageModalEl) voyageModalEl.classList.remove('hidden');
+  syncMobileJoystickVisibility();
+  if (!opts.silent) {
+    if (typeof audio.drawerSlide === 'function') audio.drawerSlide(true);
+    else audio.ui();
+  }
+}
+
+function closeVoyageMap(opts = {}) {
+  if (!state.voyageMapOpen) return;
+  state.voyageMapOpen = false;
+  if (voyageModalEl) voyageModalEl.classList.add('hidden');
+  syncMobileJoystickVisibility();
+  if (!opts.silent) {
+    if (typeof audio.drawerSlide === 'function') audio.drawerSlide(false);
+    else audio.ui();
+  }
+}
+
+function getIsland1DetailSpec() {
   const V = pack().v4;
-  quickNavBarEl.innerHTML = '';
-  const row = document.createElement('div');
-  row.className = 'tc-chip-row';
-  V.destinations.forEach(d => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'tc-mode-pill' + (state.destKey === d.key && state.phase !== 'intro' ? ' active' : '');
-    btn.textContent = d.num + ' · ' + d.shortTitle;
-    btn.addEventListener('click', (e) => {
-      e.currentTarget.blur();
-      toggleQuickNav(false);
-      audio.ui();
-      navigateDestination(d.key);
+  const M = V.modals;
+  return {
+    kicker: M.detailKicker,
+    title: M.detailTitleI1,
+    defaultTab: state.tier === 't3' ? 'code' : 'lab',
+    tabs: [
+      { key: 'lab', label: M.tabs.lab },
+      { key: 'why', label: M.tabs.why },
+      { key: 'code', label: M.tabs.code },
+    ],
+  };
+}
+
+function renderIsland1DetailBody(tabKey, container) {
+  if (!container) return;
+  container.innerHTML = '';
+  const lang = state.lang;
+  const p = pack();
+  const V = p.v4;
+  const I1 = V.island1;
+  const H = p.hud;
+  const causal = state.causal;
+  const topId = (causal && causal.topRingId) || 'spark';
+  const topRing = (state.causalRings || []).find(r => r.id === topId) || (state.causalRings && state.causalRings[2]) || { char: '?', pct: '0%' };
+
+  if (tabKey === 'code') {
+    if (causal && causal.dlInspector) {
+      renderDlContentEl(container, {
+        dlInspector: causal.dlInspector,
+        extraMetrics: [
+          { k: V.dl.norm, v: typeof causal.residualNorm === 'number' ? causal.residualNorm.toFixed(3) : causal.residualNorm },
+          { k: 'Top-1', v: topRing.char + ' (' + topRing.pct + ')' },
+        ],
+        lang,
+      });
+    }
+    return;
+  }
+
+  if (tabKey === 'why') {
+    const tipBox = document.createElement('div');
+    tipBox.className = 'tc-panel';
+    tipBox.style.cssText = 'margin-bottom:10px;border-color:rgba(255,216,120,.5);background:rgba(255,205,110,.11);font-size:13.5px;line-height:1.55;color:#fff4d8';
+    tipBox.textContent = V.tiers.t1.detectivePrefix + ' ' + I1.t1Prompt(topRing.char, topRing.pct);
+    container.appendChild(tipBox);
+
+    const weightsPanel = document.createElement('div');
+    weightsPanel.className = 'tc-panel';
+    weightsPanel.style.marginBottom = '10px';
+    const wTitle = document.createElement('div');
+    wTitle.className = 'tc-panel-title';
+    wTitle.textContent = H.bowlTitle;
+    weightsPanel.appendChild(wTitle);
+
+    const weights = (causal && causal.normalizedWeights) || {};
+    const barList = document.createElement('div');
+    barList.className = 'tc-bar-list';
+    SLOT_IDS.forEach((slotId, idx) => {
+      if (isSlotEmpty(slotId)) return;
+      const w = weights[slotId] || 0;
+      const wPct = Math.round(w * 100);
+      const picked = state.selectedSlots.includes(slotId);
+      const row = document.createElement('div');
+      row.className = 'tc-bar-row';
+      const lbl = document.createElement('span');
+      lbl.className = 'tc-bar-label';
+      lbl.textContent = (picked ? '✓ ' : '· ') + '#' + (idx + 1) + ' ' + curSlotChar(slotId) + ' (' + curSlotSign(slotId) + ')';
+      const track = document.createElement('div');
+      track.className = 'tc-bar-track';
+      const fill = document.createElement('div');
+      fill.className = 'tc-bar-fill';
+      fill.style.width = Math.max(2, wPct) + '%';
+      if (picked) fill.style.background = 'linear-gradient(90deg,#7fe0cf,#4bc29f)';
+      track.appendChild(fill);
+      const val = document.createElement('span');
+      val.className = 'tc-bar-val';
+      val.textContent = wPct + '%';
+      row.appendChild(lbl);
+      row.appendChild(track);
+      row.appendChild(val);
+      barList.appendChild(row);
     });
-    row.appendChild(btn);
+    weightsPanel.appendChild(barList);
+    container.appendChild(weightsPanel);
+
+    const explainStr = (causal && typeof causal.causalExplain === 'string' && causal.causalExplain)
+      ? causal.causalExplain
+      : (causal && causal.causalExplain && causal.causalExplain.text) || '';
+    if (explainStr) {
+      const exBox = document.createElement('div');
+      exBox.className = 'tc-panel';
+      exBox.style.cssText = 'font-size:13px;line-height:1.6;color:#d8fff5;margin-bottom:10px';
+      exBox.textContent = explainStr;
+      container.appendChild(exBox);
+    }
+
+    const codexJump = document.createElement('button');
+    codexJump.type = 'button';
+    codexJump.className = 'btn small ghost accent-btn';
+    codexJump.textContent = p.intro.codexBtn + ' ->';
+    codexJump.addEventListener('click', () => {
+      closeDetailModal({ silent: true });
+      codex.open(3);
+    });
+    container.appendChild(codexJump);
+    return;
+  }
+
+  // tabKey === 'lab'：自由实验开关（自输任意短句、位置门牌号、因果遮罩、残差主梁、炉温、#challenge 分享）
+  const liveBadge = document.createElement('div');
+  liveBadge.className = 'tc-panel';
+  liveBadge.style.cssText = 'margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-weight:800;color:#ffe6b5';
+  liveBadge.textContent = I1.compactStatus(causal ? causal.stars : 0, topRing.char, topRing.pct, !!(causal && causal.isTargetTop), 't2');
+  container.appendChild(liveBadge);
+
+  const customPanel = document.createElement('div');
+  customPanel.className = 'tc-panel';
+  customPanel.style.marginBottom = '10px';
+  const cHead = document.createElement('div');
+  cHead.className = 'tc-panel-title';
+  cHead.textContent = I1.customSectionTitle;
+  customPanel.appendChild(cHead);
+
+  const cRow = document.createElement('div');
+  cRow.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap';
+  const cInp = document.createElement('input');
+  cInp.type = 'text';
+  cInp.maxLength = 48;
+  cInp.className = 'tc-input';
+  cInp.style.flex = '1 1 180px';
+  cInp.placeholder = I1.customPlaceholder;
+  cInp.value = state.customSentence;
+  const applyBtn = document.createElement('button');
+  applyBtn.type = 'button';
+  applyBtn.className = 'btn small primary';
+  applyBtn.textContent = I1.customApply;
+  const doApplyCustom = () => {
+    const val = cInp.value;
+    closeDetailModal({ silent: true });
+    applyCustomSentence(val);
+  };
+  applyBtn.addEventListener('click', doApplyCustom);
+  cInp.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      doApplyCustom();
+    }
   });
-  quickNavBarEl.appendChild(row);
+  const resetCustomBtn = document.createElement('button');
+  resetCustomBtn.type = 'button';
+  resetCustomBtn.className = 'btn small ghost';
+  resetCustomBtn.textContent = I1.customReset;
+  resetCustomBtn.addEventListener('click', () => {
+    state.customSentence = '';
+    state.customInputVisible = false;
+    state.selectedSlots = [];
+    state.eaten.clear();
+    world.restoreTokens();
+    recomputeIsland1();
+    audio.ui();
+    renderDetailModal();
+  });
+  cRow.appendChild(cInp);
+  cRow.appendChild(applyBtn);
+  cRow.appendChild(resetCustomBtn);
+  customPanel.appendChild(cRow);
+  container.appendChild(customPanel);
+
+  const swPanel = document.createElement('div');
+  swPanel.className = 'tc-panel';
+  swPanel.style.marginBottom = '10px';
+  const sHead = document.createElement('div');
+  sHead.className = 'tc-panel-title';
+  sHead.textContent = I1.switchesSectionTitle;
+  swPanel.appendChild(sHead);
+
+  const swRow = document.createElement('div');
+  swRow.className = 'tc-chip-row';
+
+  const makeModalSwitch = (label, active, onClick) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tc-chip' + (active ? ' active' : '');
+    b.textContent = label;
+    b.addEventListener('click', () => {
+      onClick();
+      renderDetailModal();
+    });
+    return b;
+  };
+
+  swRow.appendChild(makeModalSwitch(state.posScrambled ? H.posOnBtn : H.posOffBtn, !state.posScrambled, () => togglePosScramble()));
+  swRow.appendChild(makeModalSwitch(state.causalMaskOn ? I1.maskOn : I1.maskOff, state.causalMaskOn, () => toggleCausalMask()));
+  swRow.appendChild(makeModalSwitch(state.residualOn ? I1.resOn : I1.resOff, state.residualOn, () => toggleResidualBeam()));
+  swPanel.appendChild(swRow);
+
+  const tRow = document.createElement('div');
+  tRow.className = 'tc-slider-row';
+  tRow.style.marginTop = '10px';
+  const tLbl = document.createElement('span');
+  tLbl.style.cssText = 'font-size:12.5px;font-weight:800;color:#ffe2a8;min-width:120px';
+  tLbl.textContent = p.tempPanel.title + ' T = ' + state.temperature.toFixed(1);
+  const tSlider = document.createElement('input');
+  tSlider.type = 'range';
+  tSlider.min = '0.1';
+  tSlider.max = '1.8';
+  tSlider.step = '0.1';
+  tSlider.value = state.temperature.toFixed(1);
+  tSlider.addEventListener('input', () => {
+    setTemperature(Number(tSlider.value));
+    tLbl.textContent = p.tempPanel.title + ' T = ' + state.temperature.toFixed(1);
+    const nextTopId = (state.causal && state.causal.topRingId) || 'spark';
+    const nextTop = (state.causalRings || []).find(r => r.id === nextTopId) || topRing;
+    liveBadge.textContent = I1.compactStatus(state.causal ? state.causal.stars : 0, nextTop.char, nextTop.pct, !!(state.causal && state.causal.isTargetTop), 't2');
+  });
+  tRow.appendChild(tLbl);
+  tRow.appendChild(tSlider);
+  swPanel.appendChild(tRow);
+  container.appendChild(swPanel);
+
+  const sharePanel = document.createElement('div');
+  sharePanel.className = 'tc-panel';
+  const shareBtn = document.createElement('button');
+  shareBtn.type = 'button';
+  shareBtn.className = 'btn small ghost';
+  shareBtn.textContent = I1.shareBtn;
+  const shareBox = document.createElement('div');
+  shareBox.className = 'tc-share-bar hidden';
+  shareBox.style.marginTop = '8px';
+  shareBtn.addEventListener('click', () => {
+    const resShare = exportIsland1Challenge(shareBox);
+    return resShare;
+  });
+  sharePanel.appendChild(shareBtn);
+  sharePanel.appendChild(shareBox);
+  container.appendChild(sharePanel);
+}
+
+function renderDetailModal() {
+  if (!state.detailModalOpen || !detailModalEl) return;
+  const M = pack().v4.modals;
+  const isCabin = state.phase === 'cabin';
+  const spec = isCabin ? cabin.getDetailModalSpec() : getIsland1DetailSpec();
+  const validKeys = spec.tabs.map(t => t.key);
+  if (!validKeys.includes(state.detailModalTab)) {
+    state.detailModalTab = spec.defaultTab || validKeys[0];
+  }
+  if (detailModalKickerEl) detailModalKickerEl.textContent = spec.kicker || M.detailKicker;
+  if (detailModalTitleEl) detailModalTitleEl.textContent = spec.title;
+  if (detailModalCloseBtn) detailModalCloseBtn.textContent = M.closeBtn;
+
+  if (detailSubtabsEl) {
+    detailSubtabsEl.innerHTML = '';
+    spec.tabs.forEach(tb => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', String(state.detailModalTab === tb.key));
+      btn.className = 'tc-subtab tc-chip' + (state.detailModalTab === tb.key ? ' active' : '');
+      btn.textContent = tb.label;
+      btn.addEventListener('click', () => {
+        state.detailModalTab = tb.key;
+        audio.ui();
+        renderDetailModal();
+      });
+      detailSubtabsEl.appendChild(btn);
+    });
+  }
+
+  if (isCabin) {
+    cabin.renderDetailModalBody(state.detailModalTab, detailModalBodyEl);
+  } else {
+    renderIsland1DetailBody(state.detailModalTab, detailModalBodyEl);
+  }
+}
+
+function openDetailModal(tabKey = '') {
+  if (state.voyageMapOpen) closeVoyageMap({ silent: true });
+  if (state.drawerOpen) toggleMobileDrawer(false);
+  if (state.helpOpen) setHelpOpen(false);
+  if (state.codexOpen) codex.close();
+  if (state.onboardOpen) onboarding.close({ completed: false, markSeen: true, silent: true });
+  keys.clear();
+  clearFlyInputs();
+  resetJoystick();
+  auto.active = false;
+  pedagogy.hideLesson();
+
+  const isCabin = state.phase === 'cabin';
+  const spec = isCabin ? cabin.getDetailModalSpec() : getIsland1DetailSpec();
+  const validKeys = spec.tabs.map(t => t.key);
+  state.detailModalTab = (tabKey && validKeys.includes(tabKey)) ? tabKey : (spec.defaultTab || validKeys[0]);
+  state.detailModalOpen = true;
+  renderDetailModal();
+  if (detailModalEl) detailModalEl.classList.remove('hidden');
+  syncMobileJoystickVisibility();
+  if (typeof audio.drawerSlide === 'function') audio.drawerSlide(true);
+  else audio.ui();
+}
+
+function closeDetailModal(opts = {}) {
+  if (!state.detailModalOpen) return;
+  state.detailModalOpen = false;
+  if (detailModalEl) detailModalEl.classList.add('hidden');
+  syncMobileJoystickVisibility();
+  if (!opts.silent) {
+    if (typeof audio.drawerSlide === 'function') audio.drawerSlide(false);
+    else audio.ui();
+  }
 }
 
 function toggleMobileDrawer(forceOpen) {
@@ -605,9 +1012,8 @@ function syncMobileJoystickVisibility() {
   if (!mobileJoystickEl) return;
   const show = state.phase === 'ground'
     && !pedagogy.isTokenizeOpen()
-    && !state.onboardOpen
-    && !state.helpOpen
-    && !state.codexOpen
+    && !isPaused()
+    && !(typeof cinematic !== 'undefined' && cinematic?.isActive?.())
     && isTouchOrNarrow();
   mobileJoystickEl.classList.toggle('hidden', !show);
   if (!show && joystick.active) resetJoystick();
@@ -774,6 +1180,17 @@ const cabin = createCabin({
     codex.markChapterDone(chId);
     renderChapterPicker();
   },
+  onOpenDetailModal: (tabKey) => openDetailModal(tabKey),
+  onDetailRefresh: () => {
+    if (state.detailModalOpen && state.phase === 'cabin') {
+      renderDetailModal();
+    }
+  },
+  onBossPresence: (spec) => {
+    cinematic?.setBossPresence?.(spec);
+  },
+  getShipPos: () => castle.group.position,
+  fx,
   onTelemetry: ({ installedOrgans, focusOrgan, telemetry, burstColor }) => {
     state.installedOrgans = [...(installedOrgans || [])];
     state.focusedOrgan = focusOrgan || null;
@@ -805,8 +1222,73 @@ const cabin = createCabin({
   audio,
 });
 
+// ---------- 32 秒四幕实时 3D 电影级开场大片 (cinematic.js) ----------
+let cinemaReturnMode = 'intro';
+const cinematic = createCinematic({
+  scene,
+  camera,
+  world,
+  castle,
+  fx: cinemaFx,
+  audio,
+  getLang: () => state.lang,
+  onFinish: ({ skipped } = {}) => {
+    if (cinemaReturnMode === 'resume' && state.started && state.phase !== 'intro') {
+      if (state.phase === 'finale') {
+        finaleEl.classList.remove('hidden');
+      } else {
+        hudEl.classList.remove('hidden');
+      }
+      const mood = state.destKey === 'clinic' ? 'boss' : (state.destKey === 'forge' ? 'forge' : (state.phase === 'cabin' ? 'voyage' : 'meadow'));
+      audio.setMood?.(mood);
+      syncMobileJoystickVisibility();
+    } else {
+      resetToIntro({ smoothFromCinema: !skipped });
+    }
+  },
+});
+
+function startOpeningCinema({ autoplay = true, userGesture = false, returnMode = null } = {}) {
+  cinemaReturnMode = returnMode || (state.started && state.phase !== 'intro' ? 'resume' : 'intro');
+  closeVoyageMap({ silent: true });
+  closeDetailModal({ silent: true });
+  if (state.drawerOpen) toggleMobileDrawer(false);
+  if (state.helpOpen) setHelpOpen(false);
+  if (state.codexOpen) codex.close();
+  if (state.onboardOpen) onboarding.close({ completed: false, markSeen: true, silent: true });
+  pedagogy.dismissTokenize(true);
+  pedagogy.hideLesson();
+  keys.clear();
+  clearFlyInputs();
+  resetJoystick();
+  auto.active = false;
+
+  introEl.classList.add('hidden');
+  hudEl.classList.add('hidden');
+  finaleEl.classList.add('hidden');
+  syncMobileJoystickVisibility();
+
+  markCinemaSeenSession();
+  if (cinemaReturnMode !== 'resume') {
+    cinematic?.setBossPresence?.(null);
+  }
+  if (userGesture && !state.muted) {
+    audio.init?.();
+    audio.setMuted?.(false);
+  }
+  cinematic?.start?.({ autoplay });
+}
+
+// 电影播放期间玩家任意点击或按键即刻解锁电影配乐
+window.addEventListener('pointerdown', () => {
+  if (cinematic?.isActive?.() && !state.muted) {
+    audio.init?.();
+    audio.setMuted?.(false);
+  }
+}, { capture: true });
+
 function maybeOpenLesson(stationIdx) {
-  if (state.codexOpen || state.helpOpen || state.onboardOpen || state.phase === 'cabin') return;
+  if (isPaused() || state.phase === 'cabin' || cinematic?.isActive?.()) return;
   if (state.phase === 'flying' && (window.innerWidth <= 760 || window.innerHeight <= 640)) return;
   pedagogy.openLesson(stationIdx);
 }
@@ -830,6 +1312,7 @@ function setTier(nextTier, opts = {}) {
   }
   pedagogy.refreshLanguage();
   codex.refreshLanguage();
+  if (state.detailModalOpen) renderDetailModal();
   if (!opts.silent) audio.ui();
 }
 
@@ -850,79 +1333,51 @@ function syncTierUI() {
     tierPickerEl.innerHTML = '';
     TIERS.forEach(tk => {
       const ti = V.tiers[tk];
-      const card = document.createElement('button');
-      card.type = 'button';
-      card.className = 'tc-tier-card' + (state.tier === tk ? ' active' : '');
-      card.dataset.tier = tk;
-      card.setAttribute('role', 'radio');
-      card.setAttribute('aria-checked', String(state.tier === tk));
-      const age = document.createElement('div');
-      age.className = 'tc-tier-age';
-      age.textContent = ti.age;
-      const name = document.createElement('div');
-      name.className = 'tc-tier-name';
-      name.textContent = ti.name;
-      const desc = document.createElement('div');
-      desc.className = 'tc-tier-desc';
-      desc.textContent = ti.desc;
-      card.appendChild(age);
-      card.appendChild(name);
-      card.appendChild(desc);
-      card.addEventListener('click', (e) => {
+      const pill = document.createElement('button');
+      pill.type = 'button';
+      pill.className = 'tc-tier-pill tc-chip' + (state.tier === tk ? ' active' : '');
+      pill.dataset.tier = tk;
+      pill.setAttribute('role', 'radio');
+      pill.setAttribute('aria-checked', String(state.tier === tk));
+      pill.title = ti.age + ' · ' + ti.desc;
+      pill.textContent = ti.shortLabel || ti.pill;
+      pill.addEventListener('click', (e) => {
         e.currentTarget.blur();
         setTier(tk);
       });
-      tierPickerEl.appendChild(card);
+      tierPickerEl.appendChild(pill);
     });
   }
 }
 
-// ---------- 第 1 岛面板控件渲染 ----------
+// ---------- 第 1 岛极简一级面板控件渲染 ----------
 function renderIsland1Controls() {
   const lang = state.lang;
   const V = pack().v4;
   const I1 = V.island1;
-  const H = pack().hud;
+  const M = V.modals.triggers;
   const causal = state.causal;
 
   if (i1ActRowEl) {
     i1ActRowEl.innerHTML = '';
-    I1.actNames.forEach((lbl, idx) => {
+    const shortActs = I1.actShortNames || I1.actNames;
+    shortActs.forEach((lbl, idx) => {
       const active = !state.customSentence && state.chapterIdx === idx;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'tc-chip' + (active ? ' active' : '');
+      btn.style.padding = '3px 8px';
       btn.textContent = lbl;
+      btn.title = I1.actNames[idx] || lbl;
       btn.addEventListener('click', (e) => {
         e.currentTarget.blur();
         state.customSentence = '';
         state.customInputVisible = false;
-        if (i1CustomRowEl) i1CustomRowEl.classList.add('hidden');
         selectChapter(idx, { autoStart: state.phase !== 'intro' });
       });
       i1ActRowEl.appendChild(btn);
     });
-    const custBtn = document.createElement('button');
-    custBtn.type = 'button';
-    custBtn.className = 'tc-chip' + (state.customSentence || state.customInputVisible ? ' active' : '');
-    custBtn.textContent = I1.customBtn;
-    custBtn.addEventListener('click', (e) => {
-      e.currentTarget.blur();
-      state.customInputVisible = !state.customInputVisible;
-      if (i1CustomRowEl) i1CustomRowEl.classList.toggle('hidden', !state.customInputVisible);
-      if (state.customInputVisible && i1CustomInputEl) i1CustomInputEl.focus();
-      audio.ui();
-    });
-    i1ActRowEl.appendChild(custBtn);
   }
-
-  if (i1CustomRowEl) {
-    i1CustomRowEl.classList.toggle('hidden', !state.customInputVisible && !state.customSentence);
-  }
-  if (i1CustomInputEl) i1CustomInputEl.placeholder = I1.customPlaceholder;
-  if (i1CustomApplyBtn) i1CustomApplyBtn.textContent = I1.customApply;
-  if (i1CustomResetBtn) i1CustomResetBtn.textContent = I1.customReset;
-  if (i1TokenChipsLabelEl) i1TokenChipsLabelEl.textContent = I1.quickCluesTitle;
 
   const weights = (causal && causal.normalizedWeights) || {};
   if (i1TokenChipsEl) {
@@ -937,7 +1392,7 @@ function renderIsland1Controls() {
       btn.disabled = empty;
       btn.className = 'tc-chip' + (selected ? ' active' : '');
       const numTag = state.posScrambled ? '?' : String(idx + 1);
-      const pctSuffix = (state.tier !== 't1' && (selected || w >= 0.05)) ? (' ' + Math.round(w * 100) + '%') : '';
+      const pctSuffix = (state.tier !== 't1' && selected) ? (' ' + Math.round(w * 100) + '%') : '';
       btn.textContent = '#' + numTag + ' ' + ch + pctSuffix;
       btn.addEventListener('click', (e) => {
         e.currentTarget.blur();
@@ -950,75 +1405,53 @@ function renderIsland1Controls() {
   const topId = (causal && causal.topRingId) || 'spark';
   const topRing = (state.causalRings || []).find(r => r.id === topId) || (state.causalRings && state.causalRings[2]) || { char: '?', pct: '0%' };
 
-  if (i1DetectiveBoxEl) {
-    const showT1 = state.tier === 't1' && state.phase !== 'flying';
-    i1DetectiveBoxEl.classList.toggle('hidden', !showT1);
-    if (showT1) {
-      i1DetectiveBoxEl.textContent = V.tiers.t1.detectivePrefix + ' ' + I1.t1Prompt(topRing.char, topRing.pct);
-    }
-  }
-
+  const compactLine = I1.compactStatus(
+    causal ? causal.stars : 0,
+    topRing.char,
+    topRing.pct,
+    !!(causal && causal.isTargetTop),
+    state.tier
+  );
   renderStarMeterEl(i1StarMeterEl, {
-    stars: causal ? causal.stars : 0,
-    budgetUsed: causal ? causal.budgetUsed : state.selectedSlots.length,
-    budgetMax: causal ? causal.budgetMax : 6,
-    savingsPct: causal ? causal.savingsPct : 100,
-    extraText: I1.topPredText(topRing.char, topRing.pct, !!(causal && causal.isTargetTop)),
+    compactLine,
     tier: state.tier,
     lang,
   });
 
-  if (quickFlyBtn) quickFlyBtn.textContent = I1.quickFlyBtn;
-  if (posToggleBtn) {
-    posToggleBtn.classList.remove('hidden');
-    posToggleBtn.classList.toggle('active', state.posScrambled);
-    posToggleBtn.textContent = state.posScrambled ? H.posOnBtn : H.posOffBtn;
+  if (quickFlyBtn) setBtnIconLabel(quickFlyBtn, 'bolt', I1.quickFlyBtn);
+  if (openIsland1LabBtn) setBtnIconLabel(openIsland1LabBtn, 'book', M.i1Lab);
+  if (openIsland1CodeBtn) {
+    setBtnIconLabel(openIsland1CodeBtn, 'matrix', M.code);
+    openIsland1CodeBtn.classList.toggle('hidden', state.tier !== 't3');
   }
-  if (maskToggleBtn) {
-    maskToggleBtn.classList.toggle('active', state.causalMaskOn);
-    maskToggleBtn.textContent = state.causalMaskOn ? I1.maskOn : I1.maskOff;
-  }
-  if (resToggleBtn) {
-    resToggleBtn.classList.toggle('active', state.residualOn);
-    resToggleBtn.textContent = state.residualOn ? I1.resOn : I1.resOff;
-  }
-  if (i1ShareBtn) {
-    i1ShareBtn.textContent = I1.shareBtn;
-    i1ShareBtn.classList.toggle('hidden', state.tier === 't1');
-  }
-
-  renderDlDrawerEl(i1DlDrawerEl, i1DlToggleRowEl, i1DlToggleBtn, {
-    dlInspector: causal && causal.dlInspector,
-    extraMetrics: causal ? [
-      { k: V.dl.norm, v: typeof causal.residualNorm === 'number' ? causal.residualNorm.toFixed(3) : causal.residualNorm },
-      { k: 'Top-1', v: topRing.char + ' (' + topRing.pct + ')' },
-    ] : [],
-    tier: state.tier,
-    manualOpen: state.i1DlManualOpen,
-    lang,
-  });
 }
 
 function toggleSlotClue(slotId) {
   if (state.phase !== 'ground' || !SLOT_IDS.includes(slotId) || isSlotEmpty(slotId)) return;
   const idx = state.selectedSlots.indexOf(slotId);
+  const tk = TOKEN_BY_ID[slotId];
+  const anchor = world.tokenAnchor(slotId, tmpV);
   if (idx >= 0) {
     state.selectedSlots.splice(idx, 1);
     state.eaten.delete(slotId);
     world.restoreTokens();
     state.eaten.forEach(id => world.eatToken(id));
-    audio.ui();
+    recomputeIsland1();
+    if (typeof audio.clueToggle === 'function') audio.clueToggle(false, 0);
+    else audio.ui();
+    fx.burst({ x: anchor.x, y: 3.6, z: anchor.z }, [tk.accent, 0xffffff], 10, { speed: 2.8, up: 1.6, life: 0.55, size: 0.42 });
   } else {
     state.selectedSlots.push(slotId);
     state.eaten.add(slotId);
     world.eatToken(slotId);
-    const tk = TOKEN_BY_ID[slotId];
-    const anchor = world.tokenAnchor(slotId, tmpV);
-    audio.munch(tk.num - 1);
-    fx.burst({ x: anchor.x, y: 4.2, z: anchor.z }, [tk.accent, tk.color, 0xffffff], 20, { speed: 4.5, up: 2.4, life: 0.85, size: 0.58 });
+    recomputeIsland1();
+    const w = (state.causal && state.causal.normalizedWeights && state.causal.normalizedWeights[slotId]) || 0.25;
+    if (typeof audio.clueToggle === 'function') audio.clueToggle(true, w);
+    else audio.munch(tk.num - 1);
+    fx.burst({ x: anchor.x, y: 4.2, z: anchor.z }, [tk.accent, tk.color, 0xffffff], 22, { speed: 4.6, up: 2.5, life: 0.85, size: 0.58 });
   }
-  recomputeIsland1();
   syncGuideTarget(true);
+  if (state.detailModalOpen) renderDetailModal();
 }
 
 function applyCustomSentence(rawText) {
@@ -1116,7 +1549,7 @@ function renderCabinStatusBar() {
   const pill = document.createElement('span');
   pill.className = 'chip done';
   pill.style.cssText = 'padding:5px 12px;font-weight:800;font-size:13px';
-  pill.textContent = V.cabin.shipStatusBar(organTotal, destMeta.title);
+  pill.textContent = V.cabin.shipStatusBar(organTotal, destMeta.shortTitle);
   sentenceBarEl.appendChild(pill);
 }
 
@@ -1221,6 +1654,9 @@ function syncCodexBadgesUI() {
   if (introCodexBtn) {
     introCodexBtn.textContent = pack().intro.codexBtn + ' (' + n + '/8)';
   }
+  if (voyageCodexBtn) {
+    voyageCodexBtn.textContent = pack().intro.codexBtn + ' (' + n + '/8)';
+  }
 }
 
 function syncProModeUI() {
@@ -1234,12 +1670,10 @@ function syncProModeUI() {
 function syncChapterBadgeUI() {
   if (!chapterBadgeBtn) return;
   const V = pack().v4;
-  if (state.destKey === 'island-1') {
-    chapterBadgeBtn.textContent = curChapterPack().badge;
-  } else {
-    const d = V.destinations.find(item => item.key === state.destKey) || V.destinations[0];
-    chapterBadgeBtn.textContent = d.badge;
-  }
+  const badgeTxt = state.destKey === 'island-1'
+    ? curChapterPack().badge
+    : ((V.destinations.find(item => item.key === state.destKey) || V.destinations[0]).badge);
+  setBtnIconLabel(chapterBadgeBtn, 'map', badgeTxt);
   chapterBadgeBtn.setAttribute('aria-label', pack().hud.chapterBtnAria);
 }
 
@@ -1278,10 +1712,7 @@ function renderChapterPicker() {
       state.destKey = dest.key;
       renderChapterPicker();
       syncChapterBadgeUI();
-      audio.ui();
-    });
-    btn.addEventListener('dblclick', (e) => {
-      e.currentTarget.blur();
+      closeVoyageMap({ silent: true });
       navigateDestination(dest.key);
     });
     chapterPickerEl.appendChild(btn);
@@ -1432,13 +1863,16 @@ function toggleProMode(forceVal) {
 function navigateDestination(destKey, subOpts = {}) {
   const target = DESTINATIONS.find(d => d.key === destKey) || DESTINATIONS[0];
   state.destKey = target.key;
-  toggleQuickNav(false);
+  if (cinematic?.isActive?.()) cinematic.skip?.();
+  closeVoyageMap({ silent: true });
+  closeDetailModal({ silent: true });
   if (state.drawerOpen) toggleMobileDrawer(false);
   if (state.onboardOpen) onboarding.close({ completed: false, markSeen: true, silent: true });
   if (state.helpOpen) setHelpOpen(false);
   if (state.codexOpen) codex.close();
 
   if (target.key === 'island-1') {
+    cinematic?.setBossPresence?.(null);
     cabin.close();
     state.installedOrgans = [];
     state.focusedOrgan = null;
@@ -1456,7 +1890,7 @@ function navigateDestination(destKey, subOpts = {}) {
     return;
   }
 
-  // 进入第 2-6 岛 / 夜班急诊台 / 5 槽词灵造物台
+  // 进入第 2-6 岛 / 夜班故障 Boss 战 / 5 槽词灵造物台
   audio.init();
   audio.setMuted(state.muted);
   clearTimers();
@@ -1495,7 +1929,6 @@ function navigateDestination(destKey, subOpts = {}) {
   world.applyChapterTheme?.(target.themeId);
   world.setAurora(target.key === 'island-6' || target.key === 'forge' ? 0.45 : 0);
 
-  // 将 3D《词灵号》置为完整 3 层船体展示姿态，居中停泊在视野上半屏开阔草甸
   castle.reset();
   castle.setFlightVisualMode?.(false);
   for (let i = 0; i < 3; i++) {
@@ -1527,8 +1960,18 @@ function navigateDestination(destKey, subOpts = {}) {
   renderChapterPicker();
   cabin.openMode(target.key, subOpts);
   renderCabinStatusBar();
-  fx.organBurst?.({ x: player.x, y: 4.6, z: player.z }, 0xffcf6a);
-  audio.chime();
+
+  if (target.key.startsWith('island-')) {
+    const organIdx = Math.max(0, (target.island || 2) - 2);
+    if (typeof audio.organInstall === 'function') audio.organInstall(organIdx);
+    else audio.chime();
+    fx.organBurst?.(castle.group.position, 0x7fe0cf);
+    fx.shockwave?.(castle.group.position, 0x7fe0cf);
+  } else if (target.key === 'forge') {
+    fx.organBurst?.(castle.group.position, 0xffcf6a);
+    fx.shockwave?.(castle.group.position, 0xffcf6a);
+    audio.chime();
+  }
 }
 
 // ---------- HUD 与核心 UI 更新 ----------
@@ -1623,7 +2066,7 @@ function updateWishUI() {
   } else {
     floorLabelEl.textContent = H.floorTag(layer.index, state.proMode ? info.proName : info.name);
     wishQuestionEl.textContent = state.customSentence
-      ? (state.lang === 'en' ? 'Custom unfinished letter: wire clues to predict the next token!' : '自定义残信：自由勾选前文词片线索，升空查看概率续写结果！')
+      ? (state.lang === 'en' ? 'Which token comes next?' : '下一枚词片该续写什么？')
       : info.question;
     wishHintEl.textContent = info.hint;
   }
@@ -1693,11 +2136,13 @@ function clearFlyInputs() {
 }
 
 function setFlightUI(on) {
+  const detailTriggersEl = $('i1DetailTriggers');
   if (on) {
-    bowlBoxEl.classList.add('hidden');
+    if (bowlBoxEl) bowlBoxEl.classList.add('hidden');
     if ($('i1TokenChipsWrap')) $('i1TokenChipsWrap').classList.add('hidden');
     if (quickFlyBtn) quickFlyBtn.classList.add('hidden');
-    resetBtn.classList.add('hidden');
+    if (resetBtn) resetBtn.classList.add('hidden');
+    if (detailTriggersEl) detailTriggersEl.classList.add('hidden');
     if (posToggleBtn) posToggleBtn.classList.add('hidden');
     if (maskToggleBtn) maskToggleBtn.classList.add('hidden');
     if (resToggleBtn) resToggleBtn.classList.add('hidden');
@@ -1708,13 +2153,11 @@ function setFlightUI(on) {
     resetJoystick();
     updateTempUI();
   } else {
-    bowlBoxEl.classList.remove('hidden');
+    if (bowlBoxEl) bowlBoxEl.classList.add('hidden');
     if ($('i1TokenChipsWrap')) $('i1TokenChipsWrap').classList.remove('hidden');
     if (quickFlyBtn) quickFlyBtn.classList.remove('hidden');
-    resetBtn.classList.remove('hidden');
-    if (posToggleBtn) posToggleBtn.classList.remove('hidden');
-    if (maskToggleBtn) maskToggleBtn.classList.remove('hidden');
-    if (resToggleBtn) resToggleBtn.classList.remove('hidden');
+    if (resetBtn) resetBtn.classList.remove('hidden');
+    if (detailTriggersEl) detailTriggersEl.classList.remove('hidden');
     if (state.phase !== 'cabin') actionBtn.classList.remove('hidden');
     actionBtn.disabled = false;
     flightHintEl.classList.add('hidden');
@@ -1847,6 +2290,12 @@ function renderFinaleStatic() {
     finaleCausalBoxEl.classList.toggle('hidden', !finaleCausalBoxEl.textContent);
   }
 
+  if (finaleWhyBtn) setBtnIconLabel(finaleWhyBtn, 'book', V.modals.triggers.why);
+  if (finaleCodeBtn) {
+    setBtnIconLabel(finaleCodeBtn, 'matrix', V.modals.triggers.code);
+    finaleCodeBtn.classList.toggle('hidden', state.tier === 't1');
+  }
+
   renderDlDrawerEl(finaleDlDrawerEl, finaleDlToggleRowEl, finaleDlToggleBtn, {
     dlInspector: causal && causal.dlInspector,
     extraMetrics: causal ? [
@@ -1858,21 +2307,8 @@ function renderFinaleStatic() {
   });
 
   if (relayBannerEl) relayBannerEl.classList.toggle('hidden', !isHit);
-  finaleLeadEl.innerHTML = cp.finaleLeadHtml;
-  finaleRecapEl.innerHTML = '';
-  p.recap.forEach(item => {
-    const card = document.createElement('div');
-    card.className = 'recap-item';
-    const t = document.createElement('span');
-    t.className = 'ri';
-    t.textContent = item.title;
-    const s = document.createElement('span');
-    s.textContent = item.desc;
-    card.appendChild(t);
-    card.appendChild(s);
-    finaleRecapEl.appendChild(card);
-  });
-  finaleNoteEl.textContent = p.finale.note;
+  if (finaleLeadEl) finaleLeadEl.innerHTML = cp.finaleLeadHtml;
+  if (finaleNoteEl) finaleNoteEl.textContent = p.finale.note;
   renderFinaleRelay();
   renderFinaleActions();
 }
@@ -1906,6 +2342,7 @@ function renderHelpStatic() {
   const H = p.help;
   helpKickerEl.textContent = H.kicker;
   helpTitleEl.textContent = H.title;
+  if (helpCinemaBtn) setBtnIconLabel(helpCinemaBtn, 'film', H.cinemaBtn || p.intro.cinemaBtn);
   if (helpTourBtn) helpTourBtn.textContent = H.tourBtn;
   helpCloseBtn.textContent = H.closeBtn;
   helpControlsTitleEl.textContent = H.controlsTitle;
@@ -2023,8 +2460,12 @@ function applyLanguage(lang) {
   helpBtn.textContent = p.hud.helpBtn;
   helpBtn.setAttribute('aria-label', p.hud.helpBtnAria);
   restartBtn.textContent = p.hud.restartBtn;
-  bowlTitleEl.textContent = p.hud.bowlTitle;
-  resetBtn.textContent = p.hud.resetBtn;
+  if (bowlTitleEl) bowlTitleEl.textContent = p.hud.bowlTitle;
+  if (resetBtn) {
+    resetBtn.textContent = '↺';
+    resetBtn.title = p.hud.resetBtn;
+    resetBtn.setAttribute('aria-label', p.hud.resetBtn);
+  }
   flightHintEl.textContent = p.hud.flightHint;
   setMuteLabel();
   syncTierUI();
@@ -2038,38 +2479,45 @@ function applyLanguage(lang) {
   introT2El.textContent = p.intro.t2;
   introTaglineEl.innerHTML = p.intro.taglineHtml;
   renderChapterPicker();
-  introHowtoEl.innerHTML = '';
-  p.intro.how.forEach(item => {
-    const row = document.createElement('div');
-    row.className = 'how desktop-only';
-    const k = document.createElement('span');
-    k.className = 'keys';
-    k.innerHTML = item.keysHtml;
-    const d = document.createElement('span');
-    d.className = 'desc';
-    d.innerHTML = item.descHtml;
-    row.appendChild(k);
-    row.appendChild(d);
-    introHowtoEl.appendChild(row);
-  });
-  (p.intro.howTouch || []).forEach(item => {
-    const row = document.createElement('div');
-    row.className = 'how touch-only';
-    const k = document.createElement('span');
-    k.className = 'keys';
-    k.innerHTML = item.keysHtml;
-    const d = document.createElement('span');
-    d.className = 'desc';
-    d.innerHTML = item.descHtml;
-    row.appendChild(k);
-    row.appendChild(d);
-    introHowtoEl.appendChild(row);
-  });
-  introStorylineEl.textContent = p.intro.storyline;
-  startBtn.textContent = p.intro.startBtn;
+  if (introHowtoEl) {
+    introHowtoEl.innerHTML = '';
+    p.intro.how.forEach(item => {
+      const row = document.createElement('div');
+      row.className = 'how desktop-only';
+      const k = document.createElement('span');
+      k.className = 'keys';
+      k.innerHTML = item.keysHtml;
+      const d = document.createElement('span');
+      d.className = 'desc';
+      d.innerHTML = item.descHtml;
+      row.appendChild(k);
+      row.appendChild(d);
+      introHowtoEl.appendChild(row);
+    });
+    (p.intro.howTouch || []).forEach(item => {
+      const row = document.createElement('div');
+      row.className = 'how touch-only';
+      const k = document.createElement('span');
+      k.className = 'keys';
+      k.innerHTML = item.keysHtml;
+      const d = document.createElement('span');
+      d.className = 'desc';
+      d.innerHTML = item.descHtml;
+      row.appendChild(k);
+      row.appendChild(d);
+      introHowtoEl.appendChild(row);
+    });
+  }
+  if (introStorylineEl) introStorylineEl.textContent = p.intro.storyline;
+  setBtnIconLabel(startBtn, 'play', p.intro.startBtn);
+  if (introCinemaBtn) setBtnIconLabel(introCinemaBtn, 'film', p.intro.cinemaBtn);
+  if (introMapBtn) {
+    const mapTxt = typeof p.intro.mapBtn === 'function' ? p.intro.mapBtn(DESTINATIONS.length) : p.intro.mapBtn;
+    setBtnIconLabel(introMapBtn, 'map', mapTxt);
+  }
   if (introTourBtn) introTourBtn.textContent = p.intro.tourBtn;
   if (introLangBtn) introLangBtn.textContent = p.intro.langBtn;
-  introFootnoteEl.textContent = p.intro.footnote;
+  if (introFootnoteEl) introFootnoteEl.textContent = p.intro.footnote;
 
   recomputeIsland1({ skipUI: state.phase === 'cabin' });
   renderFinaleStatic();
@@ -2078,7 +2526,9 @@ function applyLanguage(lang) {
   pedagogy.refreshLanguage();
   codex.refreshLanguage();
   cabin.refresh();
-  if (state.quickNavOpen) renderQuickNavBar();
+  cinematic?.refreshLanguage?.();
+  if (state.voyageMapOpen) renderVoyageModal();
+  if (state.detailModalOpen) renderDetailModal();
 
   renderSentence();
   updateHUD();
@@ -2250,13 +2700,14 @@ function tryEat(id) {
   }
   world.eatToken(id);
   const anchor = world.tokenAnchor(id, tmpV);
-  audio.munch(tk.num - 1);
   fx.burst({ x: anchor.x, y: 4.2, z: anchor.z }, [tk.accent, tk.color, 0xffffff], 24, { speed: 4.8, up: 2.6, life: 0.9, size: 0.62 });
 
   recomputeIsland1();
   syncGuideTarget(true);
 
   const weights = (state.causal && state.causal.normalizedWeights) || {};
+  if (typeof audio.clueToggle === 'function') audio.clueToggle(true, weights[id] || 0.25);
+  else audio.munch(tk.num - 1);
   const ch = curChapter();
   if (Array.isArray(ch.fruitTrapIds) && ch.fruitTrapIds.includes(id)) {
     showCoachKey('burntCustom', { diag: { wrongId: id, layerIdx: Math.min(state.builtLayers, 2), eatenSnapshot: [...state.selectedSlots] } });
@@ -2553,7 +3004,10 @@ function startTakeoff() {
   nearInfoEl.style.display = '';
   lastNearText = nearInfoEl.textContent;
   showCoachKey('takeoffStart');
+  audio.steamWhistle?.();
   audio.takeoff();
+  fx.shockwave?.(castle.group.position, 0xffcf6a);
+  fx.triggerShake?.(0.22, 0.3);
   fx.burst({ x: player.x, y: 2.4, z: player.z }, [0xffd36a, 0xff8a2e, 0xfff2b0], 44, { speed: 7, up: 4.2, life: 1.25, size: 0.78, gravity: -2.2 });
 }
 
@@ -2588,6 +3042,8 @@ function resolveRing(ring) {
     world.flashRing(ring.id);
     world.setAurora(0.85);
     world.playAutoregressivePulse?.(chosenWord);
+    fx.shockwave?.({ x: ring.x, y: 40, z: RING_Z }, 0xffcf6a);
+    fx.petalBurst?.({ x: flight.x, y: flight.y + 3.6, z: flight.z });
     fx.burst({ x: ring.x, y: 40, z: RING_Z }, [0xffd36a, 0xfff2b0, 0xff9a3a, 0xffffff], 76, { speed: 9, up: 2.6, life: 1.5, size: 0.82, gravity: -1.4, jitter: 1.8 });
     fx.burst({ x: flight.x, y: flight.y + 4.2, z: flight.z }, [0xffd36a, 0xfff2b0, 0xff9a3a], 44, { speed: 6, up: 3.2, life: 1.15, size: 0.68 });
     audio.ringGood();
@@ -2611,6 +3067,7 @@ function resolveRing(ring) {
     castle.furnaceLight.color.set(0xff8a5c);
     castle.attachStarToken();
     castle.applyLabels?.(buildCastleLabels(state.lang, state.chapterIdx, state.proMode, chosenWord));
+    fx.triggerShake?.(0.24, 0.28);
     fx.burst({ x: flight.x, y: flight.y + 2.5, z: flight.z }, [ring.color, 0xff9a6a, 0x6a4a3a], 36, { speed: 5.2, up: 2.0, life: 1.05, size: 0.64, gravity: -1.8 });
     audio.ringBad();
     if (state.temperature >= 1.35) {
@@ -2967,17 +3424,21 @@ function updateCamera(dt) {
     camPos.lerp(tmpP, blend);
     camLook.lerp(tmpL, blend);
   } else if (state.phase === 'cabin') {
-    // 第 2-6 岛、急诊台、造物台：将 3D《词灵号》稳稳框定在上半屏视野中心，同时支持 360 度自由拖拽与 V 键切换
+    // 第 2-6 岛、夜班故障 Boss 战、造物台：将 3D《词灵号》与前方夜空 Boss 稳稳框定在上半屏中心
     const narrow = Math.min(1, camera.aspect);
     const dockExpanded = !cabin.isCollapsed();
+    const isBossMode = state.destKey === 'clinic';
     const overview = camMode === 1;
     const close = camMode === 2;
-    const baseYaw = 0.48 + Math.sin(state.time * 0.14) * 0.05;
-    const pitch = overview ? 0.50 : (close ? -0.15 : -0.05);
-    const distance = (overview ? 28 : (close ? 13.8 : 17.6)) / Math.max(0.74, narrow);
-    targetFov = close ? 46 : 50;
+    const baseYaw = (isBossMode ? 0.42 : 0.48) + Math.sin(state.time * 0.14) * 0.05;
+    const pitch = overview ? 0.50 : (close ? -0.15 : (isBossMode ? -0.02 : -0.05));
+    const baseDist = isBossMode
+      ? (overview ? 30 : (close ? 15.2 : 20.2))
+      : (overview ? 28 : (close ? 13.8 : 17.6));
+    const distance = baseDist / Math.max(0.74, narrow);
+    targetFov = close ? 46 : (isBossMode ? 52 : 50);
 
-    tmpP.set(player.x, 4.4, player.z);
+    tmpP.set(player.x, isBossMode ? 5.2 : 4.4, player.z);
     const blend = camSnap ? 1 : 1 - Math.exp(-5.0 * dt);
     const targetYaw = baseYaw + camYawOffset;
     const targetPitch = clamp(pitch + camPitchOffset, CAM_MIN_PITCH, CAM_MAX_PITCH);
@@ -3101,11 +3562,13 @@ function clearBoil() {
   boil.active = false;
 }
 
-function resetToIntro() {
+function resetToIntro(opts = {}) {
   clearTimers();
   clearBoil();
+  cinematic?.setBossPresence?.(null);
   cabin.close();
-  toggleQuickNav(false);
+  closeVoyageMap({ silent: true });
+  closeDetailModal({ silent: true });
   pedagogy.dismissTokenize(true);
   pedagogy.hideLesson();
   auto.active = false; keys.clear(); clearFlyInputs(); resetJoystick();
@@ -3157,16 +3620,25 @@ function resetToIntro() {
   syncGuideTarget(true);
   syncChapterVisuals();
   syncMobileJoystickVisibility();
-  camSnap = true;
+  audio.setMood?.('meadow');
+  if (opts.smoothFromCinema) {
+    camPos.copy(camera.position);
+    camSnap = false;
+  } else {
+    camSnap = true;
+  }
 }
 
 function startGame(snap = false, opts = {}) {
   audio.init();
   audio.setMuted(state.muted);
+  audio.setMood?.('meadow');
+  cinematic?.setBossPresence?.(null);
   clearTimers();
   clearBoil();
   cabin.close();
-  toggleQuickNav(false);
+  closeVoyageMap({ silent: true });
+  closeDetailModal({ silent: true });
   pedagogy.dismissTokenize(true);
   pedagogy.hideLesson();
   auto.active = false; keys.clear(); clearFlyInputs(); resetJoystick();
@@ -3218,20 +3690,19 @@ function startGame(snap = false, opts = {}) {
   syncChapterVisuals();
   showCoachKey('startLayer1', { keyStart: true });
 
-  const shouldAutoOnboard = !opts.skipOnboard
-    && state.chapterIdx === 0
-    && !urlOpts.skipTour
-    && !onboarding.hasSeen();
+  castle.group.position.set(player.x, 0, player.z);
+  castle.group.rotation.y = -player.yaw;
 
-  if (shouldAutoOnboard) {
-    onboarding.open(0, { source: 'firstStart', silent: true });
-  } else if (curChapter().hasTokenizeBeat && !opts.skipTokenize && !state.customSentence) {
+  if (curChapter().hasTokenizeBeat && !opts.skipTokenize && !state.customSentence) {
     pedagogy.openTokenizeCard(curChapter());
   }
   syncGuideTarget(true);
   syncMobileJoystickVisibility();
   if (snap) camSnap = true;
-  audio.ui();
+  if (typeof audio.steamWhistle === 'function') audio.steamWhistle();
+  else audio.ui();
+  fx.shockwave?.(castle.group.position, 0xffcf6a);
+  fx.triggerShake?.(0.22, 0.3);
 }
 
 // ---------- 每帧更新 ----------
@@ -3303,7 +3774,7 @@ function screenToGround(clientX, clientY) {
 const canvas = renderer.domElement;
 const cameraPointers = new Map();
 let pinchStartDistance = 0, pinchStartZoom = 1;
-const canUseCamera = () => state.phase !== 'intro' && !isPaused() && !state.drawerOpen;
+const canUseCamera = () => state.phase !== 'intro' && !isPaused() && !state.drawerOpen && !cinematic?.isActive?.();
 
 canvas.addEventListener('pointerdown', (e) => {
   if (!canUseCamera() || ![0, 1, 2].includes(e.button)) return;
@@ -3443,12 +3914,26 @@ window.addEventListener('keydown', (e) => {
   const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
   const code = e.code;
 
+  if (cinematic?.isActive?.()) {
+    if (!state.muted) {
+      audio.init?.();
+      audio.setMuted?.(false);
+    }
+    if (code === 'Escape') {
+      e.preventDefault();
+      cinematic.skip?.();
+    }
+    return;
+  }
+
   if (onboarding.isOpen()) {
     onboarding.handleKeyDown(e);
     return;
   }
 
   if (code === 'Escape') {
+    if (state.detailModalOpen) { e.preventDefault(); closeDetailModal(); return; }
+    if (state.voyageMapOpen) { e.preventDefault(); closeVoyageMap(); return; }
     if (state.quickNavOpen) { e.preventDefault(); toggleQuickNav(false); return; }
     if (state.drawerOpen) { e.preventDefault(); toggleMobileDrawer(false); return; }
     if (state.codexOpen) { e.preventDefault(); codex.close(); return; }
@@ -3521,7 +4006,8 @@ window.addEventListener('blur', () => { keys.clear(); clearFlyInputs(); resetJoy
 // ---------- 按钮与控件绑定 ----------
 const closeDrawerIfOpen = () => {
   if (state.drawerOpen) toggleMobileDrawer(false);
-  if (state.quickNavOpen) toggleQuickNav(false);
+  if (state.voyageMapOpen) closeVoyageMap({ silent: true });
+  if (state.detailModalOpen) closeDetailModal({ silent: true });
 };
 
 for (const button of [camBtn, finaleCamBtn]) {
@@ -3555,6 +4041,93 @@ if (tierBtn) {
   });
 }
 if (introLangBtn) introLangBtn.addEventListener('click', (e) => { e.currentTarget.blur(); toggleLanguage(); });
+if (introCinemaBtn) {
+  introCinemaBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    startOpeningCinema({ autoplay: true, userGesture: true, returnMode: 'intro' });
+  });
+}
+if (introMapBtn) {
+  introMapBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    openVoyageMap();
+  });
+}
+if (voyageModalCloseBtn) {
+  voyageModalCloseBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    closeVoyageMap();
+  });
+}
+if (voyageModalEl) {
+  voyageModalEl.addEventListener('click', (e) => {
+    if (e.target === voyageModalEl) closeVoyageMap();
+  });
+}
+if (voyageCinemaBtn) {
+  voyageCinemaBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    const resumeMode = state.started && state.phase !== 'intro' ? 'resume' : 'intro';
+    startOpeningCinema({ autoplay: true, userGesture: true, returnMode: resumeMode });
+  });
+}
+if (voyageCodexBtn) {
+  voyageCodexBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    closeVoyageMap({ silent: true });
+    codex.open();
+  });
+}
+if (voyageTourBtn) {
+  voyageTourBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    closeVoyageMap({ silent: true });
+    onboarding.open(0, { source: state.phase === 'intro' ? 'intro' : 'help' });
+  });
+}
+if (detailModalCloseBtn) {
+  detailModalCloseBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    closeDetailModal();
+  });
+}
+if (detailModalEl) {
+  detailModalEl.addEventListener('click', (e) => {
+    if (e.target === detailModalEl) closeDetailModal();
+  });
+}
+if (openIsland1LabBtn) {
+  openIsland1LabBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    openDetailModal('lab');
+  });
+}
+if (openIsland1CodeBtn) {
+  openIsland1CodeBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    openDetailModal('code');
+  });
+}
+if (finaleWhyBtn) {
+  finaleWhyBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    openDetailModal('why');
+  });
+}
+if (finaleCodeBtn) {
+  finaleCodeBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    openDetailModal('code');
+  });
+}
+if (helpCinemaBtn) {
+  helpCinemaBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    const resumeMode = state.started && state.phase !== 'intro' ? 'resume' : 'intro';
+    setHelpOpen(false);
+    startOpeningCinema({ autoplay: true, userGesture: true, returnMode: resumeMode });
+  });
+}
 if (introTourBtn) {
   introTourBtn.addEventListener('click', (e) => {
     e.currentTarget.blur();
@@ -3698,7 +4271,6 @@ if (chapterBadgeBtn) {
     e.currentTarget.blur();
     if (state.drawerOpen) toggleMobileDrawer(false);
     toggleQuickNav();
-    audio.ui();
   });
 }
 if (codexBtn) {
@@ -3765,7 +4337,7 @@ if (nextChapterBtn) {
   });
 }
 
-function exportIsland1Challenge() {
+function exportIsland1Challenge(targetBoxEl = null) {
   const variants = [
     {
       v: 4,
@@ -3792,7 +4364,8 @@ function exportIsland1Challenge() {
     },
   ];
   const hashStr = safeBuildChallengeHash(variants);
-  const url = renderShareBarEl(i1ShareBoxEl, { hashStr, lang: state.lang, audio });
+  const box = targetBoxEl || i1ShareBoxEl;
+  const url = box ? renderShareBarEl(box, { hashStr, lang: state.lang, audio }) : (window.location.href.split('#')[0] + hashStr);
   return { hash: hashStr, url };
 }
 
@@ -3821,10 +4394,13 @@ function onResize() {
 }
 window.addEventListener('resize', onResize);
 
-// ---------- 初始化与 URL 直达路由 ----------
+// ---------- 初始化、开场电影自动上映与 URL 直达路由 ----------
 resetToIntro();
 applyLanguage(state.lang);
 onResize();
+// 预置首帧船体与首页机位，确保 cinematic captureHome() 采样到精确封面构图
+updateGame(0);
+updateCamera(0);
 
 const loadedFromHash = cabin.inspectIncomingHash(window.location.hash, true);
 if (!loadedFromHash && urlOpts.autoBootDest) {
@@ -3832,12 +4408,86 @@ if (!loadedFromHash && urlOpts.autoBootDest) {
 }
 if (urlOpts.openCodexOnBoot) codex.open(0);
 
+const shouldAutoPlayOpeningCinema = urlOpts.forceCinema || (
+  !loadedFromHash
+  && !urlOpts.autoBootDest
+  && !urlOpts.openCodexOnBoot
+  && !urlOpts.skipTour
+  && !urlOpts.skipCinema
+  && !urlOpts.hasDeepLink
+  && !hasSeenCinemaSession()
+);
+if (shouldAutoPlayOpeningCinema) {
+  startOpeningCinema({ autoplay: true, returnMode: 'intro' });
+}
+
+function countVisibleCharsInNode(node) {
+  if (!node) return 0;
+  if (node.nodeType === 3) {
+    return String(node.nodeValue || '').replace(/\s+/g, '').length;
+  }
+  if (node.nodeType !== 1) return 0;
+  const tag = node.tagName ? node.tagName.toUpperCase() : '';
+  if (tag === 'SVG' || tag === 'STYLE' || tag === 'SCRIPT') return 0;
+  if (node.classList && node.classList.contains('hidden')) return 0;
+  if (node.hasAttribute && node.hasAttribute('hidden')) return 0;
+  if (node.getAttribute && node.getAttribute('aria-hidden') === 'true') return 0;
+  if (node.id === 'wishDetails' && wishCardEl && wishCardEl.classList.contains('collapsed')) return 0;
+  if ((node.classList && (node.classList.contains('tc-dock-body') || node.classList.contains('tc-dock-kicker')))
+    && cabin.isCollapsed()) return 0;
+  const st = window.getComputedStyle ? window.getComputedStyle(node) : null;
+  if (st && (st.display === 'none' || st.visibility === 'hidden')) return 0;
+  let total = 0;
+  const kids = node.childNodes;
+  for (let i = 0; i < kids.length; i++) {
+    total += countVisibleCharsInNode(kids[i]);
+  }
+  return total;
+}
+
+function computePrimaryWordCount() {
+  if (cinematic?.isActive?.()) {
+    const cEl = $('cinemaOverlay');
+    return cEl ? countVisibleCharsInNode(cEl) : 0;
+  }
+  if (state.phase === 'intro' && !introEl.classList.contains('hidden')) {
+    return countVisibleCharsInNode($('introCard'));
+  }
+  if (!hudEl.classList.contains('hidden')) {
+    return countVisibleCharsInNode(hudEl);
+  }
+  if (!finaleEl.classList.contains('hidden')) {
+    return countVisibleCharsInNode(finaleCardEl);
+  }
+  return 0;
+}
+
+const shakeOffset = new THREE.Vector3();
+const cinemaShakeOffset = new THREE.Vector3();
+const preShakeCamPos = new THREE.Vector3();
 let lastT = performance.now();
+
 function frame(now) {
   requestAnimationFrame(frame);
   const tNow = typeof now === 'number' ? now : performance.now();
   const dt = Math.min(0.05, Math.max(0.0001, (tNow - lastT) / 1000));
   lastT = tNow;
+
+  const cinemaWasActive = Boolean(cinematic?.isActive?.());
+  if (cinemaWasActive) {
+    cinematic.update(dt);
+    cinemaFx.update(dt);
+    audio.update(dt, {
+      flying: camera.position.y > 16,
+      finale: false,
+      fire: 0.045,
+      hum: 0.026,
+    });
+    renderer.render(scene, camera);
+    return;
+  }
+
+  shakeOffset.set(0, 0, 0);
   if (!isPaused()) {
     state.time += dt;
     tickTimers(dt);
@@ -3845,28 +4495,56 @@ function frame(now) {
     updateGame(dt);
     syncAttentionBeams();
     fx.update(dt);
+    cinemaFx.update(dt);
     updateCamera(dt);
     world.update(dt, state.time, camera, state.phase === 'flying' || state.phase === 'finale');
+    fx.sampleShake?.(dt, shakeOffset);
+    cinemaShakeOffset.set(0, 0, 0);
+    cinemaFx.sampleShake?.(dt, cinemaShakeOffset);
+    shakeOffset.add(cinemaShakeOffset);
+  }
+
+  const hasShake = shakeOffset.x !== 0 || shakeOffset.y !== 0 || shakeOffset.z !== 0;
+  if (hasShake) {
+    preShakeCamPos.copy(camera.position);
+    camera.position.add(shakeOffset);
   }
   renderer.render(scene, camera);
+  if (hasShake) {
+    camera.position.copy(preShakeCamPos);
+  }
 }
 requestAnimationFrame(frame);
 
-// ---------- 自动化测试与 QA 调试观测接口 (v1-v3 兼容 + v4 全量扩展) ----------
+// ---------- 自动化测试与 QA 调试观测接口 (v1-v4 100% 兼容 + v5 电影与二级页面钩子) ----------
 window.__game = {
-  version: '4.0.0',
+  version: '5.0.0',
   setCameraView,
   setCameraOrbit,
+  startCinema: () => startOpeningCinema({ autoplay: true, userGesture: true, returnMode: state.started && state.phase !== 'intro' ? 'resume' : 'intro' }),
+  skipCinema: () => cinematic?.skip?.(),
+  jumpCinemaAct: (actIdx) => cinematic?.jumpToAct?.(actIdx),
+  getCinemaState: () => cinematic?.getState?.() || { active: false, actIdx: 0, time: 0, duration: 32 },
+  openVoyageMap: () => openVoyageMap(),
+  closeVoyageMap: () => closeVoyageMap(),
+  openDetailModal: (tabKey) => openDetailModal(tabKey),
+  closeDetailModal: () => closeDetailModal(),
   getSnapshot() {
     const cabinSnap = cabin.getCabinSnapshot();
     const islandNum = state.destKey.startsWith('island-') ? parseInt(state.destKey.slice(7), 10) : 0;
+    const cinemaState = cinematic?.getState?.() || { active: false, actIdx: 0, time: 0, duration: 32 };
     return {
-      version: '4.0.0',
+      version: '5.0.0',
       lang: state.lang,
       tier: state.tier,
       destKey: state.destKey,
       mode: state.destKey === 'clinic' ? 'clinic' : (state.destKey === 'forge' ? 'forge' : 'island'),
       island: islandNum,
+      cinema: cinemaState,
+      voyageMapOpen: state.voyageMapOpen,
+      detailModalOpen: state.detailModalOpen,
+      detailModalTab: state.detailModalTab,
+      primaryWordCount: computePrimaryWordCount(),
       helpOpen: state.helpOpen,
       onboardOpen: state.onboardOpen,
       drawerOpen: state.drawerOpen,

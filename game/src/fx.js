@@ -71,6 +71,7 @@ export function createFx(scene, max = 520, { worldSpace = false, blending = THRE
   points.renderOrder = 5;
   points.visible = false;
   scene.add(points);
+  const worldFx = createWorldEffects(scene);
 
   const parts = new Array(max);
   for (let i = 0; i < max; i++) parts[i] = { life: 0 };
@@ -124,6 +125,7 @@ export function createFx(scene, max = 520, { worldSpace = false, blending = THRE
   }
 
   function update(dt) {
+    worldFx.update(dt);
     let alive = false;
     for (let i = 0; i < max; i++) {
       const pt = parts[i];
@@ -154,6 +156,7 @@ export function createFx(scene, max = 520, { worldSpace = false, blending = THRE
   }
 
   function clear() {
+    worldFx.clear();
     for (let i = 0; i < max; i++) {
       parts[i].life = 0;
       pos[i * 3 + 1] = -999; alpha[i] = 0; size[i] = 0;
@@ -165,7 +168,410 @@ export function createFx(scene, max = 520, { worldSpace = false, blending = THRE
     geo.attributes.aSize.needsUpdate = true;
   }
 
-  return { burst, organBurst, update, clear, points };
+  const { shockwave, lightningArc, petalBurst, triggerShake, sampleShake } = worldFx;
+  return { burst, organBurst, update, clear, points, shockwave, lightningArc, petalBurst, triggerShake, sampleShake };
+}
+
+function createWorldEffects(scene) {
+  const defaultOptions = {};
+  const defaultPalette = [0xffe4b5, 0xff9eb5, 0x9ef0df];
+  const root = new THREE.Group();
+  // Follow the owner's visibility, with an identity world matrix even under a moving ship.
+  root.matrixWorldAutoUpdate = false;
+  scene.add(root);
+
+  const glow = {
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending, forceSinglePass: true,
+  };
+  const uvVertex = `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`;
+  const ringGeometry = new THREE.RingGeometry(0.52, 1, 48).rotateX(-Math.PI / 2);
+  const columnGeometry = new THREE.CylinderGeometry(0.73, 1, 1, 32, 1, true);
+  const waves = Array.from({ length: 8 }, () => {
+    const uniforms = { tint: { value: new THREE.Color() }, fade: { value: 0 } };
+    const ring = new THREE.Mesh(ringGeometry, new THREE.ShaderMaterial({
+      ...glow, uniforms, vertexShader: uvVertex,
+      fragmentShader: `
+        uniform vec3 tint; uniform float fade; varying vec2 vUv;
+        void main() {
+          float r = length(vUv - 0.5) * 2.0;
+          float rim = exp(-pow(abs(r - 0.90) * 34.0, 2.0));
+          float haze = exp(-pow(abs(r - 0.85) * 10.0, 2.0)) * 0.45;
+          float echo = exp(-pow(abs(r - 0.66) * 28.0, 2.0)) * 0.32;
+          float edge = smoothstep(0.52, 0.59, r) * (1.0 - smoothstep(0.95, 1.0, r));
+          gl_FragColor = vec4(mix(tint, vec3(1.0), rim * 0.6), (rim + haze + echo) * edge * fade);
+        }`,
+    }));
+    const column = new THREE.Mesh(columnGeometry, new THREE.ShaderMaterial({
+      ...glow, uniforms,
+      vertexShader: `
+        varying vec3 vNormal; varying vec3 vEye; varying float vHeight;
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vHeight = uv.y;
+          vNormal = normalMatrix * normal;
+          vEye = -mv.xyz;
+          gl_Position = projectionMatrix * mv;
+        }`,
+      fragmentShader: `
+        uniform vec3 tint; uniform float fade;
+        varying vec3 vNormal; varying vec3 vEye; varying float vHeight;
+        void main() {
+          float facing = abs(dot(normalize(vNormal), normalize(vEye)));
+          float glow = smoothstep(0.0, 0.19, vHeight) * pow(1.0 - vHeight, 2.0);
+          gl_FragColor = vec4(tint, facing * glow * fade * 0.24);
+        }`,
+    }));
+    const mesh = new THREE.Group();
+    mesh.visible = false;
+    ring.frustumCulled = column.frustumCulled = false;
+    mesh.add(ring, column);
+    root.add(mesh);
+    return { mesh, ring, column, uniforms, age: 0, duration: 0 };
+  });
+
+  const trunkSegments = 10;
+  const branchSegments = 3;
+  const segmentCount = trunkSegments + 2 * branchSegments;
+  const across = new Float32Array(segmentCount * 8);
+  const arcIndices = new Uint16Array(segmentCount * 12);
+  for (let i = 0; i < segmentCount * 2; i++) {
+    const v = i * 4;
+    across.set([-1, 1, -1, 1], v);
+    arcIndices.set([v, v + 1, v + 2, v + 2, v + 1, v + 3], i * 6);
+  }
+  const arcIndex = new THREE.BufferAttribute(arcIndices, 1);
+  const arcAcross = new THREE.BufferAttribute(across, 1);
+  const arcs = Array.from({ length: 8 }, () => {
+    const buffer = new THREE.BufferAttribute(new Float32Array(segmentCount * 24), 3).setUsage(THREE.DynamicDrawUsage);
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', buffer);
+    geometry.setAttribute('aAcross', arcAcross);
+    geometry.setIndex(arcIndex);
+    const uniforms = { tint: { value: new THREE.Color() }, fade: { value: 0 }, beam: { value: 0 } };
+    const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+      ...glow, uniforms,
+      vertexShader: `
+        attribute float aAcross; varying float vAcross;
+        void main() {
+          vAcross = aAcross;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: `
+        uniform vec3 tint; uniform float fade; uniform float beam; varying float vAcross;
+        void main() {
+          float x = abs(vAcross);
+          float core = 1.0 - smoothstep(0.02, mix(0.25, 0.38, beam), x);
+          float falloff = pow(max(1.0 - x, 0.0), 2.4);
+          gl_FragColor = vec4(mix(tint, vec3(1.0, 0.98, 0.89), core * 0.83),
+                              min(1.0, core * 0.75 + falloff * 0.4) * fade);
+        }`,
+    }));
+    mesh.visible = false;
+    mesh.frustumCulled = false;
+    mesh.renderOrder = 6;
+    root.add(mesh);
+    return {
+      mesh, buffer, uniforms, age: 0, duration: 0, distance: 0, seed: 0, beam: false,
+      from: new THREE.Vector3(), to: new THREE.Vector3(), direction: new THREE.Vector3(),
+      acrossX: new THREE.Vector3(), acrossY: new THREE.Vector3(),
+    };
+  });
+  const spine = Array.from({ length: trunkSegments + 1 }, () => new THREE.Vector3());
+  const branchPoints = Array.from({ length: branchSegments + 1 }, () => new THREE.Vector3());
+  let waveCursor = 0;
+  let arcCursor = 0;
+
+  // ponytail: fixed-size pools scan for a free slot, then reuse the next slot when full.
+  function slotAt(pool, cursor) {
+    for (let i = 0; i < pool.length; i++) {
+      const index = (cursor + i) % pool.length;
+      if (!pool[index].mesh.visible) return index;
+    }
+    return cursor;
+  }
+
+  function drawWave(wave, progress) {
+    const fade = 1 - progress;
+    const radius = 0.65 + 7.4 * (1 - fade * fade);
+    const height = 0.8 + progress * 2.1;
+    wave.ring.scale.set(radius, 1, radius);
+    wave.column.scale.set(radius * 0.82, height, radius * 0.82);
+    wave.column.position.y = height * 0.5;
+    wave.uniforms.fade.value = fade * fade;
+  }
+
+  function shockwave(pos, colorHex = 0xffcf6a, opts = defaultOptions) {
+    const duration = opts.duration ?? 0.68;
+    if (!Number.isFinite(duration) || duration <= 0) return;
+    const index = slotAt(waves, waveCursor);
+    const wave = waves[index];
+    waveCursor = (index + 1) % waves.length;
+    wave.mesh.position.set(pos.x, pos.y, pos.z);
+    wave.uniforms.tint.value.set(colorHex).convertLinearToSRGB();
+    wave.duration = duration;
+    wave.age = 0;
+    drawWave(wave, 0);
+    wave.mesh.visible = true;
+  }
+
+  function writeRibbon(buffer, index, from, to, axis, startWidth, endWidth) {
+    buffer.setXYZ(index, from.x - axis.x * startWidth, from.y - axis.y * startWidth, from.z - axis.z * startWidth);
+    buffer.setXYZ(index + 1, from.x + axis.x * startWidth, from.y + axis.y * startWidth, from.z + axis.z * startWidth);
+    buffer.setXYZ(index + 2, to.x - axis.x * endWidth, to.y - axis.y * endWidth, to.z - axis.z * endWidth);
+    buffer.setXYZ(index + 3, to.x + axis.x * endWidth, to.y + axis.y * endWidth, to.z + axis.z * endWidth);
+  }
+
+  function writeArcSegment(arc, i, from, to, startWidth, endWidth) {
+    writeRibbon(arc.buffer, i * 8, from, to, arc.acrossX, startWidth, endWidth);
+    writeRibbon(arc.buffer, i * 8 + 4, from, to, arc.acrossY, startWidth, endWidth);
+  }
+
+  function drawArc(arc, progress) {
+    const { age, seed, distance, from, to, acrossX, acrossY } = arc;
+    const flicker = 0.90 + 0.10 * Math.cos(seed + age * (arc.beam ? 29 : 93));
+    arc.uniforms.fade.value = (1 - progress) ** (arc.beam ? 1.35 : 1.8) * flicker;
+    if (arc.beam) {
+      if (age === 0) {
+        const width = Math.min(1.45, 0.24 + distance * 0.031);
+        writeArcSegment(arc, 0, from, to, width * 0.72, width);
+        arc.buffer.needsUpdate = true;
+      }
+      return;
+    }
+
+    const fork = Math.min(distance * 0.12, 3.2);
+    const width = Math.min(0.55, 0.12 + distance * 0.012, distance * 0.45);
+    spine[0].copy(from);
+    spine[trunkSegments].copy(to);
+    for (let i = 1; i < trunkSegments; i++) {
+      const t = i / trunkSegments;
+      const bend = fork * Math.sin(Math.PI * t);
+      spine[i].lerpVectors(from, to, t)
+        .addScaledVector(acrossX, bend * Math.sin(seed + i * 4.7 + age * 32))
+        .addScaledVector(acrossY, bend * 0.72 * Math.cos(seed + i * 5.3 - age * 38));
+    }
+    for (let i = 0; i < trunkSegments; i++) writeArcSegment(arc, i, spine[i], spine[i + 1], width, width);
+    for (let branch = 0; branch < 2; branch++) {
+      const start = spine[3 + branch * 3];
+      branchPoints[0].copy(start);
+      const side = branch === 0 ? 1 : -1;
+      for (let i = 1; i <= branchSegments; i++) {
+        const t = i / branchSegments;
+        const next = branchPoints[i];
+        next.copy(start).addScaledVector(arc.direction, t * distance * 0.24)
+          .addScaledVector(acrossX, side * t * fork * (1.30 + 0.36 * Math.sin(seed + i * 4.2 + age * 37)))
+          .addScaledVector(acrossY, t * fork * 0.65 * Math.cos(seed + i * 3.1 + age * 33));
+        const startWidth = width * 0.52 * (1 - (i - 1) / branchSegments);
+        const endWidth = width * 0.52 * (1 - t);
+        writeArcSegment(arc, trunkSegments + branch * branchSegments + i - 1, branchPoints[i - 1], next, startWidth, endWidth);
+      }
+    }
+    arc.buffer.needsUpdate = true;
+  }
+
+  function lightningArc(fromVec3, toVec3, colorHex = 0x8be9fd, opts = defaultOptions) {
+    const duration = opts.duration ?? 0.35;
+    const distance = Math.hypot(toVec3.x - fromVec3.x, toVec3.y - fromVec3.y, toVec3.z - fromVec3.z);
+    if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(distance) || distance === 0) return;
+    const index = slotAt(arcs, arcCursor);
+    const arc = arcs[index];
+    arcCursor = (index + 1) % arcs.length;
+    arc.from.set(fromVec3.x, fromVec3.y, fromVec3.z);
+    arc.to.set(toVec3.x, toVec3.y, toVec3.z);
+    arc.direction.subVectors(arc.to, arc.from).divideScalar(distance);
+    if (Math.abs(arc.direction.y) < 0.88) arc.acrossX.set(0, 1, 0);
+    else arc.acrossX.set(0, 0, 1);
+    arc.acrossX.cross(arc.direction).normalize();
+    arc.acrossY.crossVectors(arc.direction, arc.acrossX);
+    arc.distance = distance;
+    arc.seed = Math.random() * Math.PI * 2;
+    arc.duration = duration;
+    arc.age = 0;
+    arc.beam = opts.beam === true;
+    arc.uniforms.beam.value = arc.beam ? 1 : 0;
+    arc.uniforms.tint.value.set(colorHex).convertLinearToSRGB();
+    arc.mesh.geometry.setDrawRange(0, arc.beam ? 12 : segmentCount * 12);
+    drawArc(arc, 0);
+    arc.mesh.visible = true;
+  }
+
+  const petalCapacity = 128;
+  const petalParts = Array.from({ length: petalCapacity }, () => ({
+    life: 0, total: 0, size: 0, phase: 0, spin: 0,
+    pos: new THREE.Vector3(), velocity: new THREE.Vector3(),
+  }));
+  const petalPose = new THREE.Object3D();
+  const petalColor = new THREE.Color();
+  const petalFade = new THREE.InstancedBufferAttribute(new Float32Array(petalCapacity), 1).setUsage(THREE.DynamicDrawUsage);
+  const paper = new THREE.PlaneGeometry(1, 0.72, 2, 2);
+  paper.setAttribute('aFade', petalFade);
+  const petals = new THREE.InstancedMesh(paper, new THREE.ShaderMaterial({
+    ...glow, blending: THREE.NormalBlending,
+    vertexShader: `
+      attribute float aFade; varying float vFade; varying vec2 vUv; varying vec3 vTint;
+      void main() {
+        vFade = aFade; vUv = uv; vTint = instanceColor;
+        vec3 curled = position;
+        curled.z += 0.53 * position.x * position.x + 0.38 * position.x * position.y;
+        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(curled, 1.0);
+      }`,
+    fragmentShader: `
+      varying float vFade; varying vec2 vUv; varying vec3 vTint;
+      void main() {
+        if (vFade <= 0.0) discard;
+        vec2 q = vUv * 2.0 - 1.0;
+        q.x += q.y * 0.16;
+        float edge = max(abs(q.y), abs(q.x) + 0.22 * abs(q.y) + 0.10 * q.y);
+        float outline = 1.0 - smoothstep(0.86, 0.99, edge);
+        float ruling = 1.0 - smoothstep(0.028, 0.085, min(abs(q.y - 0.18), abs(q.y + 0.20)));
+        ruling *= 1.0 - smoothstep(0.30, 0.63, abs(q.x + 0.11));
+        float fold = smoothstep(0.15, 0.84, q.x + q.y * 0.43);
+        vec3 color = mix(vTint, vec3(1.0, 0.97, 0.84), 0.16 + fold * 0.31);
+        gl_FragColor = vec4(color * (1.0 - ruling * 0.46), outline * vFade * 0.96);
+      }`,
+  }), petalCapacity);
+  petals.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  petals.setColorAt(0, petalColor);
+  petals.instanceColor.setUsage(THREE.DynamicDrawUsage);
+  petals.count = 0;
+  petals.visible = false;
+  petals.frustumCulled = false;
+  petals.renderOrder = 5;
+  root.add(petals);
+  let petalCursor = 0;
+
+  function drawPetal(part, i) {
+    const age = part.total - part.life;
+    const phase = part.phase;
+    petalPose.position.copy(part.pos);
+    petalPose.rotation.set(phase + age * part.spin, phase * 0.73 + age * 2.1, phase + age * 1.3);
+    petalPose.scale.setScalar(part.size);
+    petalPose.updateMatrix();
+    petals.setMatrixAt(i, petalPose.matrix);
+    petalFade.array[i] = Math.min(1, 0.4 + age * 6, part.life * 2.25);
+  }
+
+  function petalBurst(pos, palette = defaultPalette, count = 28) {
+    if (!Number.isFinite(count) || count <= 0) return;
+    const colors = palette.length ? palette : defaultPalette;
+    const limit = Math.min(petalCapacity, Math.floor(count));
+    for (let n = 0; n < limit; n++) {
+      const i = petalCursor;
+      petalCursor = (petalCursor + 1) % petalCapacity;
+      const part = petalParts[i];
+      const a = Math.random() * Math.PI * 2;
+      const speed = 1.5 + Math.random() * 4.0;
+      part.pos.set(pos.x + Math.cos(a) * 0.24, pos.y + Math.random() * 0.24, pos.z + Math.sin(a) * 0.24);
+      part.velocity.set(Math.cos(a) * speed, 1.8 + Math.random() * 4.2, Math.sin(a) * speed);
+      part.life = part.total = 1.65 + Math.random() * 0.95;
+      part.size = 0.32 + Math.random() * 0.41;
+      part.phase = a;
+      part.spin = (i % 2 ? 1 : -1) * (2.5 + Math.random() * 4.2);
+      petals.setColorAt(i, petalColor.set(colors[n % colors.length]).convertLinearToSRGB());
+      drawPetal(part, i);
+      petals.count = Math.max(petals.count, i + 1);
+    }
+    if (limit === 0) return;
+    petals.visible = true;
+    petals.instanceColor.needsUpdate = true;
+    petals.instanceMatrix.needsUpdate = true;
+    petalFade.needsUpdate = true;
+  }
+
+  function updatePetals(dt) {
+    if (!petals.visible) return;
+    const drag = Math.exp(-1.35 * dt);
+    let activeCount = 0;
+    for (let i = 0; i < petals.count; i++) {
+      const part = petalParts[i];
+      if (part.life <= 0) continue;
+      part.life -= dt;
+      if (part.life <= 0) {
+        petalFade.array[i] = 0;
+        continue;
+      }
+      const age = part.total - part.life;
+      const wind = part.phase + age * 4.1;
+      part.velocity.x = part.velocity.x * drag + Math.cos(wind) * 1.8 * dt;
+      part.velocity.y = part.velocity.y * drag - 4.2 * dt;
+      part.velocity.z = part.velocity.z * drag + Math.sin(wind) * 1.8 * dt;
+      part.pos.addScaledVector(part.velocity, dt);
+      drawPetal(part, i);
+      activeCount = i + 1;
+    }
+    petals.count = activeCount;
+    petals.visible = activeCount > 0;
+    petals.instanceMatrix.needsUpdate = true;
+    petalFade.needsUpdate = true;
+  }
+
+  let shakeLife = 0;
+  let shakeDuration = 0;
+  let shakeStrength = 0;
+  let shakePhase = 0;
+
+  function triggerShake(intensity = 0.32, duration = 0.38) {
+    if (!Number.isFinite(intensity) || !Number.isFinite(duration) || intensity <= 0 || duration <= 0) return;
+    const current = shakeLife > 0 ? shakeStrength * (shakeLife / shakeDuration) ** 2 : 0;
+    shakeStrength = Math.max(intensity, current);
+    shakeLife = shakeDuration = Math.max(duration, shakeLife);
+  }
+
+  function sampleShake(dt, outVec3) {
+    if (Number.isFinite(dt) && dt > 0) {
+      shakeLife -= dt;
+      shakePhase += dt;
+    }
+    if (shakeLife <= 1e-8) {
+      shakeLife = shakePhase = 0;
+      return outVec3.set(0, 0, 0);
+    }
+    const strength = shakeStrength * (shakeLife / shakeDuration) ** 2;
+    return outVec3.set(
+      Math.sin(shakePhase * 59 + 0.45) * strength * 0.78,
+      Math.sin(shakePhase * 71 + 1.10) * strength * 0.52,
+      Math.sin(shakePhase * 47 + 2.55) * strength * 0.33,
+    );
+  }
+
+  function update(dt) {
+    if (!Number.isFinite(dt) || dt <= 0) return;
+    for (let i = 0; i < waves.length; i++) {
+      const wave = waves[i];
+      if (!wave.mesh.visible) continue;
+      wave.age += dt;
+      if (wave.age >= wave.duration) wave.mesh.visible = false;
+      else drawWave(wave, wave.age / wave.duration);
+    }
+    for (let i = 0; i < arcs.length; i++) {
+      const arc = arcs[i];
+      if (!arc.mesh.visible) continue;
+      arc.age += dt;
+      if (arc.age >= arc.duration) arc.mesh.visible = false;
+      else drawArc(arc, arc.age / arc.duration);
+    }
+    updatePetals(dt);
+  }
+
+  function clear() {
+    for (let i = 0; i < waves.length; i++) waves[i].mesh.visible = false;
+    for (let i = 0; i < arcs.length; i++) arcs[i].mesh.visible = false;
+    for (let i = 0; i < petalParts.length; i++) petalParts[i].life = 0;
+    petalFade.array.fill(0);
+    petalFade.needsUpdate = true;
+    petals.count = 0;
+    petals.visible = false;
+    waveCursor = arcCursor = petalCursor = 0;
+    shakeLife = shakeDuration = shakeStrength = shakePhase = 0;
+  }
+
+  return { shockwave, lightningArc, petalBurst, triggerShake, sampleShake, update, clear };
 }
 
 // A single instanced silhouette per flock. The wing tips flex in the shader.

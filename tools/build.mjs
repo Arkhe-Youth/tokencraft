@@ -39,7 +39,7 @@ const PAGES_JSON_LD = {
   applicationCategory: 'EducationalApplication',
   genre: ['Educational', '3D Interactive Simulation', 'AI Engineering Lab'],
   operatingSystem: 'Any (WebGL2 Browser)',
-  softwareVersion: '4.0.0',
+  softwareVersion: '5.0.0',
   offers: {
     '@type': 'Offer',
     price: '0',

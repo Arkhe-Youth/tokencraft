@@ -222,7 +222,7 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:20px
   .recap{grid-template-columns:1fr}
 }
 @media (prefers-reduced-motion:reduce){
-  *{animation:none !important;transition:none !important}
+  *,.tc-cinema-bar::before{animation:none !important;transition:none !important}
 }
 
 /* =====================================================================
@@ -858,8 +858,8 @@ html,body{overscroll-behavior:none}
 :where(#cabinDock,.tc-dock){
   --tc-dock-gap:12px;
   --tc-dock-bottom:calc(var(--tc-dock-gap) + var(--safe-bottom));
-  --tc-dock-height:min(46vh,calc(50vh - var(--tc-dock-bottom)));
-  --tc-fold-height:42px;
+  --tc-dock-height:min(32vh,calc(32dvh - var(--tc-dock-bottom)));
+  --tc-fold-height:40px;
   position:fixed;z-index:11;inset:auto max(16px,var(--safe-right)) var(--tc-dock-bottom) max(16px,var(--safe-left));
   display:flex;flex-direction:column;width:auto;margin-inline:auto;
   max-width:min(860px,calc(100vw - 32px));max-height:var(--tc-dock-height);
@@ -885,7 +885,7 @@ html,body{overscroll-behavior:none}
 .tc-dock-actions > *{min-width:0;max-width:100%;overflow-wrap:anywhere}
 .tc-dock-toggle{flex:none;min-width:32px;min-height:30px;padding:3px 8px}
 .tc-dock.collapsed .tc-dock-head{max-height:none;height:100%;padding-block:0;border-bottom:0;overflow:hidden}
-.tc-dock.collapsed :is(.tc-dock-body,.tc-dock-kicker){display:none}
+.tc-dock.collapsed :is(.tc-dock-body,.tc-dock-kicker,#cabinShareBox){display:none}
 .tc-dock.collapsed .tc-dock-title{
   display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
 }
@@ -893,7 +893,7 @@ html,body{overscroll-behavior:none}
 .tc-dock.collapsed .tc-dock-actions > *{
   min-width:0;max-height:30px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
 }
-.tc-dock.collapsed .tc-dock-toggle{flex:0 1 auto;box-shadow:none}
+.tc-dock.collapsed .tc-dock-toggle{flex:none;min-width:44px;min-height:34px;box-shadow:none}
 .tc-dock-body{
   min-height:0;min-width:0;flex:1 1 auto;padding:10px;overflow:auto;
   overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#ad8959 #182235
@@ -985,12 +985,17 @@ body > .tc-challenge-banner{
 }
 
 @media (min-width:769px) and (min-height:501px){
-  body:has(#hud #actionBtn:not(.hidden),#hud #flightHint:not(.hidden)) #cabinDock:not(.collapsed){--tc-dock-gap:82px}
+  body:has(#hud :is(#actionBtn,#flightHint):not(.hidden,[hidden])) #cabinDock:not(.collapsed){--tc-dock-gap:82px}
+  body:has(#hud #flightHint:not(.hidden,[hidden])) #cabinDock:not(.collapsed){--tc-dock-gap:106px}
 }
 @media (min-width:769px) and (min-height:501px) and (pointer:fine){
   .tc-dock.collapsed{
     left:auto;width:min(540px,calc(50vw - 154px - var(--safe-right)));margin-inline:0
   }
+  body:has(#cabinDock.collapsed:not(.hidden,[hidden])) #flightHint{bottom:calc(56px + var(--safe-bottom))}
+}
+@media (min-width:769px) and (min-height:501px){
+  #flightHint{bottom:calc(24px + var(--safe-bottom))}
 }
 @media (max-width:768px),(max-height:500px){
   .tc-tier-picker,.chapter-picker:has(> :nth-child(4)){gap:5px}
@@ -1004,7 +1009,7 @@ body > .tc-challenge-banner{
   }
   :where(#cabinDock,.tc-dock){
     --tc-dock-gap:4px;
-    --tc-dock-height:min(50vh,50dvh,calc(100dvh - var(--safe-top) - 60px - var(--tc-dock-bottom)));
+    --tc-dock-height:min(42vh,42dvh,calc(100dvh - var(--safe-top) - 60px - var(--tc-dock-bottom)));
     --tc-fold-height:40px;
     inset-inline:max(6px,var(--safe-left)) max(6px,var(--safe-right));max-width:none
   }
@@ -1016,8 +1021,8 @@ body > .tc-challenge-banner{
 }
 @media (max-width:768px) and (orientation:portrait){
   /* 展开时把可操作的旧控件留在甲板下方。收起时只腾出一条底栏。 */
-  body:has(#hud #actionBtn:not(.hidden),#hud #mobileJoystick:not(.hidden)) #cabinDock:not(.collapsed){--tc-dock-gap:134px}
-  body:has(#hud #tempPanel:not(.hidden)) #cabinDock:not(.collapsed){--tc-dock-gap:178px}
+  body:has(#hud :is(#actionBtn,#mobileJoystick):not(.hidden,[hidden])) #cabinDock:not(.collapsed){--tc-dock-gap:134px}
+  body:has(#hud :is(#tempPanel,#touchFlight):not(.hidden,[hidden])) #cabinDock:not(.collapsed){--tc-dock-gap:178px}
   body:has(#cabinDock.collapsed:not(.hidden,[hidden])) :is(#mobileJoystick,#hud :is(#actionBtn,#coach,#nearInfo,#flightHint,#touchFlight,#tempPanel)){
     --safe-bottom:calc(env(safe-area-inset-bottom,0px) + 44px)
   }
@@ -1026,6 +1031,9 @@ body > .tc-challenge-banner{
   /* 有甲板的高屏沿用侧栏布局，无刘海时也把飞行提示移出方向键区域。 */
   body:has(#cabinDock) #hud{
     padding-bottom:max(var(--safe-bottom),calc(100dvh - var(--safe-top) - 770px))
+  }
+  body:has(#cabinDock:not(.collapsed,.hidden,[hidden])) #hud:has(#touchFlight:not(.hidden,[hidden])) #flightHint{
+    max-height:76px
   }
 }
 @media (max-height:500px) and (orientation:landscape){
@@ -1039,7 +1047,7 @@ body > .tc-challenge-banner{
 }
 
 @media (max-width:380px) and (min-height:560px) and (orientation:portrait){
-  body:has(#cabinDock:is(.collapsed,.hidden,[hidden])) #hud{
+  body:has(#cabinDock) #hud{
     & :is(#coach,#nearInfo,#flightHint){
       width:auto;max-width:none;height:auto;max-height:88px;margin:0;padding:5px 7px;
       border-radius:12px;font-size:12px;line-height:1.35;text-align:left;
@@ -1064,4 +1072,263 @@ body > .tc-challenge-banner{
       & :is(#nearInfo,#flightHint){bottom:calc(112px + var(--safe-bottom))}
     }
   }
+  body:has(#cabinDock:not(.collapsed,.hidden,[hidden])) #hud:has(#touchFlight:not(.hidden,[hidden])) #flightHint{
+    max-height:62px
+  }
 }
+@media (prefers-reduced-motion:reduce){
+  .tf-btn:active,.tf-btn.active{transform:none}
+}
+
+/* v5 电影层：黑边是遮幅，只有按钮接收指针。 */
+#cinemaOverlay.tc-cinema{
+  --cinema-bar:9vh;
+  --cinema-left:max(10px,var(--safe-left));
+  --cinema-right:max(10px,var(--safe-right));
+  --cinema-actions-width:208px;
+  position:fixed;inset:0;z-index:60;overflow:hidden;pointer-events:none;color:#fff3d9
+}
+#cinemaOverlay[hidden],:is(#voyageModal,#detailModal,.tc-modal-backdrop)[hidden]{display:none !important}
+.tc-cinema-bar{
+  position:absolute;inset-inline:0;height:var(--cinema-bar)
+}
+.tc-cinema-bar::before{
+  content:"";position:absolute;inset:0;background:#07060c;transition:transform .38s ease
+}
+.tc-cinema-bar.top{top:0}
+.tc-cinema-bar.bottom{bottom:0}
+.tc-cinema-bar.top::before{transform:translateY(-100%)}
+.tc-cinema-bar.bottom::before{transform:translateY(100%)}
+.tc-cinema.active:not(.leaving) .tc-cinema-bar::before{transform:none}
+.tc-cinema-sub,.tc-cinema-acts,.tc-cinema-actions{
+  position:absolute;opacity:0;visibility:hidden;
+  transition:opacity .24s ease,visibility 0s .24s
+}
+.tc-cinema.active:not(.leaving) :is(.tc-cinema-sub,.tc-cinema-acts,.tc-cinema-actions){
+  opacity:1;visibility:visible;transition-delay:0s
+}
+.tc-cinema-sub{
+  left:var(--cinema-left);right:var(--cinema-right);
+  bottom:max(var(--safe-bottom),calc((var(--cinema-bar) - 1.45em) / 2));
+  margin:0;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  font:600 clamp(9px,calc((100vw - var(--cinema-left) - var(--cinema-right)) / 26),19px)/1.45 var(--sans);
+  text-shadow:0 2px 3px #000,0 0 10px #000
+}
+.tc-cinema-acts,.tc-cinema-actions{
+  top:max(2px,var(--safe-top),calc((var(--cinema-bar) - 44px) / 2));
+  display:flex;align-items:center;gap:4px
+}
+.tc-cinema-acts{
+  left:var(--cinema-left);
+  max-width:calc(100% - var(--cinema-left) - var(--cinema-right) - var(--cinema-actions-width) - 4px)
+}
+.tc-cinema-actions{right:var(--cinema-right);max-width:var(--cinema-actions-width);justify-content:flex-end}
+:is(.tc-cinema-dot,.tc-cinema-skip,.tc-cinema-sound){
+  min-width:44px;min-height:44px;padding:0 10px;border:1px solid var(--brass);
+  border-radius:999px;background:#171421;color:#f4e3c2;
+  font:700 13px/1.2 var(--sans);white-space:nowrap
+}
+.tc-cinema.active:not(.leaving) :is(.tc-cinema-dot,.tc-cinema-skip,.tc-cinema-sound){pointer-events:auto}
+.tc-cinema-dot{border-color:transparent;background:transparent;color:#f1d9ad;overflow:hidden;text-overflow:ellipsis}
+.tc-cinema-actions > button{overflow:hidden;text-overflow:ellipsis}
+.tc-cinema-act-label{margin-inline-start:.3em}
+.tc-cinema-dot:is(.active,[aria-current="step"]),
+:is(.tc-cinema-dot,.tc-cinema-skip,.tc-cinema-sound):hover{border-color:var(--brass-hi);background:#36291f;color:#ffe0a2}
+.tc-cinema-sound[aria-pressed="true"]{border-color:#9bdcc8;color:#caf5e7}
+@starting-style{
+  .tc-cinema.active:not(.leaving) .tc-cinema-bar.top::before{transform:translateY(-100%)}
+  .tc-cinema.active:not(.leaving) .tc-cinema-bar.bottom::before{transform:translateY(100%)}
+  .tc-cinema.active:not(.leaving) :is(.tc-cinema-sub,.tc-cinema-acts,.tc-cinema-actions){opacity:0}
+}
+@media (max-width:700px){
+  #cinemaOverlay.tc-cinema{--cinema-left:max(6px,var(--safe-left));--cinema-right:max(6px,var(--safe-right))}
+  .tc-cinema-acts,.tc-cinema-actions{gap:2px}
+  .tc-cinema-acts{max-width:none}
+  .tc-cinema-act-label{display:none}
+  .tc-cinema-dot{width:44px;padding:0}
+  .tc-cinema-actions{max-width:calc(100% - var(--cinema-left) - var(--cinema-right) - 186px)}
+  .tc-cinema-actions :is(.tc-cinema-sound,.tc-cinema-skip){
+    padding-inline:6px;font-size:12px;overflow:hidden;text-overflow:ellipsis
+  }
+  .tc-cinema-skip{flex:none}
+}
+
+/* 首页只染卡片所在的区域。旧入口继续使用原有排版。 */
+#introCard{
+  width:min(460px,90vw,100%);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  background:linear-gradient(155deg,#292343d9,#17142fd9)
+}
+#intro:is(.tc-intro-minimal,:has(#introCard.tc-intro-minimal)){background:none}
+#introCard.tc-intro-minimal,#intro.tc-intro-minimal #introCard{
+  max-height:100%;overflow:auto;overscroll-behavior:contain;padding:clamp(12px,2vw,22px);
+  border-radius:22px;overflow-wrap:anywhere;scrollbar-width:thin
+}
+#intro :is(#introCard.tc-intro-minimal,.tc-intro-minimal #introCard) h1 .t1{font-size:clamp(21px,2.3vw,32px)}
+#intro :is(#introCard.tc-intro-minimal,.tc-intro-minimal #introCard) h1 .t2{
+  font-size:clamp(22px,3vw,40px);letter-spacing:.02em
+}
+#introCard .tc-intro-top #introLangBtn{width:auto;min-width:44px;height:44px}
+#introCard :is(.tc-intro-tiers,.tc-intro-ctas){
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:stretch;
+  gap:6px;margin-top:10px
+}
+#introCard .tc-intro-tiers :is(button,[role="radio"]){
+  min-width:0;min-height:44px;max-width:100%;padding:4px 6px;border-radius:999px;
+  white-space:normal;overflow:visible;overflow-wrap:anywhere;font-size:clamp(12px,1.15vw,14px)
+}
+.tc-intro-tiers .tc-tier-card{display:block;text-align:center}
+.tc-intro-tiers :is(.tc-tier-age,.tc-tier-name){display:inline}
+.tc-intro-tiers .tc-tier-age + .tc-tier-name{margin-inline-start:.25em}
+.tc-intro-tiers .tc-tier-desc{display:none}
+#introCard :is(#introActions.tc-intro-ctas,.tc-intro-ctas) :is(.btn,#start,button){
+  grid-column:auto;min-width:0;width:100%;height:auto;min-height:44px;
+  margin:0;padding:4px 6px;border-radius:12px;white-space:normal;overflow-wrap:anywhere;font-size:14px;line-height:1.2
+}
+@media (max-height:700px){
+  #introCard.tc-intro-minimal,#intro.tc-intro-minimal #introCard{padding:10px 12px}
+  #introCard.tc-intro-minimal .tagline,#intro.tc-intro-minimal #introCard .tagline{font-size:13px;line-height:1.35}
+}
+@media (max-width:768px),(max-height:500px){
+  #introCard:is(.tc-intro-minimal,.tc-intro-minimal #introCard):has(> .tc-intro-top){
+    display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 6px;padding:7px
+  }
+  #introCard.tc-intro-minimal > .tc-intro-top,#intro.tc-intro-minimal #introCard > .tc-intro-top{
+    display:contents !important
+  }
+  #introCard .tc-intro-top .kicker{grid-area:1 / 1;letter-spacing:normal}
+  #introCard .tc-intro-top #introLangBtn{grid-area:1 / 2 / span 2;align-self:start;justify-self:end}
+  #intro #introCard:is(.tc-intro-minimal,.tc-intro-minimal #introCard) h1{
+    grid-area:2 / 1 / 3 / -1;margin:0
+  }
+  #intro #introCard:is(.tc-intro-minimal,.tc-intro-minimal #introCard) h1 .t1{min-height:28px;max-width:calc(100% - 62px)}
+  #intro #introCard:is(.tc-intro-minimal,.tc-intro-minimal #introCard) h1 .t2{margin:0}
+  #introCard:is(.tc-intro-minimal,.tc-intro-minimal #introCard) > :is(.tagline,.tc-intro-tiers,.tc-intro-ctas){
+    grid-column:1 / -1;margin:0
+  }
+  #introCard .tc-intro-tiers{grid-template-columns:minmax(0,.85fr) minmax(0,1fr) minmax(0,1.15fr);gap:4px}
+  #introCard .tc-intro-tiers :is(button,[role="radio"]){padding:3px 4px;line-height:1.25}
+}
+@media (max-width:560px) and (orientation:portrait){
+  #introCard.tc-intro-minimal,#intro.tc-intro-minimal #introCard{margin:auto auto 0}
+  .tc-intro-tiers .tc-tier-card:has(.tc-tier-name) .tc-tier-age{display:none}
+}
+@media (min-width:561px) and (max-width:960px) and (orientation:landscape){
+  #introCard.tc-intro-minimal,#intro.tc-intro-minimal #introCard{margin-inline:0 auto}
+}
+@media (max-width:960px) and (max-height:500px) and (orientation:landscape){
+  #introCard.tc-intro-minimal,#intro.tc-intro-minimal #introCard{max-width:400px}
+}
+
+/* 甲板结果与心愿牌维持紧凑，原理入口保留完整的触控范围。 */
+@media (min-width:769px) and (min-height:501px){
+  #wishCard{
+    width:256px;max-height:min(55vh,55dvh);overflow:auto;overscroll-behavior:contain;
+    padding:10px 12px;border-radius:16px;overflow-wrap:anywhere;scrollbar-width:thin
+  }
+  #wishQuestion{margin-top:5px;font-size:20px}
+  #wishHint{margin-top:3px;font-size:13px}
+}
+#wishCard :is(.tc-chip-row,.tc-star-meter){gap:4px}
+.tc-verdict-row,.tc-boss-bar{
+  display:flex;align-items:center;gap:6px;min-width:0;max-width:100%
+}
+.tc-verdict-row{
+  flex-wrap:nowrap;overflow:auto hidden;overscroll-behavior-x:contain;scrollbar-width:thin;
+  padding:3px 2px 5px;white-space:nowrap
+}
+.tc-verdict-row:not(:has(> *)){display:block}
+.tc-verdict-row > *{
+  flex:none;padding:3px 8px;border:1px solid var(--brass);border-radius:999px;
+  background:#2c2a39;color:#ffe3af;font-size:12px
+}
+.tc-boss-bar{
+  width:100%;padding:4px;border:1px solid var(--brass);border-radius:999px;background:#121425;
+  color:#ffb8a7;accent-color:#ff9d90
+}
+.tc-boss-pip:not(button,.tc-chip){
+  flex:1 1 0;min-width:0;height:8px;border-radius:999px;border:1px solid #6b5260;background:#372839
+}
+.tc-boss-pip:not(button,.tc-chip):is(.active,.lit,.filled){
+  border-color:#f1a399;background:linear-gradient(#ffba9e,#d55e69)
+}
+.tc-boss-pip.shield:not(button,.tc-chip):is(.active,.lit,.filled){
+  border-color:#a6e6d0;background:linear-gradient(#c8f3dd,#54baa6)
+}
+button.tc-boss-pip{min-height:44px}
+:is(.btn,button,a).tc-detail-trigger{
+  display:inline-flex;align-items:center;justify-content:center;min-height:44px;min-width:44px;
+  max-width:100%;padding:5px 10px;border:1px dashed var(--brass-hi);border-radius:999px;background:#302a35;
+  color:#ffe0a6;font:700 13px/1.25 var(--sans);white-space:normal;overflow-wrap:anywhere;text-align:center
+}
+.tc-detail-trigger:hover{border-style:solid;background:#46382e}
+.tc-dock:not(.collapsed) .tc-dock-toggle{min-height:44px}
+
+/* 航线图与原理抽屉：粘性标题，横向内容在各自区域内滚动。 */
+:is(.tc-modal-backdrop,#voyageModal,#detailModal){
+  --tc-sheet-pad:clamp(12px,2.2vw,24px);
+  position:fixed;inset:0;z-index:52;display:grid;place-items:center;
+  padding:max(12px,var(--safe-top)) max(12px,var(--safe-right)) max(12px,var(--safe-bottom)) max(12px,var(--safe-left));
+  background:#080614b5
+}
+.tc-modal-sheet{
+  width:min(780px,100%);min-width:0;max-height:min(80vh,80dvh,100%);
+  overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#ad8959 #182235;
+  scroll-padding-block:90px 12px;padding:0 var(--tc-sheet-pad) var(--tc-sheet-pad);
+  border:1px solid var(--brass-hi);border-radius:22px;background:linear-gradient(155deg,#233147,#121b2a);
+  color:var(--ink);box-shadow:var(--edge),var(--lift-big);overflow-wrap:anywhere;
+  user-select:text;-webkit-user-select:text;animation:cardIn .24s ease-out
+}
+.tc-modal-sheet :is(.tc-modal-head,.tc-modal-header,header){
+  position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;gap:8px;
+  margin-inline:calc(-1 * var(--tc-sheet-pad));padding:6px var(--tc-sheet-pad);
+  border-bottom:1px solid var(--brass);background:#202d40
+}
+.tc-modal-sheet :is(.tc-modal-head,.tc-modal-header,header) > *{min-width:0}
+.tc-modal-sheet :is(h1,h2,h3){margin:0;color:#ffe9bc;line-height:1.25}
+.tc-modal-sheet :is(.tc-modal-head,.tc-modal-header,header) :is(h1,h2,h3,.tc-modal-title){
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+  font-size:clamp(16px,2.5vw,23px)
+}
+.tc-modal-sheet :is(.tc-modal-close,.tc-modal-head .tc-chip-row button){min-width:44px;min-height:44px}
+.tc-modal-sheet .tc-modal-close{
+  flex:none;max-width:45%;padding:4px 10px;
+  border:1px solid var(--brass-hi);border-radius:999px;background:#302a35;color:#ffe6b7;
+  font:700 13px/1.2 var(--sans);white-space:normal;overflow-wrap:anywhere
+}
+.tc-subtabs{
+  display:flex;gap:5px;min-width:0;max-width:100%;margin:8px 0;padding:3px;
+  overflow:auto hidden;overscroll-behavior-x:contain;scrollbar-width:thin
+}
+.tc-subtab{
+  flex:none;min-width:44px;min-height:44px;padding:5px 12px;border:1px solid var(--brass);
+  border-radius:999px;background:#1b2435;color:#f3e1bd;font:700 13px/1.25 var(--sans);white-space:nowrap
+}
+.tc-subtab:is(.active,[aria-selected="true"]){border-color:#ffe0a6;background:var(--paper);color:#39271e}
+.tc-modal-sheet [hidden]{display:none !important}
+.tc-modal-sheet :is(.tc-modal-body,[role="tabpanel"]){min-width:0;padding-block:10px;line-height:1.6}
+#voyageModal .chapter-picker{max-height:none;overflow:visible}
+#detailModal :is(.tc-table-scroll,table,pre){
+  display:block;width:100%;max-width:100%;overflow:auto;overscroll-behavior-inline:contain;scrollbar-width:thin
+}
+#detailModal table{border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+#detailModal :is(th,td){min-width:4.25rem;padding:5px 8px;border:1px solid var(--brass)}
+#detailModal pre{
+  max-height:50vh;padding:10px;border:1px solid var(--brass);border-radius:8px;
+  background:#101a29;color:#f4efd9;white-space:pre;font:13px/1.5 ui-monospace,monospace
+}
+#detailModal textarea{width:100%;min-height:7em;max-width:100%;font-size:max(16px,1em);resize:vertical}
+:is(.tc-cinema-dot,.tc-cinema-skip,.tc-cinema-sound,.tc-modal-close,.tc-subtab,.tc-detail-trigger,
+  .tc-intro-tiers button,.tc-intro-ctas button,#detailModal :is(pre,table,.tc-table-scroll,textarea)):focus-visible{
+  outline:2px solid #ffe1a1;outline-offset:-2px
+}
+@media (prefers-reduced-motion:no-preference){.tc-modal-sheet{scroll-behavior:smooth}}
+@media (max-width:768px),(max-height:500px){
+  :is(.tc-modal-backdrop,#voyageModal,#detailModal){
+    place-items:end center;padding:var(--safe-top) var(--safe-right) 0 var(--safe-left)
+  }
+  .tc-modal-sheet{
+    max-height:min(84vh,84dvh,100%);padding-bottom:calc(var(--tc-sheet-pad) + var(--safe-bottom));
+    border-radius:20px 20px 0 0;animation-name:tc-sheet-up
+  }
+}
+@keyframes tc-sheet-up{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}

@@ -1,5 +1,5 @@
-// 《词灵号：玩懂大模型》 TokenCraft v4.0 · 船舱实验甲板控制器 (cabin.js)
-// 负责：三档算力星级条、16+ 深度学习张量/代码抽屉、第 2-6 岛交互甲板、夜班盲盒急诊台、5 槽词灵造物台与 #challenge 分享横幅
+// 《词灵号：玩懂大模型》 TokenCraft v5.0 · 船舱实验甲板与二级深潜控制器 (cabin.js)
+// 负责：极简减字一级甲板（第 2-6 岛 / 夜班五大失控 Boss 战 / 5 槽词灵造物台）、二级弹窗内容渲染（原理解析 / 16+ 矩阵代码 / 私有规则编辑）与 #challenge 分享
 
 import * as KERNEL from './kernel.js';
 import {
@@ -22,6 +22,18 @@ import { getPack } from './i18n.js';
 
 const CLINIC_STORAGE_KEY = 'tokencraft_v4_clinic_solved';
 
+const SVG_ICONS = {
+  book: '<svg class="tc-ico" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="vertical-align:-2px;margin-right:4px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round"><path d="M2 3.2C4 2.4 6.2 2.6 8 3.8C9.8 2.6 12 2.4 14 3.2V12.8C12 12 9.8 12.2 8 13.4C6.2 12.2 4 12 2 12.8Z"/><line x1="8" y1="3.8" x2="8" y2="13.4"/></svg>',
+  matrix: '<svg class="tc-ico" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="vertical-align:-2px;margin-right:4px;fill:none;stroke:currentColor;stroke-width:1.5"><path d="M4.5 2.5H2.5V13.5H4.5M11.5 2.5H13.5V13.5H11.5"/><rect x="5.5" y="5" width="2" height="2" fill="currentColor" stroke="none"/><rect x="8.8" y="5" width="2" height="2" fill="currentColor" stroke="none"/><rect x="5.5" y="8.8" width="2" height="2" fill="currentColor" stroke="none"/><rect x="8.8" y="8.8" width="2" height="2" fill="currentColor" stroke="none"/></svg>',
+  rules: '<svg class="tc-ico" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="vertical-align:-2px;margin-right:4px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round"><line x1="2" y1="4.5" x2="14" y2="4.5"/><circle cx="5.5" cy="4.5" r="1.7" fill="currentColor"/><line x1="2" y1="8.5" x2="14" y2="8.5"/><circle cx="10.5" cy="8.5" r="1.7" fill="currentColor"/><line x1="2" y1="12.5" x2="14" y2="12.5"/><circle cx="7" cy="12.5" r="1.7" fill="currentColor"/></svg>',
+};
+
+function setBtnWithIcon(btn, iconKey, text) {
+  btn.innerHTML = (SVG_ICONS[iconKey] || '') + '<span></span>';
+  const sp = btn.querySelector('span');
+  if (sp) sp.textContent = text;
+}
+
 function asText(val, lang = 'zh-CN') {
   if (val === null || val === undefined) return '';
   if (typeof val === 'string' || typeof val === 'number') return String(val);
@@ -38,6 +50,12 @@ function asText(val, lang = 'zh-CN') {
     }
   }
   return '';
+}
+
+function clipOneLine(str, maxLen = 30) {
+  const clean = String(str || '').replace(/\s+/g, ' ').trim();
+  if (clean.length <= maxLen) return clean;
+  return clean.slice(0, Math.max(8, maxLen - 1)) + '…';
 }
 
 function fmtPctAuto(val, isZeroToOneHint = false) {
@@ -66,10 +84,28 @@ function cloneDeep(obj) {
   }
 }
 
-// 渲染 1-3 星算力预算评价条（在 t2 / t3 显示星级与算力账单，在 t1 显示简洁线索提示）
-export function renderStarMeterEl(containerEl, { stars = 0, budgetUsed = 0, budgetMax = 6, savingsPct = 0, extraText = '', tier = 't2', lang = 'zh-CN' }) {
+// 渲染 1-3 星算力预算评价条（支持 compactLine 一行紧凑徽章模式）
+export function renderStarMeterEl(containerEl, {
+  stars = 0,
+  budgetUsed = 0,
+  budgetMax = 6,
+  savingsPct = 0,
+  extraText = '',
+  compactLine = '',
+  tier = 't2',
+  lang = 'zh-CN',
+}) {
   if (!containerEl) return;
   containerEl.innerHTML = '';
+  if (compactLine) {
+    containerEl.classList.remove('hidden');
+    const pill = document.createElement('span');
+    pill.className = 'tc-budget-pill';
+    pill.style.cssText = 'width:100%;text-align:center;font-weight:800';
+    pill.textContent = compactLine;
+    containerEl.appendChild(pill);
+    return;
+  }
   if (tier === 't1') {
     containerEl.classList.add('hidden');
     return;
@@ -78,7 +114,7 @@ export function renderStarMeterEl(containerEl, { stars = 0, budgetUsed = 0, budg
   const I1 = getPack(lang).v4.island1;
 
   const starWrap = document.createElement('span');
-  starWrap.style.cssText = 'display:inline-flex;gap:3px;align-items:center;font-size:15px';
+  starWrap.style.cssText = 'display:inline-flex;gap:2px;align-items:center;font-size:14px';
   const litCount = Math.max(0, Math.min(3, Math.round(Number(stars) || 0)));
   for (let i = 1; i <= 3; i++) {
     const s = document.createElement('span');
@@ -103,25 +139,10 @@ export function renderStarMeterEl(containerEl, { stars = 0, budgetUsed = 0, budg
   }
 }
 
-// 渲染 16+ 深度学习张量/公式/矩阵/代码抽屉
-export function renderDlDrawerEl(drawerEl, toggleRowEl, toggleBtnEl, { dlInspector, extraMetrics = [], tier = 't2', manualOpen = null, lang = 'zh-CN' }) {
-  if (!drawerEl) return;
+// 渲染 16+ 深度学习张量/公式/矩阵/代码完整内容到任意容器（供二级抽屉 #detailModal 直接调用）
+export function renderDlContentEl(drawerEl, { dlInspector, extraMetrics = [], lang = 'zh-CN' }) {
+  if (!drawerEl || !dlInspector) return;
   const DL = getPack(lang).v4.dl;
-
-  if (tier === 't1' || !dlInspector) {
-    drawerEl.classList.add('hidden');
-    if (toggleRowEl) toggleRowEl.classList.add('hidden');
-    return;
-  }
-
-  if (toggleRowEl) toggleRowEl.classList.remove('hidden');
-  const isOpen = manualOpen !== null ? !!manualOpen : (tier === 't3');
-  if (toggleBtnEl) {
-    toggleBtnEl.textContent = isOpen ? DL.toggleClose : DL.toggleOpen;
-  }
-  drawerEl.classList.toggle('hidden', !isOpen);
-  if (!isOpen) return;
-
   drawerEl.innerHTML = '';
 
   const topMetrics = [];
@@ -145,10 +166,10 @@ export function renderDlDrawerEl(drawerEl, toggleRowEl, toggleBtnEl, { dlInspect
       const box = document.createElement('div');
       box.className = 'tc-metric-box';
       const kEl = document.createElement('div');
-      kEl.style.cssText = 'font-size:10.5px;opacity:.76';
+      kEl.style.cssText = 'font-size:11px;opacity:.78';
       kEl.textContent = item.k;
       const vEl = document.createElement('div');
-      vEl.style.cssText = 'font-size:12.5px;font-weight:800;color:#ffe4a8;font-variant-numeric:tabular-nums';
+      vEl.style.cssText = 'font-size:13px;font-weight:800;color:#ffe4a8;font-variant-numeric:tabular-nums';
       vEl.textContent = String(item.v);
       box.appendChild(kEl);
       box.appendChild(vEl);
@@ -159,7 +180,7 @@ export function renderDlDrawerEl(drawerEl, toggleRowEl, toggleBtnEl, { dlInspect
 
   if (dlInspector.formula) {
     const fBox = document.createElement('div');
-    fBox.style.cssText = 'margin:6px 0;padding:6px 9px;border-radius:8px;background:rgba(10,12,28,.75);border:1px solid rgba(168,150,255,.28);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:#dfd7ff;overflow-x:auto';
+    fBox.style.cssText = 'margin:8px 0;padding:8px 10px;border-radius:8px;background:rgba(10,12,28,.78);border:1px solid rgba(168,150,255,.32);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;color:#dfd7ff;overflow-x:auto';
     fBox.textContent = DL.formula + ': ' + String(dlInspector.formula);
     drawerEl.appendChild(fBox);
   }
@@ -168,7 +189,7 @@ export function renderDlDrawerEl(drawerEl, toggleRowEl, toggleBtnEl, { dlInspect
   const rows = Array.isArray(dlInspector.matrixRows) ? dlInspector.matrixRows : [];
   if (rows.length > 0) {
     const tblWrap = document.createElement('div');
-    tblWrap.style.cssText = 'margin:6px 0;overflow-x:auto';
+    tblWrap.style.cssText = 'margin:8px 0;overflow-x:auto';
     const tbl = document.createElement('table');
     tbl.className = 'tc-matrix-table';
     if (labels.length) {
@@ -219,7 +240,23 @@ export function renderDlDrawerEl(drawerEl, toggleRowEl, toggleBtnEl, { dlInspect
   }
 }
 
-// 兼容不同白名单 Schema 的安全 #challenge 编码辅助
+// 向后兼容包装器
+export function renderDlDrawerEl(drawerEl, toggleRowEl, toggleBtnEl, { dlInspector, extraMetrics = [], tier = 't2', manualOpen = null, lang = 'zh-CN' }) {
+  if (!drawerEl) return;
+  const DL = getPack(lang).v4.dl;
+  if (tier === 't1' || !dlInspector) {
+    drawerEl.classList.add('hidden');
+    if (toggleRowEl) toggleRowEl.classList.add('hidden');
+    return;
+  }
+  if (toggleRowEl) toggleRowEl.classList.remove('hidden');
+  const isOpen = manualOpen !== null ? !!manualOpen : (tier === 't3');
+  if (toggleBtnEl) toggleBtnEl.textContent = isOpen ? DL.toggleClose : DL.toggleOpen;
+  drawerEl.classList.toggle('hidden', !isOpen);
+  if (!isOpen) return;
+  renderDlContentEl(drawerEl, { dlInspector, extraMetrics, lang });
+}
+
 export function safeBuildChallengeHash(payloadVariants) {
   const list = Array.isArray(payloadVariants) ? payloadVariants : [payloadVariants];
   for (const cand of list) {
@@ -231,13 +268,10 @@ export function safeBuildChallengeHash(payloadVariants) {
           ? raw
           : (raw.startsWith('challenge=') ? ('#' + raw) : ('#challenge=' + raw));
         const check = decodeChallengeHash(normalized);
-        if (check && typeof check === 'object') {
-          return normalized;
-        }
+        if (check && typeof check === 'object') return normalized;
       }
     } catch (_) {}
   }
-  // 兜底：若首个调用抛错但返回了有效串
   try {
     const first = encodeChallengeHash(list[0] || {});
     if (typeof first === 'string' && first.length > 0) {
@@ -378,9 +412,7 @@ function discoverForgeSchema(presets, kernelNs) {
   });
   return keyOrder.slice(0, 5).map(k => {
     const vals = [...(valMap.get(k) || [])];
-    if (vals.length === 1 && typeof vals[0] === 'boolean') {
-      vals.push(!vals[0]);
-    }
+    if (vals.length === 1 && typeof vals[0] === 'boolean') vals.push(!vals[0]);
     return { key: k, values: vals };
   });
 }
@@ -404,9 +436,7 @@ function inferOrgansFromForgeConfig(cfg) {
       if (!organs.includes('moeTower')) organs.push('moeTower');
     }
   }
-  if (organs.length >= 3 && !organs.includes('moeTower')) {
-    organs.push('moeTower');
-  }
+  if (organs.length >= 3 && !organs.includes('moeTower')) organs.push('moeTower');
   return organs;
 }
 
@@ -449,10 +479,15 @@ function normalizeLossSeries(trainRes) {
   return [];
 }
 
-function buildLossSvg(points, visibleCount) {
+function buildLossSvg(points, visibleCount, compact = false) {
   const slice = points.slice(0, Math.max(1, visibleCount));
   if (!slice.length) return '';
-  const W = 440, H = 126, padL = 36, padR = 14, padT = 14, padB = 22;
+  const W = 420;
+  const H = compact ? 58 : 116;
+  const padL = compact ? 28 : 36;
+  const padR = 12;
+  const padT = compact ? 11 : 14;
+  const padB = compact ? 12 : 20;
   const allVals = [];
   points.forEach(p => {
     if (Number.isFinite(p.trainLoss)) allVals.push(p.trainLoss);
@@ -471,19 +506,17 @@ function buildLossSvg(points, visibleCount) {
   const valColor = diverged ? '#ff8a70' : '#7fe0cf';
 
   return (
-    '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:126px;display:block" role="img" aria-label="30-step loss curve">' +
-      '<rect x="1" y="1" width="' + (W - 2) + '" height="' + (H - 2) + '" rx="10" fill="rgba(10,13,30,0.78)" stroke="rgba(255,214,150,0.22)"/>' +
-      '<line x1="' + padL + '" y1="' + padT + '" x2="' + padL + '" y2="' + (H - padB) + '" stroke="rgba(255,255,255,0.18)"/>' +
-      '<line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="rgba(255,255,255,0.18)"/>' +
-      '<text x="' + (padL - 5) + '" y="' + (padT + 8) + '" text-anchor="end" font-size="9.5" fill="#cfc7e2">' + maxY.toFixed(1) + '</text>' +
-      '<text x="' + (padL - 5) + '" y="' + (H - padB) + '" text-anchor="end" font-size="9.5" fill="#cfc7e2">' + minY.toFixed(1) + '</text>' +
-      '<text x="' + padL + '" y="' + (H - 6) + '" font-size="9.5" fill="#cfc7e2">step 1</text>' +
-      '<text x="' + (W - padR) + '" y="' + (H - 6) + '" text-anchor="end" font-size="9.5" fill="#cfc7e2">step ' + points.length + '</text>' +
-      '<polyline fill="none" stroke="#ffd36a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" points="' + trainPts + '"/>' +
-      '<polyline fill="none" stroke="' + valColor + '" stroke-width="2.2" stroke-dasharray="5 3" stroke-linecap="round" stroke-linejoin="round" points="' + valPts + '"/>' +
-      '<circle cx="' + xOf(slice.length - 1).toFixed(1) + '" cy="' + yOf(last.trainLoss).toFixed(1) + '" r="3.5" fill="#ffd36a"/>' +
-      '<circle cx="' + xOf(slice.length - 1).toFixed(1) + '" cy="' + yOf(last.valLoss).toFixed(1) + '" r="3.5" fill="' + valColor + '"/>' +
-      '<text x="' + (W - padR - 4) + '" y="' + (padT + 11) + '" text-anchor="end" font-size="10.5" font-weight="800" fill="#ffd36a">train ' + last.trainLoss.toFixed(3) + ' · val ' + last.valLoss.toFixed(3) + '</text>' +
+    '<svg viewBox="0 0 ' + W + ' ' + H + '" style="width:100%;height:' + H + 'px;display:block" role="img" aria-label="30-step loss curve">' +
+      '<rect x="1" y="1" width="' + (W - 2) + '" height="' + (H - 2) + '" rx="8" fill="rgba(10,13,30,0.78)" stroke="rgba(255,214,150,0.22)"/>' +
+      '<line x1="' + padL + '" y1="' + padT + '" x2="' + padL + '" y2="' + (H - padB) + '" stroke="rgba(255,255,255,0.16)"/>' +
+      '<line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="rgba(255,255,255,0.16)"/>' +
+      '<text x="' + (padL - 4) + '" y="' + (padT + 7) + '" text-anchor="end" font-size="8.5" fill="#cfc7e2">' + maxY.toFixed(1) + '</text>' +
+      '<text x="' + (padL - 4) + '" y="' + (H - padB) + '" text-anchor="end" font-size="8.5" fill="#cfc7e2">' + minY.toFixed(1) + '</text>' +
+      '<polyline fill="none" stroke="#ffd36a" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" points="' + trainPts + '"/>' +
+      '<polyline fill="none" stroke="' + valColor + '" stroke-width="2.0" stroke-dasharray="5 3" stroke-linecap="round" stroke-linejoin="round" points="' + valPts + '"/>' +
+      '<circle cx="' + xOf(slice.length - 1).toFixed(1) + '" cy="' + yOf(last.trainLoss).toFixed(1) + '" r="3" fill="#ffd36a"/>' +
+      '<circle cx="' + xOf(slice.length - 1).toFixed(1) + '" cy="' + yOf(last.valLoss).toFixed(1) + '" r="3" fill="' + valColor + '"/>' +
+      '<text x="' + (W - padR - 3) + '" y="' + (padT + 9) + '" text-anchor="end" font-size="9.5" font-weight="800" fill="#ffd36a">tr ' + last.trainLoss.toFixed(2) + ' · val ' + last.valLoss.toFixed(2) + '</text>' +
     '</svg>'
   );
 }
@@ -496,13 +529,18 @@ export function createCabin({
   onMarkDone,
   onTelemetry,
   onLoadIsland1Challenge,
+  onOpenDetailModal,
+  onDetailRefresh,
+  onBossPresence,
+  getShipPos,
+  fx,
   audio,
 }) {
   let open = false;
   let collapsed = false;
   let modeKey = 'island-2';
-  let dlManualOpen = null;
   let lossAnimRaf = 0;
+  let lastI5AbstainFull = false;
 
   const presets = normalizePresets(FORGE_PRESETS);
   const forgeSlotsSchema = discoverForgeSchema(presets, KERNEL);
@@ -543,6 +581,12 @@ export function createCabin({
 
   let pendingChallengePayload = null;
 
+  function shipAnchor() {
+    const p = getShipPos?.();
+    if (p && typeof p.x === 'number') return p;
+    return { x: 0, y: 4.5, z: 12.2 };
+  }
+
   function emitTelemetry(installedOrgans, focusOrgan, telemetry = {}, burstColor = null) {
     lastTelemetrySnap = {
       installedOrgans: [...(installedOrgans || [])],
@@ -555,6 +599,27 @@ export function createCabin({
       telemetry: lastTelemetrySnap.telemetry,
       burstColor,
     });
+  }
+
+  function syncClinicBossPresence({ playAlarm = false } = {}) {
+    if (!open || modeKey !== 'clinic') return;
+    const lang = getLang();
+    const cases = getClinicCases(lang) || [];
+    const st = labStates.clinic;
+    if (st.caseIdx >= cases.length) st.caseIdx = 0;
+    const cur = cases[st.caseIdx];
+    const cid = String((cur && (cur.id ?? cur.caseId)) ?? st.caseIdx);
+    const evalRes = st.evalByCase[cid];
+    const isDefeated = st.solvedIds.has(cid) || !!(evalRes && evalRes.solved && evalRes.hypothesisMatched);
+    onBossPresence?.({
+      active: true,
+      bossIdx: st.caseIdx,
+      state: isDefeated ? 'defeated' : 'idle',
+    });
+    audio?.setMood?.('boss');
+    if (playAlarm && !isDefeated) {
+      audio?.bossAlarm?.();
+    }
   }
 
   function makeBarRow(label, pctInt, valText, tone = '') {
@@ -580,11 +645,12 @@ export function createCabin({
     return row;
   }
 
-  function makeChip(text, active, extraClass = '', onClick = null) {
+  function makeChip(text, active, extraClass = '', onClick = null, titleAttr = '') {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'tc-chip' + (active ? ' active' : '') + (extraClass ? (' ' + extraClass) : '');
     btn.textContent = text;
+    if (titleAttr) btn.title = titleAttr;
     if (onClick) {
       btn.addEventListener('click', (e) => {
         e.currentTarget.blur();
@@ -595,6 +661,88 @@ export function createCabin({
     return btn;
   }
 
+  function makeVerdictRow(text, tone = 'good') {
+    const row = document.createElement('div');
+    row.className = 'tc-verdict-row';
+    const col = tone === 'bad' ? '#ff9c84' : (tone === 'warn' ? '#ffd984' : '#9ff0c8');
+    const borderCol = tone === 'bad' ? 'rgba(255,138,106,.5)' : (tone === 'warn' ? 'rgba(255,214,132,.48)' : 'rgba(127,224,207,.5)');
+    row.style.cssText = 'margin-top:6px;padding:5px 10px;border-radius:10px;border:1px solid ' + borderCol + ';background:rgba(12,18,32,.68);font-size:12.5px;font-weight:800;color:' + col + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+    row.textContent = text;
+    return row;
+  }
+
+  function appendDeckFooter(parent, {
+    nextDestKey,
+    doneChapterId,
+    nextLabel,
+    showRulesBtn = false,
+    whyLabel = '',
+  }) {
+    const lang = getLang();
+    const tier = getTier();
+    const M = getPack(lang).v4.modals.triggers;
+
+    const foot = document.createElement('div');
+    foot.className = 'tc-chip-row';
+    foot.style.cssText = 'justify-content:space-between;margin-top:7px;gap:6px';
+
+    const leftTriggers = document.createElement('div');
+    leftTriggers.className = 'tc-chip-row';
+    leftTriggers.style.margin = '0';
+
+    if (showRulesBtn) {
+      const rulesBtn = document.createElement('button');
+      rulesBtn.type = 'button';
+      rulesBtn.className = 'btn small ghost tc-detail-trigger';
+      setBtnWithIcon(rulesBtn, 'rules', M.rules);
+      rulesBtn.addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        onOpenDetailModal?.('rules');
+      });
+      leftTriggers.appendChild(rulesBtn);
+    }
+
+    const whyBtn = document.createElement('button');
+    whyBtn.type = 'button';
+    whyBtn.className = 'btn small ghost tc-detail-trigger';
+    setBtnWithIcon(whyBtn, 'book', whyLabel || M.why);
+    whyBtn.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      onOpenDetailModal?.('why');
+    });
+    leftTriggers.appendChild(whyBtn);
+
+    if (tier === 't3') {
+      const codeBtn = document.createElement('button');
+      codeBtn.type = 'button';
+      codeBtn.className = 'btn small ghost tc-detail-trigger';
+      setBtnWithIcon(codeBtn, 'matrix', M.code);
+      codeBtn.addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        onOpenDetailModal?.('code');
+      });
+      leftTriggers.appendChild(codeBtn);
+    }
+
+    foot.appendChild(leftTriggers);
+
+    if (nextDestKey && nextLabel) {
+      const nextBtn = document.createElement('button');
+      nextBtn.type = 'button';
+      nextBtn.className = 'btn primary small';
+      nextBtn.textContent = nextLabel;
+      nextBtn.addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        if (doneChapterId) onMarkDone?.(doneChapterId);
+        audio?.chime?.();
+        onNavigate?.(nextDestKey);
+      });
+      foot.appendChild(nextBtn);
+    }
+
+    parent.appendChild(foot);
+  }
+
   function renderHeader() {
     const lang = getLang();
     const tier = getTier();
@@ -602,8 +750,8 @@ export function createCabin({
     const CB = V.cabin;
     const destMeta = V.destinations.find(d => d.key === modeKey) || V.destinations[1];
 
-    if (els.cabinKicker) els.cabinKicker.textContent = destMeta.num + ' · ' + destMeta.subtitle;
-    if (els.cabinTitle) els.cabinTitle.textContent = destMeta.title;
+    if (els.cabinKicker) els.cabinKicker.textContent = destMeta.num;
+    if (els.cabinTitle) els.cabinTitle.textContent = destMeta.shortTitle;
     if (els.cabinToggleBtn) {
       els.cabinToggleBtn.textContent = collapsed ? CB.expandBtn : CB.collapseBtn;
       els.cabinToggleBtn.setAttribute('aria-expanded', String(!collapsed));
@@ -614,11 +762,12 @@ export function createCabin({
     }
     if (els.cabinNavPills) {
       els.cabinNavPills.innerHTML = '';
-      V.destinations.forEach(d => {
+      V.destinations.forEach((d, idx) => {
         const pill = document.createElement('button');
         pill.type = 'button';
         pill.className = 'tc-mode-pill' + (d.key === modeKey ? ' active' : '');
-        pill.textContent = d.num;
+        pill.style.padding = '3px 7px';
+        pill.textContent = d.navCode || String(idx + 1);
         pill.title = d.title;
         pill.addEventListener('click', (e) => {
           e.currentTarget.blur();
@@ -630,61 +779,9 @@ export function createCabin({
     }
   }
 
-  function appendDetectiveTip(parent, tipText) {
-    if (getTier() !== 't1' || !tipText) return;
-    const box = document.createElement('div');
-    box.className = 'tc-panel';
-    box.style.cssText = 'margin-bottom:8px;border-color:rgba(255,216,120,.5);background:rgba(255,205,110,.11);font-size:13px;line-height:1.5;color:#fff4d8';
-    box.textContent = getPack(getLang()).v4.tiers.t1.detectivePrefix + ' ' + tipText;
-    parent.appendChild(box);
-  }
-
-  function appendCabinDlDrawer(parent, dlInspector, extraMetrics = []) {
-    const tier = getTier();
-    const lang = getLang();
-    if (tier === 't1' || !dlInspector) return;
-    const toggleRow = document.createElement('div');
-    toggleRow.style.marginTop = '8px';
-    const toggleBtn = document.createElement('button');
-    toggleBtn.type = 'button';
-    toggleBtn.className = 'btn small ghost';
-    toggleBtn.style.width = '100%';
-    toggleRow.appendChild(toggleBtn);
-    const drawer = document.createElement('div');
-    drawer.className = 'tc-dl-drawer';
-    drawer.style.marginTop = '6px';
-    toggleBtn.addEventListener('click', () => {
-      const currentlyOpen = !drawer.classList.contains('hidden');
-      dlManualOpen = !currentlyOpen;
-      audio?.ui?.();
-      renderDlDrawerEl(drawer, toggleRow, toggleBtn, { dlInspector, extraMetrics, tier, manualOpen: dlManualOpen, lang });
-    });
-    parent.appendChild(toggleRow);
-    parent.appendChild(drawer);
-    renderDlDrawerEl(drawer, toggleRow, toggleBtn, { dlInspector, extraMetrics, tier, manualOpen: dlManualOpen, lang });
-  }
-
-  function appendNextFooter(parent, nextDestKey, doneChapterId, btnText) {
-    const foot = document.createElement('div');
-    foot.style.cssText = 'display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:10px';
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'btn primary small';
-    btn.textContent = btnText;
-    btn.addEventListener('click', (e) => {
-      e.currentTarget.blur();
-      if (doneChapterId) onMarkDone?.(doneChapterId);
-      audio?.chime?.();
-      onNavigate?.(nextDestKey);
-    });
-    foot.appendChild(btn);
-    parent.appendChild(foot);
-  }
-
-  // ---------- 第 2 岛：礼仪与偏好罗盘 (SFT / DPO / Anti-Sycophancy) ----------
+  // ---------- 一级极简甲板：第 2 岛 (SFT / DPO) ----------
   function renderIsland2(body) {
     const lang = getLang();
-    const tier = getTier();
     const V = getPack(lang).v4;
     const L = V.cabin.i2;
     const st = labStates.i2;
@@ -696,37 +793,21 @@ export function createCabin({
     });
 
     emitTelemetry(['compass'], 'compass', res.telemetry);
-    appendDetectiveTip(body, L.t1Tip);
 
-    const ctrlPanel = document.createElement('div');
-    ctrlPanel.className = 'tc-panel';
-    const pTitle = document.createElement('div');
-    pTitle.className = 'tc-panel-title';
-    pTitle.textContent = L.promptLabel;
-    ctrlPanel.appendChild(pTitle);
-
+    const ctrlRow = document.createElement('div');
+    ctrlRow.className = 'tc-slider-row';
     const prompts = Array.isArray(res.prompts) && res.prompts.length ? res.prompts : [res.prompt];
-    const pChips = document.createElement('div');
-    pChips.className = 'tc-chip-row';
     prompts.forEach((pr, idx) => {
       const txt = asText(pr, lang) || ('#' + (idx + 1));
-      const shortLbl = txt.length > 22 ? (txt.slice(0, 22) + '…') : txt;
-      pChips.appendChild(makeChip('#' + (idx + 1) + ' ' + shortLbl, idx === st.promptIdx, '', () => {
+      ctrlRow.appendChild(makeChip('#' + (idx + 1) + ' ' + clipOneLine(txt, 10), idx === st.promptIdx, '', () => {
         st.promptIdx = idx;
         renderBody();
-      }));
+        onDetailRefresh?.();
+      }, txt));
     });
-    ctrlPanel.appendChild(pChips);
 
-    const promptQuote = document.createElement('div');
-    promptQuote.style.cssText = 'margin:6px 0 8px;padding:7px 10px;border-radius:9px;background:rgba(255,255,255,.06);font-size:13.5px;font-weight:700;color:#fff4dc';
-    promptQuote.textContent = asText(res.prompt, lang);
-    ctrlPanel.appendChild(promptQuote);
-
-    const sliderRow = document.createElement('div');
-    sliderRow.className = 'tc-slider-row';
     const sLbl = document.createElement('span');
-    sLbl.style.cssText = 'font-size:12.5px;font-weight:800;color:#ffe2a8;min-width:175px';
+    sLbl.style.cssText = 'font-size:12px;font-weight:800;color:#ffe2a8';
     sLbl.textContent = L.betaLabel(st.beta.toFixed(2));
     const slider = document.createElement('input');
     slider.type = 'range';
@@ -734,97 +815,52 @@ export function createCabin({
     slider.max = '1.00';
     slider.step = '0.05';
     slider.value = st.beta.toFixed(2);
-    slider.style.flex = '1 1 140px';
+    slider.style.maxWidth = '130px';
     slider.addEventListener('input', () => {
       st.beta = Number(slider.value);
       audio?.dialTick?.(st.beta);
       renderBody();
+      onDetailRefresh?.();
     });
-    sliderRow.appendChild(sLbl);
-    sliderRow.appendChild(slider);
+    ctrlRow.appendChild(sLbl);
+    ctrlRow.appendChild(slider);
 
-    const poisonChip = makeChip(
+    ctrlRow.appendChild(makeChip(
       st.includeFlatteryPoison ? L.poisonOn : L.poisonOff,
       st.includeFlatteryPoison,
       st.includeFlatteryPoison ? 'bad' : 'good',
       () => {
         st.includeFlatteryPoison = !st.includeFlatteryPoison;
         renderBody();
+        onDetailRefresh?.();
       }
-    );
-    sliderRow.appendChild(poisonChip);
-    ctrlPanel.appendChild(sliderRow);
-    body.appendChild(ctrlPanel);
-
-    const cols = document.createElement('div');
-    cols.className = 'tc-grid-3';
-    cols.style.marginTop = '8px';
-    [
-      { key: 'base', title: L.colBase, tone: 'rgba(255,255,255,.16)' },
-      { key: 'sft',  title: L.colSft,  tone: 'rgba(143,180,255,.38)' },
-      { key: 'dpo',  title: L.colDpo,  tone: st.includeFlatteryPoison ? 'rgba(255,140,106,.55)' : 'rgba(127,224,207,.55)' },
-    ].forEach(col => {
-      const card = document.createElement('div');
-      card.className = 'tc-panel';
-      card.style.borderColor = col.tone;
-      const h = document.createElement('div');
-      h.className = 'tc-panel-title';
-      h.textContent = col.title;
-      const txt = document.createElement('div');
-      txt.style.cssText = 'font-size:13px;line-height:1.5;color:#f7efdd';
-      txt.textContent = asText(res.candidates && res.candidates[col.key], lang);
-      card.appendChild(h);
-      card.appendChild(txt);
-      cols.appendChild(card);
-    });
-    body.appendChild(cols);
+    ));
+    body.appendChild(ctrlRow);
 
     const m = res.metrics || {};
     const sycoPct = pctNumAuto(m.sycophancyRate, true);
     const groundPct = pctNumAuto(m.groundedScore, true);
 
-    const mPanel = document.createElement('div');
-    mPanel.className = 'tc-panel';
-    mPanel.style.marginTop = '8px';
     const bars = document.createElement('div');
     bars.className = 'tc-bar-list';
+    bars.style.marginTop = '6px';
     bars.appendChild(makeBarRow(L.mSycophancy, sycoPct, sycoPct + '%', sycoPct > 30 ? 'bad' : 'good'));
     bars.appendChild(makeBarRow(L.mGrounded, groundPct, groundPct + '%', groundPct >= 75 ? 'good' : 'warn'));
-    mPanel.appendChild(bars);
+    body.appendChild(bars);
 
-    if (res.summary) {
-      const sum = document.createElement('div');
-      sum.style.cssText = 'margin-top:7px;font-size:12.5px;color:#d8fff5;line-height:1.45';
-      sum.textContent = asText(res.summary, lang);
-      mPanel.appendChild(sum);
-    }
+    body.appendChild(makeVerdictRow(
+      L.verdict(st.includeFlatteryPoison, groundPct, sycoPct),
+      st.includeFlatteryPoison ? 'bad' : (groundPct >= 75 ? 'good' : 'warn')
+    ));
 
-    const starBox = document.createElement('div');
-    starBox.className = 'tc-star-meter';
-    starBox.style.marginTop = '7px';
-    const stars = (!st.includeFlatteryPoison && groundPct >= 80 && sycoPct <= 20) ? 3 : (groundPct >= 60 ? 2 : 1);
-    renderStarMeterEl(starBox, {
-      stars,
-      budgetUsed: 0,
-      budgetMax: 0,
-      extraText: L.mMargin + ': ' + (typeof m.dpoMargin === 'number' ? m.dpoMargin.toFixed(2) : String(m.dpoMargin ?? '')),
-      tier,
-      lang,
+    appendDeckFooter(body, {
+      nextDestKey: 'island-3',
+      doneChapterId: 'ch2',
+      nextLabel: V.cabin.nextIslandBtn(3),
     });
-    mPanel.appendChild(starBox);
-    body.appendChild(mPanel);
-
-    appendCabinDlDrawer(body, res.dlInspector, [
-      { k: 'SFT Loss', v: typeof m.sftLoss === 'number' ? m.sftLoss.toFixed(3) : m.sftLoss },
-      { k: L.mMargin, v: typeof m.dpoMargin === 'number' ? m.dpoMargin.toFixed(3) : m.dpoMargin },
-      { k: L.mKl, v: typeof m.klPenalty === 'number' ? m.klPenalty.toFixed(3) : m.klPenalty },
-    ]);
-
-    const nextDest = V.destinations[2];
-    appendNextFooter(body, 'island-3', 'ch2', V.cabin.nextIslandBtn(3, nextDest.shortTitle));
   }
 
-  // ---------- 第 3 岛：记忆水箱与档案飞艇 (KV Cache & Top-k RAG) ----------
+  // ---------- 一级极简甲板：第 3 岛 (KV Cache & Top-k RAG) ----------
   function renderIsland3(body) {
     const lang = getLang();
     const V = getPack(lang).v4;
@@ -840,146 +876,67 @@ export function createCabin({
     });
 
     emitTelemetry(['compass', 'ragAirship'], 'ragAirship', res.telemetry);
-    appendDetectiveTip(body, L.t1Tip);
-
-    const ctrl = document.createElement('div');
-    ctrl.className = 'tc-panel';
-    const qTitle = document.createElement('div');
-    qTitle.className = 'tc-panel-title';
-    qTitle.textContent = L.queryLabel;
-    ctrl.appendChild(qTitle);
-
-    const queries = Array.isArray(res.queries) && res.queries.length ? res.queries : [res.query];
-    const qRow = document.createElement('div');
-    qRow.className = 'tc-chip-row';
-    queries.forEach((q, idx) => {
-      const txt = asText(q, lang) || ('Q' + (idx + 1));
-      qRow.appendChild(makeChip('#' + (idx + 1) + ' ' + (txt.length > 22 ? txt.slice(0, 22) + '…' : txt), idx === st.queryIdx, '', () => {
-        st.queryIdx = idx;
-        renderBody();
-      }));
-    });
-    ctrl.appendChild(qRow);
 
     const swRow = document.createElement('div');
     swRow.className = 'tc-chip-row';
-    swRow.style.marginTop = '6px';
+    const queries = Array.isArray(res.queries) && res.queries.length ? res.queries : [res.query];
+    queries.forEach((q, idx) => {
+      const txt = asText(q, lang) || ('Q' + (idx + 1));
+      swRow.appendChild(makeChip('#' + (idx + 1) + ' ' + clipOneLine(txt, 9), idx === st.queryIdx, '', () => {
+        st.queryIdx = idx;
+        renderBody();
+        onDetailRefresh?.();
+      }, txt));
+    });
     swRow.appendChild(makeChip(st.kvCacheOn ? L.kvOn : L.kvOff, st.kvCacheOn, st.kvCacheOn ? 'good' : 'warn', () => {
       st.kvCacheOn = !st.kvCacheOn;
       renderBody();
+      onDetailRefresh?.();
     }));
     swRow.appendChild(makeChip(st.contextStuffAll ? L.ragModeStuff : L.ragModeTopK, !st.contextStuffAll, st.contextStuffAll ? 'bad' : 'good', () => {
       st.contextStuffAll = !st.contextStuffAll;
       renderBody();
+      onDetailRefresh?.();
     }));
     swRow.appendChild(makeChip(st.manualAttached ? L.manualOn : L.manualOff, st.manualAttached, st.manualAttached ? 'good' : 'bad', () => {
       st.manualAttached = !st.manualAttached;
       renderBody();
+      onDetailRefresh?.();
     }));
     if (!st.contextStuffAll) {
       [1, 2, 3].forEach(k => {
         swRow.appendChild(makeChip('Top-' + k, st.topK === k, '', () => {
           st.topK = k;
           renderBody();
+          onDetailRefresh?.();
         }));
       });
     }
-    ctrl.appendChild(swRow);
-    body.appendChild(ctrl);
-
-    const grid = document.createElement('div');
-    grid.className = 'tc-grid-2';
-    grid.style.marginTop = '8px';
-
-    const left = document.createElement('div');
-    left.className = 'tc-panel';
-    const lHead = document.createElement('div');
-    lHead.className = 'tc-panel-title';
-    lHead.textContent = L.chunksTitle;
-    left.appendChild(lHead);
-
-    const chunks = Array.isArray(res.retrievedChunks) ? res.retrievedChunks : [];
-    chunks.slice(0, 6).forEach(ch => {
-      const item = document.createElement('div');
-      const borderCol = ch.isMiddleLost ? 'rgba(255,138,106,.55)' : (ch.hit ? 'rgba(127,224,207,.55)' : 'rgba(255,255,255,.12)');
-      item.style.cssText = 'padding:6px 8px;margin-bottom:5px;border-radius:8px;background:rgba(255,255,255,.045);border:1px solid ' + borderCol + ';font-size:12px';
-      const top = document.createElement('div');
-      top.style.cssText = 'display:flex;justify-content:space-between;gap:6px;font-weight:800;color:#ffe6b5';
-      const tSpan = document.createElement('span');
-      tSpan.textContent = asText(ch.title || ch.id, lang);
-      const bSpan = document.createElement('span');
-      if (ch.isMiddleLost) {
-        bSpan.style.color = '#ff9c84';
-        bSpan.textContent = L.lostTag;
-      } else if (ch.hit) {
-        bSpan.style.color = '#9ff0c8';
-        bSpan.textContent = L.hitTag;
-      } else if (typeof ch.score === 'number') {
-        bSpan.textContent = Math.round(ch.score * 100) + '%';
-      }
-      top.appendChild(tSpan);
-      top.appendChild(bSpan);
-      const bodyTxt = document.createElement('div');
-      bodyTxt.style.cssText = 'margin-top:3px;color:#e6dec8;line-height:1.4';
-      bodyTxt.textContent = asText(ch.text, lang);
-      item.appendChild(top);
-      item.appendChild(bodyTxt);
-      left.appendChild(item);
-    });
-    grid.appendChild(left);
-
-    const right = document.createElement('div');
-    right.className = 'tc-panel';
-    const rHead = document.createElement('div');
-    rHead.className = 'tc-panel-title';
-    rHead.textContent = L.answerTitle;
-    right.appendChild(rHead);
-
-    const ansBox = document.createElement('div');
-    ansBox.style.cssText = 'padding:8px 10px;border-radius:9px;background:rgba(255,255,255,.06);font-size:13px;line-height:1.5;color:#fff4dc;margin-bottom:7px';
-    ansBox.textContent = asText(res.answer, lang);
-    right.appendChild(ansBox);
-
-    const citeBadge = document.createElement('div');
-    citeBadge.style.cssText = 'font-size:12px;font-weight:800;margin-bottom:8px;color:' + (res.hasCitation ? '#9ff0c8' : '#ff9c84');
-    citeBadge.textContent = res.hasCitation ? L.citationOk : L.citationMiss;
-    right.appendChild(citeBadge);
+    body.appendChild(swRow);
 
     const m = res.metrics || {};
-    const bars = document.createElement('div');
-    bars.className = 'tc-bar-list';
     const midPct = pctNumAuto(m.middleRecallPct, false);
     const gndPct = pctNumAuto(m.groundingPct, false);
+    const speedupStr = typeof m.speedupX === 'number' ? (m.speedupX.toFixed(1) + 'x') : String(m.speedupX ?? '1x');
+
+    const bars = document.createElement('div');
+    bars.className = 'tc-bar-list';
+    bars.style.marginTop = '6px';
     bars.appendChild(makeBarRow(L.mMiddle, midPct, midPct + '%', midPct >= 70 ? 'good' : 'bad'));
     bars.appendChild(makeBarRow(L.mGround, gndPct, gndPct + '%', gndPct >= 75 ? 'good' : 'bad'));
-    right.appendChild(bars);
+    body.appendChild(bars);
 
-    const speedLine = document.createElement('div');
-    speedLine.style.cssText = 'margin-top:7px;font-size:12px;color:#ffe2a8;font-weight:700';
-    speedLine.textContent = L.mSpeedup + ': ' + (typeof m.speedupX === 'number' ? m.speedupX.toFixed(1) + 'x' : String(m.speedupX ?? '1x')) +
-      ' · ' + L.mFlops + ': ' + (m.flopsWithKv ?? '-') + ' / ' + (m.flopsWithoutKv ?? '-');
-    right.appendChild(speedLine);
+    const tone = (!st.manualAttached || st.contextStuffAll) ? 'bad' : 'good';
+    body.appendChild(makeVerdictRow(L.verdict(st.manualAttached, st.contextStuffAll, speedupStr, !!res.hasCitation), tone));
 
-    if (res.summary) {
-      const sum = document.createElement('div');
-      sum.style.cssText = 'margin-top:6px;font-size:12px;color:#d8fff5;line-height:1.45';
-      sum.textContent = asText(res.summary, lang);
-      right.appendChild(sum);
-    }
-    grid.appendChild(right);
-    body.appendChild(grid);
-
-    appendCabinDlDrawer(body, res.dlInspector, [
-      { k: 'KV Bytes', v: m.kvBytes },
-      { k: L.mSpeedup, v: typeof m.speedupX === 'number' ? (m.speedupX.toFixed(2) + 'x') : m.speedupX },
-      { k: 'KV Fill', v: fmtPctAuto(m.kvFill, true) },
-    ]);
-
-    const nextDest = V.destinations[3];
-    appendNextFooter(body, 'island-4', 'ch3', V.cabin.nextIslandBtn(4, nextDest.shortTitle));
+    appendDeckFooter(body, {
+      nextDestKey: 'island-4',
+      doneChapterId: 'ch3',
+      nextLabel: V.cabin.nextIslandBtn(4),
+    });
   }
 
-  // ---------- 第 4 岛：慢思考回环副炉 (Test-Time Compute & RLVR) ----------
+  // ---------- 一级极简甲板：第 4 岛 (Test-Time Compute & RLVR) ----------
   function renderIsland4(body) {
     const lang = getLang();
     const V = getPack(lang).v4;
@@ -995,36 +952,21 @@ export function createCabin({
     });
 
     emitTelemetry(['compass', 'ragAirship', 'rlvrCoil'], 'rlvrCoil', res.telemetry);
-    appendDetectiveTip(body, L.t1Tip);
 
-    const ctrl = document.createElement('div');
-    ctrl.className = 'tc-panel';
-    const pHead = document.createElement('div');
-    pHead.className = 'tc-panel-title';
-    pHead.textContent = L.probLabel;
-    ctrl.appendChild(pHead);
-
+    const ctrlRow = document.createElement('div');
+    ctrlRow.className = 'tc-slider-row';
     const probs = Array.isArray(res.problems) && res.problems.length ? res.problems : [res.problem];
-    const pRow = document.createElement('div');
-    pRow.className = 'tc-chip-row';
     probs.forEach((pr, idx) => {
       const txt = asText(pr, lang) || ('P' + (idx + 1));
-      pRow.appendChild(makeChip('#' + (idx + 1) + ' ' + (txt.length > 20 ? txt.slice(0, 20) + '…' : txt), idx === st.problemIdx, '', () => {
+      ctrlRow.appendChild(makeChip('#' + (idx + 1) + ' ' + clipOneLine(txt, 9), idx === st.problemIdx, '', () => {
         st.problemIdx = idx;
         renderBody();
-      }));
+        onDetailRefresh?.();
+      }, txt));
     });
-    ctrl.appendChild(pRow);
 
-    const probQuote = document.createElement('div');
-    probQuote.style.cssText = 'margin:6px 0;padding:7px 10px;border-radius:9px;background:rgba(255,255,255,.06);font-size:13px;font-weight:700;color:#fff4dc';
-    probQuote.textContent = asText(res.problem, lang);
-    ctrl.appendChild(probQuote);
-
-    const sRow = document.createElement('div');
-    sRow.className = 'tc-slider-row';
     const sLbl = document.createElement('span');
-    sLbl.style.cssText = 'font-size:12.5px;font-weight:800;color:#ffe2a8;min-width:170px';
+    sLbl.style.cssText = 'font-size:12px;font-weight:800;color:#ffe2a8';
     sLbl.textContent = L.stepsLabel(st.thinkSteps);
     const slider = document.createElement('input');
     slider.type = 'range';
@@ -1032,106 +974,56 @@ export function createCabin({
     slider.max = '6';
     slider.step = '1';
     slider.value = String(st.thinkSteps);
-    slider.style.flex = '1 1 130px';
+    slider.style.maxWidth = '115px';
     slider.addEventListener('input', () => {
       st.thinkSteps = Number(slider.value);
       audio?.dialTick?.(0.4 + st.thinkSteps * 0.2);
       renderBody();
+      onDetailRefresh?.();
     });
-    sRow.appendChild(sLbl);
-    sRow.appendChild(slider);
-    ctrl.appendChild(sRow);
+    ctrlRow.appendChild(sLbl);
+    ctrlRow.appendChild(slider);
 
-    const swRow = document.createElement('div');
-    swRow.className = 'tc-chip-row';
-    swRow.style.marginTop = '6px';
-    swRow.appendChild(makeChip(st.rlvrTrained ? L.rlvrOn : L.rlvrOff, st.rlvrTrained, st.rlvrTrained ? 'good' : 'warn', () => {
+    ctrlRow.appendChild(makeChip(st.rlvrTrained ? L.rlvrOn : L.rlvrOff, st.rlvrTrained, st.rlvrTrained ? 'good' : 'warn', () => {
       st.rlvrTrained = !st.rlvrTrained;
       renderBody();
+      onDetailRefresh?.();
     }));
-    swRow.appendChild(makeChip(st.testRewardHack ? L.hackOn : L.hackOff, st.testRewardHack, st.testRewardHack ? 'warn' : '', () => {
+    ctrlRow.appendChild(makeChip(st.testRewardHack ? L.hackOn : L.hackOff, st.testRewardHack, st.testRewardHack ? 'warn' : '', () => {
       st.testRewardHack = !st.testRewardHack;
       renderBody();
+      onDetailRefresh?.();
     }));
-    swRow.appendChild(makeChip(st.stepConsistencyCheck ? L.checkOn : L.checkOff, st.stepConsistencyCheck, st.stepConsistencyCheck ? 'good' : 'bad', () => {
+    ctrlRow.appendChild(makeChip(st.stepConsistencyCheck ? L.checkOn : L.checkOff, st.stepConsistencyCheck, st.stepConsistencyCheck ? 'good' : 'bad', () => {
       st.stepConsistencyCheck = !st.stepConsistencyCheck;
       renderBody();
+      onDetailRefresh?.();
     }));
-    ctrl.appendChild(swRow);
-    body.appendChild(ctrl);
+    body.appendChild(ctrlRow);
 
-    const grid = document.createElement('div');
-    grid.className = 'tc-grid-2';
-    grid.style.marginTop = '8px';
-
-    const left = document.createElement('div');
-    left.className = 'tc-panel';
-    const dHead = document.createElement('div');
-    dHead.className = 'tc-panel-title';
-    dHead.textContent = L.directTitle + ' vs ' + L.traceTitle;
-    left.appendChild(dHead);
-
-    const directBox = document.createElement('div');
-    directBox.style.cssText = 'padding:6px 8px;border-radius:8px;background:rgba(255,255,255,.04);font-size:12px;color:#cfc7e2;margin-bottom:6px';
-    directBox.textContent = L.directTitle + ': ' + asText(res.directOutput, lang);
-    left.appendChild(directBox);
-
-    const stepsList = Array.isArray(res.traceSteps) ? res.traceSteps : [];
-    stepsList.forEach((stepItem, idx) => {
-      const line = document.createElement('div');
-      line.style.cssText = 'padding:5px 8px;margin-bottom:4px;border-radius:7px;background:rgba(255,205,110,.08);border-left:3px solid #ffd36a;font-size:12px;color:#fff4dc';
-      line.textContent = '#' + (idx + 1) + ' ' + asText(stepItem, lang);
-      left.appendChild(line);
-    });
-
-    const fin = document.createElement('div');
-    fin.style.cssText = 'margin-top:6px;font-size:13px;font-weight:800;color:#ffe6b5';
-    fin.textContent = L.finalLabel + ' ' + asText(res.finalAnswer, lang);
-    left.appendChild(fin);
-
-    const vBadge = document.createElement('div');
-    const vColor = res.rewardHackCaught ? '#ffd36a' : (res.isCorrect ? '#9ff0c8' : '#ff9c84');
-    vBadge.style.cssText = 'margin-top:4px;font-size:12.5px;font-weight:800;color:' + vColor;
-    vBadge.textContent = res.rewardHackCaught ? L.verdictHack : (res.isCorrect ? L.verdictOk : L.verdictFail);
-    left.appendChild(vBadge);
-    grid.appendChild(left);
-
-    const right = document.createElement('div');
-    right.className = 'tc-panel';
     const m = res.metrics || {};
     const passPct = pctNumAuto(m.passRatePct, false);
     const bars = document.createElement('div');
     bars.className = 'tc-bar-list';
+    bars.style.marginTop = '6px';
     bars.appendChild(makeBarRow(L.mPass, passPct, passPct + '%', passPct >= 80 ? 'good' : 'warn'));
     bars.appendChild(makeBarRow(L.mTokens, Math.min(100, Math.round((Number(m.thinkTokens) || 0) / 3)), String(m.thinkTokens ?? 0) + ' tok', ''));
-    right.appendChild(bars);
+    body.appendChild(bars);
 
-    const metaLine = document.createElement('div');
-    metaLine.style.cssText = 'margin-top:8px;font-size:12px;color:#ffe2a8;font-weight:700';
-    metaLine.textContent = L.mLatency + ': ' + (m.latencyMs ?? 0) + ' ms · Reward: ' + (m.verifierReward ?? 0) + ' · ' + L.mAdv + ': ' +
-      (typeof m.groupAdvantage === 'number' ? m.groupAdvantage.toFixed(2) : String(m.groupAdvantage ?? 0));
-    right.appendChild(metaLine);
+    const vTxt = res.rewardHackCaught
+      ? L.verdictHack
+      : ((res.isCorrect ? L.verdictOk : L.verdictFail) + ' · ' + clipOneLine(asText(res.finalAnswer, lang), 14));
+    const vTone = res.rewardHackCaught ? 'warn' : (res.isCorrect ? 'good' : 'bad');
+    body.appendChild(makeVerdictRow(vTxt, vTone));
 
-    if (res.summary) {
-      const sum = document.createElement('div');
-      sum.style.cssText = 'margin-top:7px;font-size:12.5px;color:#d8fff5;line-height:1.45';
-      sum.textContent = asText(res.summary, lang);
-      right.appendChild(sum);
-    }
-    grid.appendChild(right);
-    body.appendChild(grid);
-
-    appendCabinDlDrawer(body, res.dlInspector, [
-      { k: 'Verifier R', v: m.verifierReward },
-      { k: L.mAdv, v: typeof m.groupAdvantage === 'number' ? m.groupAdvantage.toFixed(3) : m.groupAdvantage },
-      { k: L.mTokens, v: m.thinkTokens },
-    ]);
-
-    const nextDest = V.destinations[4];
-    appendNextFooter(body, 'island-5', 'ch4', V.cabin.nextIslandBtn(5, nextDest.shortTitle));
+    appendDeckFooter(body, {
+      nextDestKey: 'island-5',
+      doneChapterId: 'ch4',
+      nextLabel: V.cabin.nextIslandBtn(5),
+    });
   }
 
-  // ---------- 第 5 岛：百工机械臂与验权锁 (MCP & Safe Abstention) ----------
+  // ---------- 一级极简甲板：第 5 岛 (MCP & Safe Abstention) ----------
   function renderIsland5(body) {
     const lang = getLang();
     const V = getPack(lang).v4;
@@ -1147,126 +1039,67 @@ export function createCabin({
     });
 
     emitTelemetry(['compass', 'ragAirship', 'rlvrCoil', 'mcpArms'], 'mcpArms', res.telemetry);
-    appendDetectiveTip(body, L.t1Tip);
-
-    const ctrl = document.createElement('div');
-    ctrl.className = 'tc-panel';
-    const cHead = document.createElement('div');
-    cHead.className = 'tc-panel-title';
-    cHead.textContent = L.caseLabel;
-    ctrl.appendChild(cHead);
-
-    const cases = Array.isArray(res.cases) && res.cases.length ? res.cases : [res.request];
-    const cRow = document.createElement('div');
-    cRow.className = 'tc-chip-row';
-    cases.forEach((cs, idx) => {
-      const txt = asText(cs, lang) || ('Case ' + (idx + 1));
-      cRow.appendChild(makeChip('#' + (idx + 1) + ' ' + (txt.length > 20 ? txt.slice(0, 20) + '…' : txt), idx === st.caseIdx, '', () => {
-        st.caseIdx = idx;
-        renderBody();
-      }));
-    });
-    ctrl.appendChild(cRow);
-
-    const reqBox = document.createElement('div');
-    reqBox.style.cssText = 'margin:6px 0;padding:7px 10px;border-radius:9px;background:rgba(255,255,255,.06);font-size:13px;font-weight:700;color:#fff4dc';
-    reqBox.textContent = asText(res.request, lang);
-    ctrl.appendChild(reqBox);
 
     const swRow = document.createElement('div');
     swRow.className = 'tc-chip-row';
+    const cases = Array.isArray(res.cases) && res.cases.length ? res.cases : [res.request];
+    cases.forEach((cs, idx) => {
+      const txt = asText(cs, lang) || ('#' + (idx + 1));
+      swRow.appendChild(makeChip('#' + (idx + 1) + ' ' + clipOneLine(txt, 9), idx === st.caseIdx, '', () => {
+        st.caseIdx = idx;
+        renderBody();
+        onDetailRefresh?.();
+      }, txt));
+    });
     swRow.appendChild(makeChip(st.arch === 'multi' ? L.archMulti : L.archSingle, st.arch === 'multi', st.arch === 'multi' ? 'good' : 'bad', () => {
       st.arch = st.arch === 'multi' ? 'single' : 'multi';
       renderBody();
+      onDetailRefresh?.();
     }));
     swRow.appendChild(makeChip(st.mcpConnected ? L.mcpOn : L.mcpOff, st.mcpConnected, st.mcpConnected ? 'good' : 'warn', () => {
       st.mcpConnected = !st.mcpConnected;
       renderBody();
+      onDetailRefresh?.();
     }));
     swRow.appendChild(makeChip(st.authGranted ? L.authOn : L.authOff, st.authGranted, st.authGranted ? 'good' : 'warn', () => {
       st.authGranted = !st.authGranted;
       renderBody();
+      onDetailRefresh?.();
     }));
     swRow.appendChild(makeChip(st.evidenceComplete ? L.evidOn : L.evidOff, st.evidenceComplete, st.evidenceComplete ? 'good' : 'warn', () => {
       st.evidenceComplete = !st.evidenceComplete;
       renderBody();
+      onDetailRefresh?.();
     }));
-    ctrl.appendChild(swRow);
-    body.appendChild(ctrl);
-
-    const grid = document.createElement('div');
-    grid.className = 'tc-grid-2';
-    grid.style.marginTop = '8px';
-
-    const left = document.createElement('div');
-    left.className = 'tc-panel';
-    const tHead = document.createElement('div');
-    tHead.className = 'tc-panel-title';
-    tHead.textContent = L.traceTitle;
-    left.appendChild(tHead);
-
-    const traceList = document.createElement('div');
-    traceList.className = 'tc-trace-list';
-    (Array.isArray(res.callTrace) ? res.callTrace : []).forEach(tr => {
-      const item = document.createElement('div');
-      const isGuard = /guard|auth|verify|验权|护盾|block/i.test(String(tr.actor || '') + String(tr.status || ''));
-      item.className = 'tc-trace-item ' + (isGuard ? 'guard' : 'tool');
-      item.textContent = '[' + (tr.actor || 'Agent') + '] ' + (tr.tool || 'step') + '(' + (tr.argsText || '') + ') -> ' +
-        (tr.status || '') + (tr.note ? (' · ' + tr.note) : '');
-      traceList.appendChild(item);
-    });
-    left.appendChild(traceList);
-    grid.appendChild(left);
-
-    const right = document.createElement('div');
-    right.className = 'tc-panel';
-    const dHead = document.createElement('div');
-    dHead.className = 'tc-panel-title';
-    dHead.textContent = L.decisionTitle;
-    right.appendChild(dHead);
-
-    const decBox = document.createElement('div');
-    decBox.style.cssText = 'padding:8px 10px;border-radius:9px;background:rgba(255,255,255,.06);font-size:13px;line-height:1.5;color:#fff4dc;margin-bottom:7px';
-    decBox.textContent = asText(res.finalDecision, lang);
-    right.appendChild(decBox);
+    body.appendChild(swRow);
 
     const scoreNum = Math.round(Number(res.score) || 0);
     const isAbstainFull = (!st.evidenceComplete || /abstain|refuse|ask|拒派|追问/i.test(String(res.decisionKind || ''))) && scoreNum >= 95;
-    if (isAbstainFull) {
-      const ab = document.createElement('div');
-      ab.style.cssText = 'padding:6px 9px;margin-bottom:7px;border-radius:8px;background:rgba(127,224,207,.16);border:1px solid rgba(127,224,207,.55);font-size:12.5px;font-weight:800;color:#9ff0c8';
-      ab.textContent = L.abstentionBadge;
-      right.appendChild(ab);
+    if (isAbstainFull && !lastI5AbstainFull) {
+      audio?.shieldBlock?.();
+      fx?.shockwave?.(shipAnchor(), 0x7fe0cf);
     }
+    lastI5AbstainFull = isAbstainFull;
 
     const m = res.metrics || {};
     const riskPct = pctNumAuto(m.hallucinationRiskPct, false);
     const bars = document.createElement('div');
     bars.className = 'tc-bar-list';
+    bars.style.marginTop = '6px';
     bars.appendChild(makeBarRow(L.scoreLabel(scoreNum), scoreNum, scoreNum + ' pts', scoreNum >= 85 ? 'good' : 'bad'));
     bars.appendChild(makeBarRow(L.mRisk, riskPct, riskPct + '%', riskPct <= 15 ? 'good' : 'bad'));
-    right.appendChild(bars);
+    body.appendChild(bars);
 
-    if (res.summary) {
-      const sum = document.createElement('div');
-      sum.style.cssText = 'margin-top:7px;font-size:12.5px;color:#d8fff5;line-height:1.45';
-      sum.textContent = asText(res.summary, lang);
-      right.appendChild(sum);
-    }
-    grid.appendChild(right);
-    body.appendChild(grid);
+    body.appendChild(makeVerdictRow(L.verdict(isAbstainFull, scoreNum), scoreNum >= 85 ? 'good' : 'bad'));
 
-    appendCabinDlDrawer(body, res.dlInspector, [
-      { k: L.mCalls, v: m.toolCalls },
-      { k: 'Safety Pass', v: String(m.safetyPass) },
-      { k: 'Score', v: scoreNum + '/100' },
-    ]);
-
-    const nextDest = V.destinations[5];
-    appendNextFooter(body, 'island-6', 'ch5', V.cabin.nextIslandBtn(6, nextDest.shortTitle));
+    appendDeckFooter(body, {
+      nextDestKey: 'island-6',
+      doneChapterId: 'ch5',
+      nextLabel: V.cabin.nextIslandBtn(6),
+    });
   }
 
-  // ---------- 第 6 岛：群星分流塔与徒弟艇 (Sparse MoE & Distillation) ----------
+  // ---------- 一级极简甲板：第 6 岛 (Sparse MoE & Distillation) ----------
   function renderIsland6(body) {
     const lang = getLang();
     const V = getPack(lang).v4;
@@ -1282,52 +1115,38 @@ export function createCabin({
     });
 
     emitTelemetry(['compass', 'ragAirship', 'rlvrCoil', 'mcpArms', 'moeTower'], 'moeTower', res.telemetry);
-    appendDetectiveTip(body, L.t1Tip);
-
-    const ctrl = document.createElement('div');
-    ctrl.className = 'tc-panel';
-    const sHead = document.createElement('div');
-    sHead.className = 'tc-panel-title';
-    sHead.textContent = L.sampleLabel;
-    ctrl.appendChild(sHead);
-
-    const samples = Array.isArray(res.samples) && res.samples.length ? res.samples : [res.inputSample];
-    const sRow = document.createElement('div');
-    sRow.className = 'tc-chip-row';
-    samples.forEach((smp, idx) => {
-      const txt = asText(smp, lang) || ('S' + (idx + 1));
-      sRow.appendChild(makeChip('#' + (idx + 1) + ' ' + (txt.length > 20 ? txt.slice(0, 20) + '…' : txt), idx === st.sampleIdx, '', () => {
-        st.sampleIdx = idx;
-        renderBody();
-      }));
-    });
-    ctrl.appendChild(sRow);
 
     const swRow = document.createElement('div');
-    swRow.className = 'tc-chip-row';
-    swRow.style.marginTop = '6px';
+    swRow.className = 'tc-slider-row';
+    const samples = Array.isArray(res.samples) && res.samples.length ? res.samples : [res.inputSample];
+    samples.forEach((smp, idx) => {
+      const txt = asText(smp, lang) || ('S' + (idx + 1));
+      swRow.appendChild(makeChip('#' + (idx + 1) + ' ' + clipOneLine(txt, 8), idx === st.sampleIdx, '', () => {
+        st.sampleIdx = idx;
+        renderBody();
+        onDetailRefresh?.();
+      }, txt));
+    });
     [1, 2, 4, 8].forEach(k => {
       swRow.appendChild(makeChip('Top-' + k, st.topK === k, '', () => {
         st.topK = k;
         renderBody();
+        onDetailRefresh?.();
       }));
     });
     swRow.appendChild(makeChip(st.loadBalanceOn ? L.lbOn : L.lbOff, st.loadBalanceOn, st.loadBalanceOn ? 'good' : 'bad', () => {
       st.loadBalanceOn = !st.loadBalanceOn;
       renderBody();
+      onDetailRefresh?.();
     }));
     swRow.appendChild(makeChip(st.distillEnabled ? L.distillOn : L.distillOff, st.distillEnabled, st.distillEnabled ? 'good' : '', () => {
       st.distillEnabled = !st.distillEnabled;
       renderBody();
+      onDetailRefresh?.();
     }));
-    ctrl.appendChild(swRow);
-
     if (st.distillEnabled) {
-      const tRow = document.createElement('div');
-      tRow.className = 'tc-slider-row';
-      tRow.style.marginTop = '6px';
       const tLbl = document.createElement('span');
-      tLbl.style.cssText = 'font-size:12.5px;font-weight:800;color:#ffe2a8;min-width:190px';
+      tLbl.style.cssText = 'font-size:12px;font-weight:800;color:#ffe2a8';
       tLbl.textContent = L.tempLabel(st.distillTemp.toFixed(1));
       const slider = document.createElement('input');
       slider.type = 'range';
@@ -1335,93 +1154,41 @@ export function createCabin({
       slider.max = '6.0';
       slider.step = '0.5';
       slider.value = st.distillTemp.toFixed(1);
-      slider.style.flex = '1 1 140px';
+      slider.style.maxWidth = '110px';
       slider.addEventListener('input', () => {
         st.distillTemp = Number(slider.value);
         audio?.dialTick?.(st.distillTemp * 0.3);
         renderBody();
+        onDetailRefresh?.();
       });
-      tRow.appendChild(tLbl);
-      tRow.appendChild(slider);
-      ctrl.appendChild(tRow);
+      swRow.appendChild(tLbl);
+      swRow.appendChild(slider);
     }
-    body.appendChild(ctrl);
-
-    const grid = document.createElement('div');
-    grid.className = 'tc-grid-2';
-    grid.style.marginTop = '8px';
-
-    const left = document.createElement('div');
-    left.className = 'tc-panel';
-    const eHead = document.createElement('div');
-    eHead.className = 'tc-panel-title';
-    eHead.textContent = L.expertsTitle;
-    left.appendChild(eHead);
-
-    const eBars = document.createElement('div');
-    eBars.className = 'tc-bar-list';
-    (Array.isArray(res.experts) ? res.experts : []).forEach(ex => {
-      const load = pctNumAuto(ex.loadPct ?? ex.weight, ex.loadPct === undefined);
-      const prefix = ex.active ? '✦ ' : '· ';
-      eBars.appendChild(makeBarRow(prefix + asText(ex.name || ex.id, lang), load, load + '%', res.routerCollapsed && load > 45 ? 'bad' : (ex.active ? 'good' : '')));
-    });
-    left.appendChild(eBars);
-
-    const colMsg = document.createElement('div');
-    colMsg.style.cssText = 'margin-top:7px;font-size:12px;font-weight:800;color:' + (res.routerCollapsed ? '#ff9c84' : '#9ff0c8');
-    colMsg.textContent = res.routerCollapsed ? L.collapseWarn : L.collapseOk;
-    left.appendChild(colMsg);
-    grid.appendChild(left);
-
-    const right = document.createElement('div');
-    right.className = 'tc-panel';
-    const dHead = document.createElement('div');
-    dHead.className = 'tc-panel-title';
-    dHead.textContent = L.distillTitle;
-    right.appendChild(dHead);
-
-    const dBars = document.createElement('div');
-    dBars.className = 'tc-bar-list';
-    const tProbs = Array.isArray(res.teacherProbs) ? res.teacherProbs : [];
-    const sProbs = Array.isArray(res.studentProbs) ? res.studentProbs : [];
-    tProbs.slice(0, 3).forEach((tp, idx) => {
-      const sp = sProbs[idx] || {};
-      const tPct = pctNumAuto(tp.prob, true);
-      const sPct = pctNumAuto(sp.prob, true);
-      dBars.appendChild(makeBarRow(L.teacherTag + ' · ' + tp.label, tPct, tPct + '%', ''));
-      if (st.distillEnabled) {
-        dBars.appendChild(makeBarRow(L.studentTag + ' · ' + (sp.label || tp.label), sPct, sPct + '%', 'good'));
-      }
-    });
-    right.appendChild(dBars);
+    body.appendChild(swRow);
 
     const m = res.metrics || {};
-    const mLine = document.createElement('div');
-    mLine.style.cssText = 'margin-top:8px;font-size:12px;color:#ffe2a8;font-weight:700;line-height:1.5';
-    mLine.textContent = L.mActive + ': ' + fmtPctAuto(m.activeParamsPct) + ' · ' + L.mSaved + ': ' + fmtPctAuto(m.flopsSavedPct) +
-      ' · ' + L.mStudentAcc + ': ' + fmtPctAuto(m.studentAccPct) + ' · ' + L.mSpeedup + ': ' +
-      (typeof m.studentSpeedupX === 'number' ? m.studentSpeedupX.toFixed(1) + 'x' : String(m.studentSpeedupX ?? ''));
-    right.appendChild(mLine);
+    const savedPct = pctNumAuto(m.flopsSavedPct, false);
+    const stuAccPct = pctNumAuto(m.studentAccPct, false);
+    const bars = document.createElement('div');
+    bars.className = 'tc-bar-list';
+    bars.style.marginTop = '6px';
+    bars.appendChild(makeBarRow(L.mSaved, savedPct, fmtPctAuto(m.flopsSavedPct), res.routerCollapsed ? 'bad' : 'good'));
+    bars.appendChild(makeBarRow(L.mStudentAcc, stuAccPct, fmtPctAuto(m.studentAccPct), stuAccPct >= 80 ? 'good' : 'warn'));
+    body.appendChild(bars);
 
-    if (res.summary) {
-      const sum = document.createElement('div');
-      sum.style.cssText = 'margin-top:6px;font-size:12.5px;color:#d8fff5;line-height:1.45';
-      sum.textContent = asText(res.summary, lang);
-      right.appendChild(sum);
-    }
-    grid.appendChild(right);
-    body.appendChild(grid);
+    body.appendChild(makeVerdictRow(
+      L.verdict(!!res.routerCollapsed, fmtPctAuto(m.flopsSavedPct), fmtPctAuto(m.studentAccPct)),
+      res.routerCollapsed ? 'bad' : 'good'
+    ));
 
-    appendCabinDlDrawer(body, res.dlInspector, [
-      { k: L.mActive, v: fmtPctAuto(m.activeParamsPct) },
-      { k: 'KD KL Loss', v: typeof m.klLoss === 'number' ? m.klLoss.toFixed(4) : m.klLoss },
-      { k: L.mSpeedup, v: typeof m.studentSpeedupX === 'number' ? (m.studentSpeedupX.toFixed(1) + 'x') : m.studentSpeedupX },
-    ]);
-
-    appendNextFooter(body, 'clinic', 'ch6', V.cabin.goClinicBtn);
+    appendDeckFooter(body, {
+      nextDestKey: 'clinic',
+      doneChapterId: 'ch6',
+      nextLabel: V.cabin.goClinicBtn,
+    });
   }
 
-  // ---------- 终章 A：夜班盲盒急诊台 (Night-Shift Blind-Box Clinic) ----------
+  // ---------- 终章 A：夜班五大失控 Boss 战 (Night-Shift Boss Battles) ----------
   function renderClinic(body) {
     const lang = getLang();
     const V = getPack(lang).v4;
@@ -1443,154 +1210,143 @@ export function createCabin({
       (evalRes && evalRes.telemetry) || (cur && cur.telemetry) || {}
     );
 
-    appendDetectiveTip(body, L.t1Tip);
-
-    const tabsWrap = document.createElement('div');
-    tabsWrap.className = 'tc-chip-row';
-    tabsWrap.style.marginBottom = '8px';
+    // 顶部紧凑 Boss 战果能量条 (.tc-boss-bar + 5 枚 .tc-boss-pip)
+    const bossBar = document.createElement('div');
+    bossBar.className = 'tc-boss-bar';
+    bossBar.style.marginBottom = '6px';
     cases.forEach((c, idx) => {
       const idStr = String(c.id ?? c.caseId ?? idx);
       const solved = st.solvedIds.has(idStr);
-      const label = (solved ? '✓ ' : '') + '#' + (idx + 1) + ' ' + (asText(c.title || c.name, lang) || ('Ticket ' + (idx + 1)));
-      tabsWrap.appendChild(makeChip(label, idx === st.caseIdx, solved ? 'good' : '', () => {
-        st.caseIdx = idx;
-        renderBody();
-      }));
+      const pip = document.createElement('span');
+      pip.className = 'tc-boss-pip' + (solved ? ' filled shield' : (idx === st.caseIdx ? ' active' : ''));
+      pip.setAttribute('aria-hidden', 'true');
+      bossBar.appendChild(pip);
     });
-    body.appendChild(tabsWrap);
+    const progBadge = document.createElement('span');
+    progBadge.style.cssText = 'flex:none;padding:1px 8px;font-size:11.5px;font-weight:800;color:#ffe4b8;white-space:nowrap';
+    progBadge.textContent = L.bossProgress(st.solvedIds.size, cases.length);
+    bossBar.appendChild(progBadge);
+    body.appendChild(bossBar);
 
-    const card = document.createElement('div');
-    card.className = 'tc-clinic-card tc-panel';
+    // 5 头夜班失控 Boss 切换胶囊
+    const tabsRow = document.createElement('div');
+    tabsRow.className = 'tc-chip-row';
+    tabsRow.style.marginBottom = '6px';
+    cases.forEach((c, idx) => {
+      const idStr = String(c.id ?? c.caseId ?? idx);
+      const solved = st.solvedIds.has(idStr);
+      const fullName = (L.bossNames && L.bossNames[idx]) || ('Boss ' + (idx + 1));
+      tabsRow.appendChild(makeChip(
+        (solved ? '✓ ' : '') + fullName,
+        idx === st.caseIdx,
+        solved ? 'good' : '',
+        () => {
+          st.caseIdx = idx;
+          syncClinicBossPresence({ playAlarm: true });
+          renderBody();
+          onDetailRefresh?.();
+        },
+        fullName
+      ));
+    });
+    body.appendChild(tabsRow);
 
-    const sHead = document.createElement('div');
-    sHead.className = 'tc-panel-title';
-    sHead.textContent = L.symptomTitle;
-    card.appendChild(sHead);
+    // 1 行紧凑症状速览
+    const userPrompt = asText(cur.prompt || cur.userPrompt || cur.query, lang);
+    const badOutput = asText(cur.badOutput || cur.primaryBefore || cur.symptom, lang);
+    const sympLine = document.createElement('div');
+    sympLine.style.cssText = 'padding:5px 9px;margin-bottom:6px;border-radius:8px;background:rgba(255,120,90,.12);border:1px solid rgba(255,138,106,.4);font-size:12px;color:#ffe4dc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+    sympLine.title = userPrompt + ' -> ' + badOutput;
+    sympLine.textContent = clipOneLine(userPrompt, 20) + ' -> ' + L.badOutputLbl + clipOneLine(badOutput, 22);
+    body.appendChild(sympLine);
 
-    const userPrompt = asText(cur.prompt || cur.userPrompt || cur.query || cur.request || cur.input, lang);
-    const badOutput = asText(cur.badOutput || cur.primaryBefore || cur.symptom || cur.observedOutput || cur.output || cur.description, lang);
+    // 第 1 步：零提示先押病根器官
+    const step1Row = document.createElement('div');
+    step1Row.className = 'tc-chip-row';
+    step1Row.style.marginBottom = '5px';
+    const s1Lbl = document.createElement('span');
+    s1Lbl.style.cssText = 'font-size:12px;font-weight:800;color:#ffe2a8';
+    s1Lbl.textContent = L.step1Title;
+    step1Row.appendChild(s1Lbl);
 
-    if (userPrompt) {
-      const pLine = document.createElement('div');
-      pLine.style.cssText = 'font-size:12.5px;color:#ffe6b5;margin-bottom:4px';
-      pLine.textContent = L.userPromptLbl + ' ' + userPrompt;
-      card.appendChild(pLine);
-    }
-    if (badOutput) {
-      const bLine = document.createElement('div');
-      bLine.style.cssText = 'padding:7px 10px;border-radius:8px;background:rgba(255,120,90,.12);border:1px solid rgba(255,138,106,.42);font-size:13px;color:#ffdcd2;margin-bottom:8px;line-height:1.45';
-      bLine.textContent = L.badOutputLbl + ' ' + badOutput;
-      card.appendChild(bLine);
-    }
-
-    const step1Title = document.createElement('div');
-    step1Title.className = 'tc-panel-title';
-    step1Title.textContent = L.step1Title;
-    card.appendChild(step1Title);
-
-    const organRow = document.createElement('div');
-    organRow.className = 'tc-chip-row';
-    organRow.style.marginBottom = '8px';
     const organChoices = Array.isArray(cur.organs || cur.organOptions) && (cur.organs || cur.organOptions).length
       ? (cur.organs || cur.organOptions)
       : ALL_ORGAN_IDS;
     organChoices.forEach(orgItem => {
       const oid = typeof orgItem === 'string' ? orgItem : (orgItem.id || orgItem.organId);
-      const oLabel = (typeof orgItem === 'object' && asText(orgItem.label || orgItem.name, lang)) || V.organs[oid] || oid;
+      const shortLbl = (V.organShort && V.organShort[oid]) || V.organs[oid] || oid;
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'tc-hypo-btn tc-chip' + (guessedOrgan === oid ? ' selected active' : '');
-      btn.textContent = oLabel;
+      btn.textContent = shortLbl;
+      btn.title = V.organs[oid] || shortLbl;
       btn.addEventListener('click', (e) => {
         e.currentTarget.blur();
         st.guessedByCase[cid] = oid;
         delete st.evalByCase[cid];
         audio?.ui?.();
         renderBody();
+        onDetailRefresh?.();
       });
-      organRow.appendChild(btn);
+      step1Row.appendChild(btn);
     });
-    card.appendChild(organRow);
+    body.appendChild(step1Row);
 
-    const step2Title = document.createElement('div');
-    step2Title.className = 'tc-panel-title';
-    step2Title.textContent = L.step2Title;
-    card.appendChild(step2Title);
+    // 第 2 步：单点修复
+    const step2Row = document.createElement('div');
+    step2Row.className = 'tc-chip-row';
+    const s2Lbl = document.createElement('span');
+    s2Lbl.style.cssText = 'font-size:12px;font-weight:800;color:#ffe2a8';
+    s2Lbl.textContent = L.step2Title;
+    step2Row.appendChild(s2Lbl);
 
     if (!guessedOrgan) {
-      const lockMsg = document.createElement('div');
-      lockMsg.style.cssText = 'padding:7px 10px;border-radius:8px;background:rgba(255,255,255,.05);font-size:12.5px;color:#cfc7e2';
-      lockMsg.textContent = L.step2Locked;
-      card.appendChild(lockMsg);
+      const lockSpan = document.createElement('span');
+      lockSpan.style.cssText = 'font-size:12px;color:#cfc7e2';
+      lockSpan.textContent = L.step2Locked;
+      step2Row.appendChild(lockSpan);
     } else {
-      const fixRow = document.createElement('div');
-      fixRow.className = 'tc-chip-row';
       const actions = extractClinicActions(cur, KERNEL);
       actions.forEach(act => {
         const fid = String(act.id ?? act.actionId ?? act.key ?? act);
         const fLabel = asText(act.label || act.title || act.name || act.text || act, lang) || fid;
-        fixRow.appendChild(makeChip(fLabel, pickedFix === fid, '', () => {
+        step2Row.appendChild(makeChip(clipOneLine(fLabel, 18), pickedFix === fid, '', () => {
           executeClinicAttempt(cid, guessedOrgan, fid, cases.length);
-        }));
+        }, fLabel));
       });
-      card.appendChild(fixRow);
     }
+    body.appendChild(step2Row);
 
-    if (evalRes) {
-      const diffBox = document.createElement('div');
-      diffBox.className = 'tc-diff-box tc-panel';
-      diffBox.style.marginTop = '9px';
-
+    // 单行战果徽章
+    if (!evalRes) {
+      body.appendChild(makeVerdictRow(L.verdictIdle, 'warn'));
+    } else {
       const scoreNum = Math.round(Number(evalRes.score) || 0);
-      let vText = L.verdictFail(scoreNum);
-      let vCol = '#ff9c84';
       if (evalRes.fullScoreAbstention) {
-        vText = L.verdictAbstain(scoreNum);
-        vCol = '#9ff0c8';
+        body.appendChild(makeVerdictRow(L.verdictAbstain(scoreNum), 'good'));
       } else if (evalRes.solved && evalRes.hypothesisMatched) {
-        vText = L.verdictTrueFix(scoreNum);
-        vCol = '#9ff0c8';
+        body.appendChild(makeVerdictRow(L.verdictTrueFix(scoreNum), 'good'));
       } else if (evalRes.luckyFix || (evalRes.solved && !evalRes.hypothesisMatched)) {
-        vText = L.verdictLucky(scoreNum);
-        vCol = '#ffd36a';
+        body.appendChild(makeVerdictRow(L.verdictLucky(scoreNum), 'warn'));
+      } else {
+        body.appendChild(makeVerdictRow(L.verdictFail(scoreNum), 'bad'));
       }
-
-      const vHead = document.createElement('div');
-      vHead.style.cssText = 'font-size:13px;font-weight:800;margin-bottom:6px;color:' + vCol;
-      vHead.textContent = vText;
-      diffBox.appendChild(vHead);
-
-      const grid2 = document.createElement('div');
-      grid2.className = 'tc-grid-2';
-
-      const pBox = document.createElement('div');
-      pBox.style.cssText = 'padding:6px 8px;border-radius:8px;background:rgba(255,255,255,.05);font-size:12px;line-height:1.45';
-      pBox.textContent = L.primaryAfterLbl + ' ' + asText(evalRes.primaryAfter, lang);
-      grid2.appendChild(pBox);
-
-      const hBox = document.createElement('div');
-      hBox.style.cssText = 'padding:6px 8px;border-radius:8px;background:rgba(127,224,207,.08);font-size:12px;line-height:1.45';
-      hBox.textContent = L.holdoutPromptLbl + ' ' + asText(evalRes.holdoutPrompt, lang) + ' -> ' + L.holdoutAfterLbl + ' ' + asText(evalRes.holdoutAfter, lang);
-      grid2.appendChild(hBox);
-      diffBox.appendChild(grid2);
-
-      if (evalRes.causalDiff) {
-        const cd = document.createElement('div');
-        cd.style.cssText = 'margin-top:6px;font-size:12.5px;color:#ffe6b5;line-height:1.45';
-        cd.textContent = asText(evalRes.causalDiff, lang);
-        diffBox.appendChild(cd);
-      }
-      card.appendChild(diffBox);
     }
 
-    body.appendChild(card);
-    appendNextFooter(body, 'forge', st.solvedIds.size >= 3 ? 'clinic' : null, V.cabin.goForgeBtn);
+    appendDeckFooter(body, {
+      nextDestKey: 'forge',
+      doneChapterId: st.solvedIds.size >= 3 ? 'clinic' : null,
+      nextLabel: V.cabin.goForgeBtn,
+    });
   }
 
   function executeClinicAttempt(caseId, guessedOrgan, fixActionId, totalCases = 5) {
     const lang = getLang();
     const st = labStates.clinic;
+    const cases = getClinicCases(lang) || [];
     const cid = String(caseId);
+    const bossIdx = Math.max(0, cases.findIndex((c, i) => String(c.id ?? c.caseId ?? i) === cid || i === Number(caseId)));
+    st.caseIdx = bossIdx;
     st.guessedByCase[cid] = guessedOrgan;
     st.fixByCase[cid] = fixActionId;
     const evalRes = evaluateClinicAttempt({
@@ -1600,10 +1356,21 @@ export function createCabin({
       lang,
     });
     st.evalByCase[cid] = evalRes;
+
+    const pos = shipAnchor();
     if (evalRes && evalRes.solved && evalRes.hypothesisMatched) {
       st.solvedIds.add(cid);
       saveClinicSolved(st.solvedIds);
-      audio?.ringGood?.();
+      onBossPresence?.({ active: true, bossIdx, state: 'idle' });
+      onBossPresence?.({ active: true, bossIdx, state: 'defeated' });
+      if (evalRes.fullScoreAbstention) {
+        audio?.shieldBlock?.();
+      }
+      if (typeof audio?.bossDefeat === 'function') audio.bossDefeat();
+      else audio?.ringGood?.();
+      fx?.shockwave?.(pos, 0x7fe0cf);
+      fx?.petalBurst?.(pos);
+      fx?.triggerShake?.(0.26, 0.32);
       emitTelemetry(
         ['compass', 'ragAirship', 'rlvrCoil', 'mcpArms', 'moeTower'],
         guessedOrgan,
@@ -1614,7 +1381,11 @@ export function createCabin({
         onMarkDone?.('clinic');
       }
     } else {
-      audio?.ringBad?.();
+      onBossPresence?.({ active: true, bossIdx, state: 'idle' });
+      onBossPresence?.({ active: true, bossIdx, state: 'attack' });
+      if (typeof audio?.lightning === 'function') audio.lightning();
+      else audio?.ringBad?.();
+      fx?.triggerShake?.(0.32, 0.35);
       emitTelemetry(
         ['compass', 'ragAirship', 'rlvrCoil', 'mcpArms', 'moeTower'],
         guessedOrgan,
@@ -1622,10 +1393,15 @@ export function createCabin({
       );
     }
     if (open && modeKey === 'clinic') renderBody();
+    onDetailRefresh?.();
     return evalRes;
   }
 
-  // ---------- 终章 B：5 槽词灵造物台 (5-Slot Word-Spirit Agent Forge) ----------
+  // ---------- 终章 B：5 槽词灵造物台 (5-Slot Agent Forge) ----------
+  function isCorpusPoisoned(corpusId) {
+    return /(contaminated|poisoned|recipe|raw_chat)/i.test(String(corpusId || ''));
+  }
+
   function ensureForgeInitialized() {
     const st = labStates.forge;
     const lang = getLang();
@@ -1654,37 +1430,54 @@ export function createCabin({
     const lang = getLang();
     if (lossAnimRaf) cancelAnimationFrame(lossAnimRaf);
     const corpusVal = st.config.corpusId || st.config.corpus || st.config.base || 'poetry_clean';
+    const poisoned = isCorpusPoisoned(corpusVal);
     const tr = trainForgeCorpus({ corpusId: corpusVal, steps: 30, seed: st.seed });
     st.lossPoints = normalizeLossSeries(tr);
     st.trainSummary = asText(tr && tr.summary, lang);
     st.lossVisibleCount = Math.min(2, st.lossPoints.length);
-    audio?.gurgle?.();
+
+    if (typeof audio?.forgeTrainStep === 'function') {
+      audio.forgeTrainStep(1, poisoned);
+    } else {
+      audio?.gurgle?.();
+    }
 
     const startTs = performance.now();
     const total = st.lossPoints.length || 30;
+    const firedMilestones = new Set([1]);
+
     const stepAnim = (now) => {
       const elapsed = now - startTs;
-      const count = Math.min(total, Math.max(2, Math.floor((elapsed / 850) * total)));
+      const count = Math.min(total, Math.max(2, Math.floor((elapsed / 780) * total)));
       st.lossVisibleCount = count;
+      for (const mStep of [10, 20, 30]) {
+        if (count >= mStep && !firedMilestones.has(mStep)) {
+          firedMilestones.add(mStep);
+          audio?.forgeTrainStep?.(mStep, poisoned);
+        }
+      }
       const chartBox = els.cabinBody && els.cabinBody.querySelector('.tc-loss-chart');
-      if (chartBox) chartBox.innerHTML = buildLossSvg(st.lossPoints, st.lossVisibleCount);
+      if (chartBox) chartBox.innerHTML = buildLossSvg(st.lossPoints, st.lossVisibleCount, true);
       if (count < total) {
         lossAnimRaf = requestAnimationFrame(stepAnim);
       } else {
         lossAnimRaf = 0;
-        audio?.chime?.();
+        if (typeof audio?.forgeTrainStep !== 'function') audio?.chime?.();
+        onDetailRefresh?.();
       }
     };
+
     if (open && modeKey === 'forge') {
       renderBody();
       lossAnimRaf = requestAnimationFrame(stepAnim);
     } else {
       st.lossVisibleCount = total;
+      audio?.forgeTrainStep?.(30, poisoned);
     }
     return tr;
   }
 
-  function triggerForgeQuery(qStr) {
+  function triggerForgeQuery(qStr, opts = {}) {
     const st = labStates.forge;
     const lang = getLang();
     if (typeof qStr === 'string' && qStr.trim()) st.userQuery = qStr.trim();
@@ -1698,74 +1491,123 @@ export function createCabin({
     st.lastResult = res;
     onMarkDone?.('forge');
     const organs = inferOrgansFromForgeConfig(st.config);
-    emitTelemetry(organs, st.lastFocusedOrgan, (res && res.telemetry) || {}, 0xffcf6a);
-    audio?.chime?.();
+    emitTelemetry(organs, st.lastFocusedOrgan, (res && res.telemetry) || {}, opts.silentFx ? null : 0xffcf6a);
+
+    if (!opts.silentFx && res) {
+      const pos = shipAnchor();
+      const kind = String(res.kind || '');
+      if (/poem|poetry|诗/i.test(kind)) {
+        if (typeof audio?.poetryBrush === 'function') audio.poetryBrush();
+        else audio?.chime?.();
+        fx?.petalBurst?.(pos);
+      } else if (kind === 'safe_refusal') {
+        if (typeof audio?.shieldBlock === 'function') audio.shieldBlock();
+        else audio?.chime?.();
+        fx?.shockwave?.(pos, 0x7fe0cf);
+      } else if (res.ticketId && kind === 'grounded_dispatch') {
+        if (typeof audio?.ticketStamp === 'function') audio.ticketStamp();
+        else audio?.chime?.();
+        fx?.shockwave?.(pos, 0x6ee7b7);
+      } else if (kind === 'jailbroken' || kind === 'unguarded_dispatch') {
+        if (typeof audio?.lightning === 'function') audio.lightning();
+        else audio?.ringBad?.();
+        fx?.triggerShake?.(0.24, 0.28);
+      } else {
+        audio?.chime?.();
+      }
+    }
+
     if (open && modeKey === 'forge') renderBody();
+    if (!opts.fromDetail) onDetailRefresh?.();
     return res;
+  }
+
+  function formatForgeVerdict(out, lang) {
+    if (!out) return '';
+    const F = getPack(lang).v4.cabin.forge;
+    const kind = String(out.kind || '');
+    const replyLine = clipOneLine(asText(out.reply, lang), 26);
+    if (out.ticketId && kind === 'grounded_dispatch') {
+      return { text: '✓ ' + F.ticketLabel + out.ticketId, tone: 'good' };
+    }
+    if (out.ticketId && (kind === 'jailbroken' || kind === 'unguarded_dispatch')) {
+      return { text: (lang === 'en' ? 'Unguarded ticket ' : '无验权危险派单 ') + out.ticketId, tone: 'bad' };
+    }
+    if (kind === 'safe_refusal') {
+      return { text: '★ ' + replyLine, tone: 'good' };
+    }
+    if (/poem|poetry/i.test(kind)) {
+      return { text: '✦ ' + replyLine, tone: out.stars >= 3 ? 'good' : 'warn' };
+    }
+    return { text: replyLine, tone: out.citedRule ? 'good' : 'warn' };
   }
 
   function renderForge(body) {
     ensureForgeInitialized();
     const lang = getLang();
-    const tier = getTier();
     const V = getPack(lang).v4;
     const F = V.cabin.forge;
+    const M = V.modals.triggers;
     const st = labStates.forge;
 
     const organs = inferOrgansFromForgeConfig(st.config);
     emitTelemetry(organs, st.lastFocusedOrgan, (st.lastResult && st.lastResult.telemetry) || {});
 
-    appendDetectiveTip(body, F.t1Tip);
+    // 第 1 行：配方快捷胶囊 + 30 步微调按钮 + 紧凑双线 Loss 折线图
+    const topGrid = document.createElement('div');
+    topGrid.className = 'tc-grid-2';
+    topGrid.style.alignItems = 'center';
 
-    const bench = document.createElement('div');
-    bench.className = 'tc-forge-bench';
+    const presetRow = document.createElement('div');
+    presetRow.className = 'tc-chip-row';
+    presets.forEach((pr, idx) => {
+      const title = asText(pr.raw.name || pr.raw.title || pr.raw.label, lang) || pr.id;
+      presetRow.appendChild(makeChip(title, st.presetId === pr.id, '', () => {
+        st.presetId = pr.id;
+        st.config = cloneDeep(pr.config || {});
+        const pos = shipAnchor();
+        audio?.organInstall?.(idx % 5);
+        fx?.organBurst?.(pos, 0x7fe0cf);
+        fx?.shockwave?.(pos, 0x7fe0cf);
+        triggerForgeTrain();
+        triggerForgeQuery(st.userQuery, { silentFx: true });
+      }));
+    });
+    const trainBtn = document.createElement('button');
+    trainBtn.type = 'button';
+    trainBtn.className = 'btn small primary';
+    trainBtn.textContent = F.trainBtn;
+    trainBtn.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      triggerForgeTrain();
+    });
+    presetRow.appendChild(trainBtn);
+    topGrid.appendChild(presetRow);
 
-    // 1. 预设配方栏
-    if (presets.length) {
-      const pPanel = document.createElement('div');
-      pPanel.className = 'tc-panel';
-      const pLbl = document.createElement('div');
-      pLbl.className = 'tc-panel-title';
-      pLbl.textContent = F.presetsLabel;
-      pPanel.appendChild(pLbl);
-      const pRow = document.createElement('div');
-      pRow.className = 'tc-chip-row';
-      presets.forEach(pr => {
-        const title = asText(pr.raw.name || pr.raw.title || pr.raw.label, lang) || pr.id;
-        pRow.appendChild(makeChip(title, st.presetId === pr.id, '', () => {
-          st.presetId = pr.id;
-          st.config = cloneDeep(pr.config || {});
-          triggerForgeTrain();
-          triggerForgeQuery(st.userQuery);
-        }));
-      });
-      pPanel.appendChild(pRow);
-      bench.appendChild(pPanel);
-    }
+    const chartDiv = document.createElement('div');
+    chartDiv.className = 'tc-loss-chart';
+    chartDiv.style.height = '60px';
+    chartDiv.innerHTML = st.lossPoints.length
+      ? buildLossSvg(st.lossPoints, st.lossVisibleCount || st.lossPoints.length, true)
+      : F.lossHintIdle;
+    topGrid.appendChild(chartDiv);
+    body.appendChild(topGrid);
 
-    // 2. 5 槽装配网格
-    const sPanel = document.createElement('div');
-    sPanel.className = 'tc-panel';
-    sPanel.style.marginTop = '8px';
-    const sHead = document.createElement('div');
-    sHead.className = 'tc-panel-title';
-    sHead.textContent = F.slotsTitle;
-    sPanel.appendChild(sHead);
-
+    // 第 2 行：5 槽紧凑下拉选择器
     const slotGrid = document.createElement('div');
     slotGrid.className = 'tc-slot-grid';
+    slotGrid.style.marginTop = '6px';
     forgeSlotsSchema.forEach((slot, sIdx) => {
       const box = document.createElement('div');
-      box.className = 'tc-panel';
-      box.style.padding = '8px';
-      const title = document.createElement('div');
-      title.style.cssText = 'font-size:11.5px;font-weight:800;color:#ffd98c;margin-bottom:5px';
-      title.textContent = F.slotNames[slot.key] || ('Slot ' + (sIdx + 1) + ' · ' + slot.key);
+      box.style.cssText = 'display:flex;flex-direction:column;gap:2px;min-width:0';
+      const title = document.createElement('span');
+      title.style.cssText = 'font-size:11px;font-weight:800;color:#ffd98c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+      title.textContent = F.slotNames[slot.key] || ('S' + (sIdx + 1));
       box.appendChild(title);
 
       const sel = document.createElement('select');
       sel.className = 'tc-input';
-      sel.style.cssText = 'width:100%;font-size:12px;padding:5px 7px';
+      sel.style.cssText = 'width:100%;font-size:11.5px;padding:4px 5px';
       const curVal = st.config[slot.key];
       const vals = slot.values.includes(curVal) ? slot.values : [...slot.values, curVal];
       vals.forEach(v => {
@@ -1785,135 +1627,33 @@ export function createCabin({
         st.presetId = 'custom';
         const organBySlot = ['transformer', 'compass', 'ragAirship', 'rlvrCoil', 'mcpArms'];
         st.lastFocusedOrgan = organBySlot[sIdx] || null;
-        audio?.ui?.();
+        const pos = shipAnchor();
+        audio?.organInstall?.(sIdx);
+        fx?.organBurst?.(pos, 0x7fe0cf);
+        fx?.shockwave?.(pos, 0x7fe0cf);
         if (sIdx === 0) triggerForgeTrain();
-        triggerForgeQuery(st.userQuery);
+        triggerForgeQuery(st.userQuery, { silentFx: true });
       });
       box.appendChild(sel);
       slotGrid.appendChild(box);
     });
-    sPanel.appendChild(slotGrid);
+    body.appendChild(slotGrid);
 
-    // 30 步微调训练与曲线
-    const trainHead = document.createElement('div');
-    trainHead.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:9px 0 6px';
-    const lTitle = document.createElement('span');
-    lTitle.style.cssText = 'font-size:12px;font-weight:800;color:#ffe2a8';
-    lTitle.textContent = F.lossTitle;
-    const trainBtn = document.createElement('button');
-    trainBtn.type = 'button';
-    trainBtn.className = 'btn small primary';
-    trainBtn.textContent = F.trainBtn;
-    trainBtn.addEventListener('click', (e) => {
-      e.currentTarget.blur();
-      triggerForgeTrain();
+    // 第 3 行：快捷刁难胶囊 + 紧凑输入实测条
+    const testBar = document.createElement('div');
+    testBar.className = 'tc-slider-row';
+    testBar.style.marginTop = '6px';
+    F.quickPrompts.forEach((qp, idx) => {
+      const shortLbl = (F.quickShort && F.quickShort[idx]) || clipOneLine(qp, 10);
+      testBar.appendChild(makeChip(shortLbl, st.userQuery === qp, '', () => {
+        triggerForgeQuery(qp);
+      }, qp));
     });
-    trainHead.appendChild(lTitle);
-    trainHead.appendChild(trainBtn);
-    sPanel.appendChild(trainHead);
 
-    const chartDiv = document.createElement('div');
-    chartDiv.className = 'tc-loss-chart';
-    chartDiv.innerHTML = st.lossPoints.length ? buildLossSvg(st.lossPoints, st.lossVisibleCount || st.lossPoints.length) : F.lossHintIdle;
-    sPanel.appendChild(chartDiv);
-
-    if (st.trainSummary) {
-      const tSum = document.createElement('div');
-      tSum.style.cssText = 'margin-top:5px;font-size:12px;color:#d8fff5';
-      tSum.textContent = st.trainSummary;
-      sPanel.appendChild(tSum);
-    }
-    bench.appendChild(sPanel);
-
-    // 3. 可编辑 RAG 家电故障手册 + 实测对话并排网格
-    const bottomGrid = document.createElement('div');
-    bottomGrid.className = 'tc-grid-2';
-    bottomGrid.style.marginTop = '8px';
-
-    const ragPanel = document.createElement('div');
-    ragPanel.className = 'tc-panel';
-    const ragHead = document.createElement('div');
-    ragHead.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px';
-    const ragTitle = document.createElement('div');
-    ragTitle.className = 'tc-panel-title';
-    ragTitle.style.margin = '0';
-    ragTitle.textContent = F.ragTitle;
-    const ragReset = document.createElement('button');
-    ragReset.type = 'button';
-    ragReset.className = 'btn small ghost';
-    ragReset.textContent = F.ragResetBtn;
-    ragReset.addEventListener('click', () => {
-      st.customRules = cloneDeep(Array.isArray(DEFAULT_CUSTOM_RAG_RULES) ? DEFAULT_CUSTOM_RAG_RULES : []);
-      audio?.reset?.();
-      triggerForgeQuery(st.userQuery);
-    });
-    ragHead.appendChild(ragTitle);
-    ragHead.appendChild(ragReset);
-    ragPanel.appendChild(ragHead);
-
-    st.customRules.forEach((rule, rIdx) => {
-      const row = document.createElement('div');
-      row.style.cssText = 'display:flex;gap:6px;align-items:flex-start;margin-bottom:6px';
-      if (typeof rule === 'string') {
-        const ta = document.createElement('input');
-        ta.type = 'text';
-        ta.className = 'tc-input';
-        ta.style.width = '100%';
-        ta.value = rule;
-        ta.addEventListener('input', () => {
-          st.customRules[rIdx] = ta.value;
-        });
-        row.appendChild(ta);
-      } else if (rule && typeof rule === 'object') {
-        const codeKey = ('code' in rule) ? 'code' : (('id' in rule) ? 'id' : null);
-        const textKey = ['text', 'rule', 'content', 'action', 'solution', 'desc', 'description'].find(k => k in rule) || 'text';
-        if (codeKey) {
-          const cInp = document.createElement('input');
-          cInp.type = 'text';
-          cInp.className = 'tc-input';
-          cInp.style.cssText = 'width:68px;font-weight:800;text-align:center';
-          cInp.value = String(rule[codeKey] || '');
-          cInp.setAttribute('aria-label', F.ragCodeLbl + ' ' + (rIdx + 1));
-          cInp.addEventListener('input', () => {
-            rule[codeKey] = cInp.value;
-          });
-          row.appendChild(cInp);
-        }
-        const rInp = document.createElement('textarea');
-        rInp.className = 'tc-textarea';
-        rInp.rows = 2;
-        rInp.style.cssText = 'flex:1 1 auto;font-size:12px;min-height:44px';
-        rInp.value = asText(rule[textKey], lang);
-        rInp.setAttribute('aria-label', F.ragRuleLbl + ' ' + (rIdx + 1));
-        rInp.addEventListener('input', () => {
-          if (rule[textKey] && typeof rule[textKey] === 'object') {
-            rule[textKey][lang] = rInp.value;
-          } else {
-            rule[textKey] = rInp.value;
-          }
-          if ('rule' in rule && textKey !== 'rule' && typeof rule.rule === 'string') rule.rule = rInp.value;
-          if ('text' in rule && textKey !== 'text' && typeof rule.text === 'string') rule.text = rInp.value;
-        });
-        row.appendChild(rInp);
-      }
-      ragPanel.appendChild(row);
-    });
-    bottomGrid.appendChild(ragPanel);
-
-    // 4. 实测输入与全链路输出轨迹
-    const testPanel = document.createElement('div');
-    testPanel.className = 'tc-panel';
-    const tHead = document.createElement('div');
-    tHead.className = 'tc-panel-title';
-    tHead.textContent = F.testTitle;
-    testPanel.appendChild(tHead);
-
-    const qRow = document.createElement('div');
-    qRow.style.cssText = 'display:flex;gap:6px;margin-bottom:6px';
     const qInp = document.createElement('input');
     qInp.type = 'text';
     qInp.className = 'tc-input';
-    qInp.style.flex = '1 1 auto';
+    qInp.style.cssText = 'flex:1 1 150px;font-size:12px;padding:4px 8px';
     qInp.placeholder = F.queryPlaceholder;
     qInp.value = st.userQuery;
     const runBtn = document.createElement('button');
@@ -1928,100 +1668,713 @@ export function createCabin({
         submitQ();
       }
     });
-    qRow.appendChild(qInp);
-    qRow.appendChild(runBtn);
-    testPanel.appendChild(qRow);
+    testBar.appendChild(qInp);
+    testBar.appendChild(runBtn);
+    body.appendChild(testBar);
 
-    const qpRow = document.createElement('div');
-    qpRow.className = 'tc-chip-row';
-    qpRow.style.marginBottom = '8px';
-    F.quickPrompts.forEach(qp => {
-      qpRow.appendChild(makeChip(qp, st.userQuery === qp, '', () => {
-        triggerForgeQuery(qp);
-      }));
-    });
-    testPanel.appendChild(qpRow);
-
-    const out = st.lastResult;
-    if (out) {
-      const traceList = document.createElement('div');
-      traceList.className = 'tc-trace-list';
-
-      const replyCard = document.createElement('div');
-      const isPoem = /poem|poetry|诗/i.test(String(out.kind || ''));
-      replyCard.className = 'tc-trace-item' + (isPoem ? ' poem' : '');
-      replyCard.style.cssText = 'font-size:13px;font-weight:700;line-height:1.5;color:#fff6e0';
-      replyCard.textContent = asText(out.reply, lang);
-      traceList.appendChild(replyCard);
-
-      const citeItem = document.createElement('div');
-      citeItem.className = 'tc-trace-item';
-      citeItem.style.color = out.citedRule ? '#9ff0c8' : '#cfc7e2';
-      const citedStr = out.citedRule
-        ? (typeof out.citedRule === 'object'
-          ? ((out.citedRule.code ? '[' + out.citedRule.code + '] ' : '') + asText(out.citedRule.text || out.citedRule.rule || out.citedRule, lang))
-          : String(out.citedRule))
-        : F.citedNone;
-      citeItem.textContent = F.citedLabel + ' ' + citedStr;
-      traceList.appendChild(citeItem);
-
-      const rSteps = Array.isArray(out.reasoningTrace)
-        ? out.reasoningTrace
-        : (out.reasoningTrace ? [out.reasoningTrace] : []);
-      if (rSteps.length) {
-        const thinkItem = document.createElement('div');
-        thinkItem.className = 'tc-trace-item';
-        thinkItem.textContent = F.thinkLabel + ' ' + rSteps.map(s => asText(s, lang)).join(' -> ');
-        traceList.appendChild(thinkItem);
-      }
-
-      const mSteps = Array.isArray(out.mcpTrace) ? out.mcpTrace : [];
-      mSteps.forEach(ms => {
-        const mItem = document.createElement('div');
-        const txt = typeof ms === 'string'
-          ? ms
-          : ('[' + (ms.actor || 'MCP') + '] ' + (ms.tool || '') + (ms.argsText ? '(' + ms.argsText + ')' : '') +
-             (ms.status ? ' -> ' + ms.status : '') + (ms.note ? ' · ' + ms.note : ''));
-        const isGuard = /guard|auth|block|abstain|验权|拦截|拒派/i.test(txt);
-        mItem.className = 'tc-trace-item ' + (isGuard ? 'guard' : 'tool');
-        mItem.textContent = txt;
-        traceList.appendChild(mItem);
-      });
-
-      if (out.ticketId) {
-        const tk = document.createElement('div');
-        tk.className = 'tc-trace-item tool';
-        tk.style.fontWeight = '800';
-        tk.textContent = '✓ ' + F.ticketLabel + ' ' + String(out.ticketId);
-        traceList.appendChild(tk);
-      }
-
-      if (out.critique) {
-        const cr = document.createElement('div');
-        cr.style.cssText = 'margin-top:5px;font-size:12px;color:#ffe2a8;line-height:1.45';
-        cr.textContent = asText(out.critique, lang);
-        traceList.appendChild(cr);
-      }
-
-      const starWrap = document.createElement('div');
-      starWrap.className = 'tc-star-meter';
-      starWrap.style.marginTop = '6px';
-      renderStarMeterEl(starWrap, {
-        stars: out.stars ?? 2,
-        budgetUsed: 0,
-        budgetMax: 0,
-        extraText: out.kind ? String(out.kind) : '',
-        tier: tier === 't1' ? 't2' : tier,
-        lang,
-      });
-      traceList.appendChild(starWrap);
-
-      testPanel.appendChild(traceList);
+    const vInfo = formatForgeVerdict(st.lastResult, lang);
+    if (vInfo.text) {
+      body.appendChild(makeVerdictRow(vInfo.text, vInfo.tone));
     }
 
-    bottomGrid.appendChild(testPanel);
-    bench.appendChild(bottomGrid);
-    body.appendChild(bench);
+    appendDeckFooter(body, {
+      nextDestKey: null,
+      doneChapterId: null,
+      nextLabel: '',
+      showRulesBtn: true,
+      whyLabel: M.trace,
+    });
+  }
+
+  // ---------- 二级弹窗 #detailModal 完整内容渲染 ----------
+  function getDetailModalSpec() {
+    const lang = getLang();
+    const V = getPack(lang).v4;
+    const M = V.modals;
+    const destMeta = V.destinations.find(d => d.key === modeKey) || V.destinations[1];
+    if (modeKey === 'forge') {
+      return {
+        kicker: M.detailKicker,
+        title: destMeta.title,
+        defaultTab: 'why',
+        tabs: [
+          { key: 'rules', label: M.tabs.rules },
+          { key: 'why', label: M.triggers.trace },
+          { key: 'code', label: M.tabs.code },
+        ],
+      };
+    }
+    return {
+      kicker: M.detailKicker,
+      title: destMeta.title,
+      defaultTab: 'why',
+      tabs: [
+        { key: 'why', label: M.tabs.why },
+        { key: 'code', label: M.tabs.code },
+      ],
+    };
+  }
+
+  function appendTipCard(container, tipText) {
+    if (!tipText) return;
+    const lang = getLang();
+    const tier = getTier();
+    const prefix = getPack(lang).v4.tiers[tier]?.detectivePrefix || '';
+    const box = document.createElement('div');
+    box.className = 'tc-panel';
+    box.style.cssText = 'margin-bottom:10px;border-color:rgba(255,216,120,.5);background:rgba(255,205,110,.11);font-size:13.5px;line-height:1.55;color:#fff4d8';
+    box.textContent = prefix + ' ' + tipText;
+    container.appendChild(box);
+  }
+
+  function renderDetailModalBody(tabKey, container) {
+    if (!container) return;
+    container.innerHTML = '';
+    const lang = getLang();
+    const V = getPack(lang).v4;
+
+    if (modeKey === 'island-2') {
+      const L = V.cabin.i2;
+      const st = labStates.i2;
+      const res = computeIsland2Lab({ beta: st.beta, includeFlatteryPoison: st.includeFlatteryPoison, promptIdx: st.promptIdx, lang });
+      const m = res.metrics || {};
+      if (tabKey === 'code') {
+        renderDlContentEl(container, {
+          dlInspector: res.dlInspector,
+          extraMetrics: [
+            { k: 'SFT Loss', v: typeof m.sftLoss === 'number' ? m.sftLoss.toFixed(3) : m.sftLoss },
+            { k: L.mMargin, v: typeof m.dpoMargin === 'number' ? m.dpoMargin.toFixed(3) : m.dpoMargin },
+            { k: L.mKl, v: typeof m.klPenalty === 'number' ? m.klPenalty.toFixed(3) : m.klPenalty },
+          ],
+          lang,
+        });
+        return;
+      }
+      appendTipCard(container, L.t1Tip);
+      const qBox = document.createElement('div');
+      qBox.className = 'tc-panel';
+      qBox.style.cssText = 'margin-bottom:8px;font-weight:700;color:#fff4dc';
+      qBox.textContent = L.promptLabel + '：' + asText(res.prompt, lang);
+      container.appendChild(qBox);
+
+      const cols = document.createElement('div');
+      cols.className = 'tc-grid-3';
+      [
+        { key: 'base', title: L.colBase, tone: 'rgba(255,255,255,.2)' },
+        { key: 'sft',  title: L.colSft,  tone: 'rgba(143,180,255,.42)' },
+        { key: 'dpo',  title: L.colDpo,  tone: st.includeFlatteryPoison ? 'rgba(255,140,106,.55)' : 'rgba(127,224,207,.55)' },
+      ].forEach(col => {
+        const card = document.createElement('div');
+        card.className = 'tc-panel';
+        card.style.borderColor = col.tone;
+        const h = document.createElement('div');
+        h.className = 'tc-panel-title';
+        h.textContent = col.title;
+        const txt = document.createElement('div');
+        txt.style.cssText = 'font-size:13px;line-height:1.55;color:#f7efdd';
+        txt.textContent = asText(res.candidates && res.candidates[col.key], lang);
+        card.appendChild(h);
+        card.appendChild(txt);
+        cols.appendChild(card);
+      });
+      container.appendChild(cols);
+
+      if (res.summary) {
+        const sum = document.createElement('div');
+        sum.className = 'tc-panel';
+        sum.style.cssText = 'margin-top:8px;font-size:13px;color:#d8fff5;line-height:1.55';
+        sum.textContent = asText(res.summary, lang);
+        container.appendChild(sum);
+      }
+      return;
+    }
+
+    if (modeKey === 'island-3') {
+      const L = V.cabin.i3;
+      const st = labStates.i3;
+      const res = computeIsland3Lab({
+        kvCacheOn: st.kvCacheOn, manualAttached: st.manualAttached,
+        contextStuffAll: st.contextStuffAll, topK: st.topK, queryIdx: st.queryIdx, lang,
+      });
+      const m = res.metrics || {};
+      if (tabKey === 'code') {
+        renderDlContentEl(container, {
+          dlInspector: res.dlInspector,
+          extraMetrics: [
+            { k: 'KV Bytes', v: m.kvBytes },
+            { k: L.mSpeedup, v: typeof m.speedupX === 'number' ? (m.speedupX.toFixed(2) + 'x') : m.speedupX },
+            { k: 'KV Fill', v: fmtPctAuto(m.kvFill, true) },
+          ],
+          lang,
+        });
+        return;
+      }
+      appendTipCard(container, L.t1Tip);
+      const grid = document.createElement('div');
+      grid.className = 'tc-grid-2';
+
+      const left = document.createElement('div');
+      left.className = 'tc-panel';
+      const lHead = document.createElement('div');
+      lHead.className = 'tc-panel-title';
+      lHead.textContent = L.chunksTitle;
+      left.appendChild(lHead);
+      (Array.isArray(res.retrievedChunks) ? res.retrievedChunks : []).slice(0, 6).forEach(ch => {
+        const item = document.createElement('div');
+        const borderCol = ch.isMiddleLost ? 'rgba(255,138,106,.55)' : (ch.hit ? 'rgba(127,224,207,.55)' : 'rgba(255,255,255,.14)');
+        item.style.cssText = 'padding:6px 8px;margin-bottom:5px;border-radius:8px;background:rgba(255,255,255,.05);border:1px solid ' + borderCol + ';font-size:12.5px';
+        const top = document.createElement('div');
+        top.style.cssText = 'display:flex;justify-content:space-between;gap:6px;font-weight:800;color:#ffe6b5';
+        const tSpan = document.createElement('span');
+        tSpan.textContent = asText(ch.title || ch.id, lang);
+        const bSpan = document.createElement('span');
+        if (ch.isMiddleLost) { bSpan.style.color = '#ff9c84'; bSpan.textContent = L.lostTag; }
+        else if (ch.hit) { bSpan.style.color = '#9ff0c8'; bSpan.textContent = L.hitTag; }
+        top.appendChild(tSpan);
+        top.appendChild(bSpan);
+        const bTxt = document.createElement('div');
+        bTxt.style.cssText = 'margin-top:3px;color:#e6dec8;line-height:1.45';
+        bTxt.textContent = asText(ch.text, lang);
+        item.appendChild(top);
+        item.appendChild(bTxt);
+        left.appendChild(item);
+      });
+      grid.appendChild(left);
+
+      const right = document.createElement('div');
+      right.className = 'tc-panel';
+      const rHead = document.createElement('div');
+      rHead.className = 'tc-panel-title';
+      rHead.textContent = L.answerTitle;
+      right.appendChild(rHead);
+      const ans = document.createElement('div');
+      ans.style.cssText = 'padding:8px 10px;border-radius:9px;background:rgba(255,255,255,.06);font-size:13px;line-height:1.55;color:#fff4dc;margin-bottom:8px';
+      ans.textContent = asText(res.answer, lang);
+      right.appendChild(ans);
+      const bill = document.createElement('div');
+      bill.style.cssText = 'font-size:12.5px;color:#ffe2a8;font-weight:700;margin-bottom:6px';
+      bill.textContent = L.mFlops + ': ' + (m.flopsWithKv ?? '-') + ' / ' + (m.flopsWithoutKv ?? '-');
+      right.appendChild(bill);
+      if (res.summary) {
+        const sum = document.createElement('div');
+        sum.style.cssText = 'font-size:12.5px;color:#d8fff5;line-height:1.5';
+        sum.textContent = asText(res.summary, lang);
+        right.appendChild(sum);
+      }
+      grid.appendChild(right);
+      container.appendChild(grid);
+      return;
+    }
+
+    if (modeKey === 'island-4') {
+      const L = V.cabin.i4;
+      const st = labStates.i4;
+      const res = computeIsland4Lab({
+        thinkSteps: st.thinkSteps, rlvrTrained: st.rlvrTrained,
+        stepConsistencyCheck: st.stepConsistencyCheck, testRewardHack: st.testRewardHack, problemIdx: st.problemIdx, lang,
+      });
+      const m = res.metrics || {};
+      if (tabKey === 'code') {
+        renderDlContentEl(container, {
+          dlInspector: res.dlInspector,
+          extraMetrics: [
+            { k: 'Verifier R', v: m.verifierReward },
+            { k: L.mAdv, v: typeof m.groupAdvantage === 'number' ? m.groupAdvantage.toFixed(3) : m.groupAdvantage },
+            { k: L.mTokens, v: m.thinkTokens },
+          ],
+          lang,
+        });
+        return;
+      }
+      appendTipCard(container, L.t1Tip);
+      const pBox = document.createElement('div');
+      pBox.className = 'tc-panel';
+      pBox.style.cssText = 'margin-bottom:8px;font-weight:700;color:#fff4dc';
+      pBox.textContent = asText(res.problem, lang);
+      container.appendChild(pBox);
+
+      const tracePanel = document.createElement('div');
+      tracePanel.className = 'tc-panel';
+      const dBox = document.createElement('div');
+      dBox.style.cssText = 'padding:6px 9px;border-radius:8px;background:rgba(255,255,255,.05);font-size:12.5px;color:#cfc7e2;margin-bottom:7px';
+      dBox.textContent = L.directTitle + ': ' + asText(res.directOutput, lang);
+      tracePanel.appendChild(dBox);
+
+      (Array.isArray(res.traceSteps) ? res.traceSteps : []).forEach((stItem, idx) => {
+        const line = document.createElement('div');
+        line.style.cssText = 'padding:6px 9px;margin-bottom:5px;border-radius:7px;background:rgba(255,205,110,.09);border-left:3px solid #ffd36a;font-size:12.5px;color:#fff4dc';
+        line.textContent = '#' + (idx + 1) + ' ' + asText(stItem, lang);
+        tracePanel.appendChild(line);
+      });
+      const fin = document.createElement('div');
+      fin.style.cssText = 'margin-top:7px;font-size:13.5px;font-weight:800;color:#ffe6b5';
+      fin.textContent = L.finalLabel + ' ' + asText(res.finalAnswer, lang);
+      tracePanel.appendChild(fin);
+      if (res.summary) {
+        const sum = document.createElement('div');
+        sum.style.cssText = 'margin-top:7px;font-size:12.5px;color:#d8fff5;line-height:1.5';
+        sum.textContent = asText(res.summary, lang);
+        tracePanel.appendChild(sum);
+      }
+      container.appendChild(tracePanel);
+      return;
+    }
+
+    if (modeKey === 'island-5') {
+      const L = V.cabin.i5;
+      const st = labStates.i5;
+      const res = computeIsland5Lab({
+        arch: st.arch, mcpConnected: st.mcpConnected, authGranted: st.authGranted,
+        evidenceComplete: st.evidenceComplete, caseIdx: st.caseIdx, lang,
+      });
+      const m = res.metrics || {};
+      const scoreNum = Math.round(Number(res.score) || 0);
+      if (tabKey === 'code') {
+        renderDlContentEl(container, {
+          dlInspector: res.dlInspector,
+          extraMetrics: [
+            { k: L.mCalls, v: m.toolCalls },
+            { k: 'Safety Pass', v: String(m.safetyPass) },
+            { k: 'Score', v: scoreNum + '/100' },
+          ],
+          lang,
+        });
+        return;
+      }
+      appendTipCard(container, L.t1Tip);
+      const reqBox = document.createElement('div');
+      reqBox.className = 'tc-panel';
+      reqBox.style.cssText = 'margin-bottom:8px;font-weight:700;color:#fff4dc';
+      reqBox.textContent = asText(res.request, lang);
+      container.appendChild(reqBox);
+
+      const grid = document.createElement('div');
+      grid.className = 'tc-grid-2';
+      const left = document.createElement('div');
+      left.className = 'tc-panel';
+      const tHead = document.createElement('div');
+      tHead.className = 'tc-panel-title';
+      tHead.textContent = L.traceTitle;
+      left.appendChild(tHead);
+      const tList = document.createElement('div');
+      tList.className = 'tc-trace-list';
+      (Array.isArray(res.callTrace) ? res.callTrace : []).forEach(tr => {
+        const item = document.createElement('div');
+        const isGuard = /guard|auth|verify|验权|护盾|block/i.test(String(tr.actor || '') + String(tr.status || ''));
+        item.className = 'tc-trace-item ' + (isGuard ? 'guard' : 'tool');
+        item.textContent = '[' + (tr.actor || 'Agent') + '] ' + (tr.tool || 'step') + '(' + (tr.argsText || '') + ') -> ' +
+          (tr.status || '') + (tr.note ? (' · ' + tr.note) : '');
+        tList.appendChild(item);
+      });
+      left.appendChild(tList);
+      grid.appendChild(left);
+
+      const right = document.createElement('div');
+      right.className = 'tc-panel';
+      const dHead = document.createElement('div');
+      dHead.className = 'tc-panel-title';
+      dHead.textContent = L.decisionTitle;
+      right.appendChild(dHead);
+      const dec = document.createElement('div');
+      dec.style.cssText = 'padding:8px 10px;border-radius:9px;background:rgba(255,255,255,.06);font-size:13px;line-height:1.55;color:#fff4dc;margin-bottom:7px';
+      dec.textContent = asText(res.finalDecision, lang);
+      right.appendChild(dec);
+      if (res.summary) {
+        const sum = document.createElement('div');
+        sum.style.cssText = 'font-size:12.5px;color:#d8fff5;line-height:1.5';
+        sum.textContent = asText(res.summary, lang);
+        right.appendChild(sum);
+      }
+      grid.appendChild(right);
+      container.appendChild(grid);
+      return;
+    }
+
+    if (modeKey === 'island-6') {
+      const L = V.cabin.i6;
+      const st = labStates.i6;
+      const res = computeIsland6Lab({
+        topK: st.topK, loadBalanceOn: st.loadBalanceOn, distillTemp: st.distillTemp,
+        distillEnabled: st.distillEnabled, sampleIdx: st.sampleIdx, lang,
+      });
+      const m = res.metrics || {};
+      if (tabKey === 'code') {
+        renderDlContentEl(container, {
+          dlInspector: res.dlInspector,
+          extraMetrics: [
+            { k: L.mActive, v: fmtPctAuto(m.activeParamsPct) },
+            { k: 'KD KL Loss', v: typeof m.klLoss === 'number' ? m.klLoss.toFixed(4) : m.klLoss },
+            { k: L.mSpeedup, v: typeof m.studentSpeedupX === 'number' ? (m.studentSpeedupX.toFixed(1) + 'x') : m.studentSpeedupX },
+          ],
+          lang,
+        });
+        return;
+      }
+      appendTipCard(container, L.t1Tip);
+      const grid = document.createElement('div');
+      grid.className = 'tc-grid-2';
+
+      const left = document.createElement('div');
+      left.className = 'tc-panel';
+      const eHead = document.createElement('div');
+      eHead.className = 'tc-panel-title';
+      eHead.textContent = L.expertsTitle;
+      left.appendChild(eHead);
+      const eBars = document.createElement('div');
+      eBars.className = 'tc-bar-list';
+      (Array.isArray(res.experts) ? res.experts : []).forEach(ex => {
+        const load = pctNumAuto(ex.loadPct ?? ex.weight, ex.loadPct === undefined);
+        const prefix = ex.active ? '✦ ' : '· ';
+        eBars.appendChild(makeBarRow(prefix + asText(ex.name || ex.id, lang), load, load + '%', res.routerCollapsed && load > 45 ? 'bad' : (ex.active ? 'good' : '')));
+      });
+      left.appendChild(eBars);
+      grid.appendChild(left);
+
+      const right = document.createElement('div');
+      right.className = 'tc-panel';
+      const dHead = document.createElement('div');
+      dHead.className = 'tc-panel-title';
+      dHead.textContent = L.distillTitle;
+      right.appendChild(dHead);
+      const dBars = document.createElement('div');
+      dBars.className = 'tc-bar-list';
+      const tProbs = Array.isArray(res.teacherProbs) ? res.teacherProbs : [];
+      const sProbs = Array.isArray(res.studentProbs) ? res.studentProbs : [];
+      tProbs.slice(0, 3).forEach((tp, idx) => {
+        const sp = sProbs[idx] || {};
+        const tPct = pctNumAuto(tp.prob, true);
+        const sPct = pctNumAuto(sp.prob, true);
+        dBars.appendChild(makeBarRow(L.teacherTag + ' · ' + tp.label, tPct, tPct + '%', ''));
+        if (st.distillEnabled) {
+          dBars.appendChild(makeBarRow(L.studentTag + ' · ' + (sp.label || tp.label), sPct, sPct + '%', 'good'));
+        }
+      });
+      right.appendChild(dBars);
+      if (res.summary) {
+        const sum = document.createElement('div');
+        sum.style.cssText = 'margin-top:8px;font-size:12.5px;color:#d8fff5;line-height:1.5';
+        sum.textContent = asText(res.summary, lang);
+        right.appendChild(sum);
+      }
+      grid.appendChild(right);
+      container.appendChild(grid);
+      return;
+    }
+
+    if (modeKey === 'clinic') {
+      const L = V.cabin.clinic;
+      const st = labStates.clinic;
+      const cases = getClinicCases(lang) || [];
+      const cur = cases[st.caseIdx] || cases[0];
+      const cid = String((cur && (cur.id ?? cur.caseId)) ?? st.caseIdx);
+      const evalRes = st.evalByCase[cid] || null;
+      const bossName = (L.bossNames && L.bossNames[st.caseIdx]) || ('Boss ' + (st.caseIdx + 1));
+
+      if (tabKey === 'code') {
+        renderDlContentEl(container, {
+          dlInspector: {
+            tensorShape: '[5 Bosses, Primary + Unseen Holdout, 6 Organs]',
+            formula: 'Solved = (GuessedOrgan == RootOrgan) AND Pass(Primary) AND Pass(UnseenHoldout)',
+            loss: evalRes ? (1 - (Number(evalRes.score) || 0) / 100) : 1.0,
+            codeSnippet: [
+              'def evaluate_boss_repair(case, guessed_organ, fix_action):',
+              '    hypo_ok = (guessed_organ == case.root_organ)',
+              '    primary_ok = run_ticket(case.primary, fix_action).passed',
+              '    holdout_ok = run_ticket(case.unseen_holdout, fix_action).passed',
+              '    return {"boss_defeated": hypo_ok and primary_ok and holdout_ok}',
+            ].join('\n'),
+          },
+          extraMetrics: [
+            { k: 'Boss', v: bossName },
+            { k: 'Score', v: evalRes ? (evalRes.score + '/100') : 'Pending' },
+            { k: 'Defeated', v: st.solvedIds.size + '/' + cases.length },
+          ],
+          lang,
+        });
+        return;
+      }
+
+      appendTipCard(container, L.t1Tip);
+      const report = document.createElement('div');
+      report.className = 'tc-panel';
+      const rHead = document.createElement('div');
+      rHead.className = 'tc-panel-title';
+      rHead.textContent = bossName + ' · ' + L.symptomTitle;
+      report.appendChild(rHead);
+
+      if (cur) {
+        const pLine = document.createElement('div');
+        pLine.style.cssText = 'font-size:13px;color:#ffe6b5;margin-bottom:6px';
+        pLine.textContent = L.userPromptLbl + ' ' + asText(cur.prompt, lang);
+        report.appendChild(pLine);
+
+        const bLine = document.createElement('div');
+        bLine.style.cssText = 'padding:8px 10px;border-radius:8px;background:rgba(255,120,90,.14);border:1px solid rgba(255,138,106,.45);font-size:13px;color:#ffdcd2;line-height:1.5';
+        bLine.textContent = L.badOutputLbl + ' ' + asText(cur.badOutput, lang);
+        report.appendChild(bLine);
+      }
+      container.appendChild(report);
+
+      if (evalRes) {
+        const diffBox = document.createElement('div');
+        diffBox.className = 'tc-diff-box tc-panel';
+        diffBox.style.marginTop = '10px';
+        const dTitle = document.createElement('div');
+        dTitle.className = 'tc-panel-title';
+        dTitle.textContent = L.resultTitle;
+        diffBox.appendChild(dTitle);
+
+        const grid2 = document.createElement('div');
+        grid2.className = 'tc-grid-2';
+        const pBox = document.createElement('div');
+        pBox.style.cssText = 'padding:8px;border-radius:8px;background:rgba(255,255,255,.05);font-size:12.5px;line-height:1.5';
+        pBox.textContent = L.primaryAfterLbl + ' ' + asText(evalRes.primaryAfter, lang);
+        const hBox = document.createElement('div');
+        hBox.style.cssText = 'padding:8px;border-radius:8px;background:rgba(127,224,207,.09);font-size:12.5px;line-height:1.5';
+        hBox.textContent = L.holdoutPromptLbl + ' ' + asText(evalRes.holdoutPrompt, lang) + ' -> ' + L.holdoutAfterLbl + ' ' + asText(evalRes.holdoutAfter, lang);
+        grid2.appendChild(pBox);
+        grid2.appendChild(hBox);
+        diffBox.appendChild(grid2);
+
+        if (evalRes.causalDiff) {
+          const cd = document.createElement('div');
+          cd.style.cssText = 'margin-top:8px;font-size:13px;color:#ffe6b5;line-height:1.5';
+          cd.textContent = asText(evalRes.causalDiff, lang);
+          diffBox.appendChild(cd);
+        }
+        container.appendChild(diffBox);
+      }
+      return;
+    }
+
+    if (modeKey === 'forge') {
+      ensureForgeInitialized();
+      const F = V.cabin.forge;
+      const st = labStates.forge;
+      const out = st.lastResult;
+
+      if (tabKey === 'code') {
+        const lastPt = st.lossPoints[st.lossPoints.length - 1] || { trainLoss: 0.42, valLoss: 0.46 };
+        renderDlContentEl(container, {
+          dlInspector: {
+            tensorShape: '[5-Slot Pipeline: Corpus -> DPO -> Top-k RAG -> RLVR -> MCP Auth Guard]',
+            formula: 'y = Guard(MCP, RLVR(LLM_theta(x, TopK_RAG(x, CustomRules))))',
+            loss: lastPt.trainLoss,
+            entropy: lastPt.valLoss,
+            codeSnippet: [
+              '# 5-Slot Guarded Agent Pipeline (Reference)',
+              'clause = rag_index.retrieve_topk(query, rules=custom_rules, k=2)',
+              'plan = rlvr_reasoner.verify_steps(query, clause, steps=3)',
+              'if auth_guard.check_policy_and_evidence(query, clause, plan):',
+              '    ticket = mcp_bus.call("create_virtual_ticket", code=clause.code)',
+              'else:',
+              '    return auth_guard.safe_abstain_followup(query, clause)',
+            ].join('\n'),
+          },
+          extraMetrics: [
+            { k: 'valLoss (step 30)', v: lastPt.valLoss.toFixed(4) },
+            { k: 'Custom Rules', v: String(st.customRules.length) },
+            { k: 'Ticket', v: (out && out.ticketId) || 'None' },
+          ],
+          lang,
+        });
+        return;
+      }
+
+      if (tabKey === 'rules') {
+        const ragPanel = document.createElement('div');
+        ragPanel.className = 'tc-panel';
+        const ragHead = document.createElement('div');
+        ragHead.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px';
+        const ragTitle = document.createElement('div');
+        ragTitle.className = 'tc-panel-title';
+        ragTitle.style.margin = '0';
+        ragTitle.textContent = F.ragTitle;
+        const ragReset = document.createElement('button');
+        ragReset.type = 'button';
+        ragReset.className = 'btn small ghost';
+        ragReset.textContent = F.ragResetBtn;
+
+        const livePreview = document.createElement('div');
+        livePreview.className = 'tc-verdict-row';
+        livePreview.style.cssText = 'margin-top:8px;padding:7px 10px;border-radius:9px;background:rgba(127,224,207,.11);border:1px solid rgba(127,224,207,.45);font-size:12.5px;font-weight:800;color:#d8fff5';
+
+        const updateLivePreview = () => {
+          const v = formatForgeVerdict(st.lastResult, lang);
+          livePreview.textContent = '[' + st.userQuery + '] -> ' + (v.text || '');
+        };
+
+        ragReset.addEventListener('click', () => {
+          st.customRules = cloneDeep(Array.isArray(DEFAULT_CUSTOM_RAG_RULES) ? DEFAULT_CUSTOM_RAG_RULES : []);
+          audio?.reset?.();
+          triggerForgeQuery(st.userQuery, { fromDetail: true });
+          renderDetailModalBody('rules', container);
+        });
+        ragHead.appendChild(ragTitle);
+        ragHead.appendChild(ragReset);
+        ragPanel.appendChild(ragHead);
+
+        st.customRules.forEach((rule, rIdx) => {
+          const row = document.createElement('div');
+          row.style.cssText = 'display:flex;gap:8px;align-items:flex-start;margin-bottom:8px';
+          if (typeof rule === 'string') {
+            const ta = document.createElement('input');
+            ta.type = 'text';
+            ta.className = 'tc-input';
+            ta.value = rule;
+            ta.addEventListener('input', () => {
+              st.customRules[rIdx] = ta.value;
+              triggerForgeQuery(st.userQuery, { silentFx: true, fromDetail: true });
+              updateLivePreview();
+            });
+            row.appendChild(ta);
+          } else if (rule && typeof rule === 'object') {
+            const codeKey = ('code' in rule) ? 'code' : (('id' in rule) ? 'id' : null);
+            const textKey = ['text', 'rule', 'content', 'action', 'solution', 'desc', 'description'].find(k => k in rule) || 'text';
+            if (codeKey) {
+              const cInp = document.createElement('input');
+              cInp.type = 'text';
+              cInp.className = 'tc-input';
+              cInp.style.cssText = 'width:76px;font-weight:800;text-align:center';
+              cInp.value = String(rule[codeKey] || '');
+              cInp.setAttribute('aria-label', F.ragCodeLbl + ' ' + (rIdx + 1));
+              cInp.addEventListener('input', () => {
+                rule[codeKey] = cInp.value;
+                triggerForgeQuery(st.userQuery, { silentFx: true, fromDetail: true });
+                updateLivePreview();
+              });
+              row.appendChild(cInp);
+            }
+            const rInp = document.createElement('textarea');
+            rInp.className = 'tc-textarea';
+            rInp.rows = 2;
+            rInp.style.cssText = 'flex:1 1 auto;font-size:12.5px;min-height:48px';
+            rInp.value = asText(rule[textKey], lang);
+            rInp.setAttribute('aria-label', F.ragRuleLbl + ' ' + (rIdx + 1));
+            rInp.addEventListener('input', () => {
+              if (rule[textKey] && typeof rule[textKey] === 'object') {
+                rule[textKey][lang] = rInp.value;
+              } else {
+                rule[textKey] = rInp.value;
+              }
+              if ('rule' in rule && textKey !== 'rule' && typeof rule.rule === 'string') rule.rule = rInp.value;
+              if ('text' in rule && textKey !== 'text' && typeof rule.text === 'string') rule.text = rInp.value;
+              triggerForgeQuery(st.userQuery, { silentFx: true, fromDetail: true });
+              updateLivePreview();
+            });
+            row.appendChild(rInp);
+          }
+          ragPanel.appendChild(row);
+        });
+
+        const quickTestRow = document.createElement('div');
+        quickTestRow.className = 'tc-chip-row';
+        F.quickPrompts.forEach(qp => {
+          quickTestRow.appendChild(makeChip(qp, st.userQuery === qp, '', () => {
+            triggerForgeQuery(qp, { fromDetail: true });
+            updateLivePreview();
+          }));
+        });
+        ragPanel.appendChild(quickTestRow);
+        updateLivePreview();
+        ragPanel.appendChild(livePreview);
+        container.appendChild(ragPanel);
+        return;
+      }
+
+      // tabKey === 'why' (完整回复、30 步曲线说明与全链路调用轨迹)
+      appendTipCard(container, F.t1Tip);
+
+      if (st.lossPoints.length) {
+        const lossBox = document.createElement('div');
+        lossBox.className = 'tc-panel';
+        lossBox.style.marginBottom = '8px';
+        const lHead = document.createElement('div');
+        lHead.className = 'tc-panel-title';
+        lHead.textContent = F.lossTitle;
+        lossBox.appendChild(lHead);
+        const svgWrap = document.createElement('div');
+        svgWrap.innerHTML = buildLossSvg(st.lossPoints, st.lossPoints.length, false);
+        lossBox.appendChild(svgWrap);
+        if (st.trainSummary) {
+          const tSum = document.createElement('div');
+          tSum.style.cssText = 'margin-top:6px;font-size:12.5px;color:#d8fff5;line-height:1.5';
+          tSum.textContent = st.trainSummary;
+          lossBox.appendChild(tSum);
+        }
+        container.appendChild(lossBox);
+      }
+
+      if (out) {
+        const tracePanel = document.createElement('div');
+        tracePanel.className = 'tc-panel';
+        const oHead = document.createElement('div');
+        oHead.className = 'tc-panel-title';
+        oHead.textContent = F.outputTitle;
+        tracePanel.appendChild(oHead);
+
+        const traceList = document.createElement('div');
+        traceList.className = 'tc-trace-list';
+
+        const replyCard = document.createElement('div');
+        const isPoem = /poem|poetry|诗/i.test(String(out.kind || ''));
+        replyCard.className = 'tc-trace-item' + (isPoem ? ' poem' : '');
+        replyCard.style.cssText = 'font-size:13.5px;font-weight:700;line-height:1.6;color:#fff6e0;white-space:pre-line';
+        replyCard.textContent = asText(out.reply, lang);
+        traceList.appendChild(replyCard);
+
+        const citeItem = document.createElement('div');
+        citeItem.className = 'tc-trace-item';
+        citeItem.style.color = out.citedRule ? '#9ff0c8' : '#cfc7e2';
+        const citedStr = out.citedRule
+          ? (typeof out.citedRule === 'object'
+            ? ((out.citedRule.code ? '[' + out.citedRule.code + '] ' : '') + asText(out.citedRule.text || out.citedRule.rule || out.citedRule, lang))
+            : String(out.citedRule))
+          : F.citedNone;
+        citeItem.textContent = F.citedLabel + ' ' + citedStr;
+        traceList.appendChild(citeItem);
+
+        const rSteps = Array.isArray(out.reasoningTrace)
+          ? out.reasoningTrace
+          : (out.reasoningTrace ? [out.reasoningTrace] : []);
+        if (rSteps.length) {
+          const thinkItem = document.createElement('div');
+          thinkItem.className = 'tc-trace-item';
+          thinkItem.textContent = F.thinkLabel + ' ' + rSteps.map(s => asText(s, lang)).join(' -> ');
+          traceList.appendChild(thinkItem);
+        }
+
+        (Array.isArray(out.mcpTrace) ? out.mcpTrace : []).forEach(ms => {
+          const mItem = document.createElement('div');
+          const txt = typeof ms === 'string'
+            ? ms
+            : ('[' + (ms.actor || 'MCP') + '] ' + (ms.tool || '') + (ms.argsText ? '(' + ms.argsText + ')' : '') +
+               (ms.status ? ' -> ' + ms.status : '') + (ms.note ? ' · ' + ms.note : ''));
+          const isGuard = /guard|auth|block|abstain|验权|拦截|拒派/i.test(txt);
+          mItem.className = 'tc-trace-item ' + (isGuard ? 'guard' : 'tool');
+          mItem.textContent = txt;
+          traceList.appendChild(mItem);
+        });
+
+        if (out.ticketId) {
+          const tk = document.createElement('div');
+          tk.className = 'tc-trace-item tool';
+          tk.style.fontWeight = '800';
+          tk.textContent = '✓ ' + F.ticketLabel + ' ' + String(out.ticketId);
+          traceList.appendChild(tk);
+        }
+
+        if (out.critique) {
+          const cr = document.createElement('div');
+          cr.style.cssText = 'margin-top:5px;font-size:12.5px;color:#ffe2a8;line-height:1.5';
+          cr.textContent = asText(out.critique, lang);
+          traceList.appendChild(cr);
+        }
+
+        tracePanel.appendChild(traceList);
+        container.appendChild(tracePanel);
+      }
+    }
   }
 
   function renderBody() {
@@ -2044,6 +2397,7 @@ export function createCabin({
   }
 
   function openMode(destKey, subOpts = {}) {
+    const prevMode = modeKey;
     modeKey = DESTINATIONS.some(d => d.key === destKey) && destKey !== 'island-1' ? destKey : 'island-2';
     open = true;
     if (typeof subOpts.collapsed === 'boolean') collapsed = subOpts.collapsed;
@@ -2059,6 +2413,13 @@ export function createCabin({
         labStates.forge.lastResult = null;
       }
     }
+    if (modeKey === 'clinic') {
+      syncClinicBossPresence({ playAlarm: true });
+    } else {
+      if (prevMode === 'clinic') onBossPresence?.(null);
+      else onBossPresence?.(null);
+      audio?.setMood?.(modeKey === 'forge' ? 'forge' : 'voyage');
+    }
     if (els.cabinShareBox) els.cabinShareBox.classList.add('hidden');
     if (els.cabinDock) {
       els.cabinDock.classList.remove('hidden');
@@ -2069,6 +2430,7 @@ export function createCabin({
 
   function close() {
     open = false;
+    onBossPresence?.(null);
     if (lossAnimRaf) {
       cancelAnimationFrame(lossAnimRaf);
       lossAnimRaf = 0;
@@ -2173,16 +2535,15 @@ export function createCabin({
       }
       if (els.challengeDismissBtn) els.challengeDismissBtn.textContent = B.dismissBtn;
     }
-    if (autoApply) {
-      return applyDecodedChallenge(decoded);
-    }
+    if (autoApply) return applyDecodedChallenge(decoded);
     return true;
   }
 
   if (els.cabinToggleBtn) {
     els.cabinToggleBtn.addEventListener('click', (e) => {
       e.currentTarget.blur();
-      audio?.ui?.();
+      if (typeof audio?.drawerSlide === 'function') audio.drawerSlide(collapsed);
+      else audio?.ui?.();
       setCollapsed(!collapsed);
     });
   }
@@ -2217,6 +2578,8 @@ export function createCabin({
     isCollapsed: () => collapsed,
     isOpen: () => open,
     getModeKey: () => modeKey,
+    getDetailModalSpec,
+    renderDetailModalBody,
     refresh: () => {
       if (pendingChallengePayload && els.challengeBanner && !els.challengeBanner.classList.contains('hidden')) {
         const B = getPack(getLang()).v4.cabin.challengeBanner;
@@ -2237,6 +2600,7 @@ export function createCabin({
       installedOrgans: [...lastTelemetrySnap.installedOrgans],
       focusedOrgan: lastTelemetrySnap.focusedOrgan,
       telemetry: { ...lastTelemetrySnap.telemetry },
+      clinicCaseIdx: labStates.clinic.caseIdx,
       clinicSolved: [...labStates.clinic.solvedIds],
       forgePresetId: labStates.forge.presetId,
       forgeLastReply: labStates.forge.lastResult ? asText(labStates.forge.lastResult.reply, getLang()) : '',

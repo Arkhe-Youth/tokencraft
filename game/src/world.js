@@ -79,7 +79,7 @@ export function createWorld(scene, renderer) {
       uHorizon: { value: new THREE.Vector3(0.97, 0.55, 0.36) }, uDusk: { value: new THREE.Vector3(0.44, 0.25, 0.46) },
       uMid: { value: new THREE.Vector3(0.14, 0.11, 0.30) }, uTop: { value: new THREE.Vector3(0.026, 0.038, 0.12) },
       uHaze: { value: new THREE.Vector3(1.0, 0.6, 0.34) }, uBelt: { value: new THREE.Vector3(0.52, 0.2, 0.34) },
-      uSun: { value: 1 }, uRays: { value: 0 }, uNight: { value: 0 },
+      uSun: { value: 1 }, uRays: { value: 0 }, uNight: { value: 0 }, uStormFlash: { value: 0 },
     },
     vertexShader: `
       varying vec3 vDir;
@@ -89,7 +89,7 @@ export function createWorld(scene, renderer) {
         gl_Position = projectionMatrix * viewMatrix * wp;
       }`,
     fragmentShader: `
-      uniform float uTime; uniform float uAurora; uniform float uSun; uniform float uRays; uniform float uNight;
+      uniform float uTime; uniform float uAurora; uniform float uSun; uniform float uRays; uniform float uNight; uniform float uStormFlash;
       uniform vec3 uHorizon; uniform vec3 uDusk; uniform vec3 uMid; uniform vec3 uTop; uniform vec3 uHaze; uniform vec3 uBelt;
       varying vec3 vDir;
       // 极光帘幕：下缘清晰、向上柔和散开
@@ -133,6 +133,8 @@ export function createWorld(scene, renderer) {
           float glow = smoothstep(0.02, 0.24, el) * (1.0 - smoothstep(0.42, 0.85, el));
           col += vec3(0.1, 0.46, 0.4) * glow * 0.32 * uAurora * (0.65 + 0.35 * sin(d.x * 12.0 + uTime * 0.45));
         }
+        float flash = pow(max(0.0, dot(d, normalize(vec3(-0.37, 0.48, -0.72)))), 5.0);
+        col += vec3(0.52, 0.66, 1.0) * uStormFlash * (0.22 + 0.68 * flash);
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
@@ -1321,6 +1323,82 @@ export function createWorld(scene, renderer) {
     scene.add(post);
   }
 
+  // ponytail: one reusable relay set serves both sides of the cut. It stays out of normal play.
+  const cinemaRelay = new THREE.Group();
+  cinemaRelay.name = 'cinema-telegraph-cut';
+  cinemaRelay.visible = false;
+  scene.add(cinemaRelay);
+  const relayCut = new THREE.Vector3(-17, 7.85, -23.5);
+  const relayTops = [-25, -9].map((x, i) => new THREE.Vector3(x, i === 0 ? 10.5 : 9.6, -23.5));
+  const wireOff = new THREE.Vector3(0, 0.77, 0.75);
+  const telegraphGlass = toonMaterial({ color: 0x86d8fb, emissive: 0x3dacdf, emissiveIntensity: 1.1 });
+  const telegraphWood = toonMaterial({ map: makeWoodTex(0x71515d, 0x332836) });
+  const wireBright = new THREE.MeshBasicMaterial({ color: 0x87ccf0, toneMapped: false });
+  const wireDull = toonMaterial({ color: 0x493247, emissive: 0xaa444f, emissiveIntensity: 0.22 });
+  const towerBeams = [];
+  const wireSpan = new THREE.Group();
+  const wireEnds = relayTops.map(() => new THREE.Group());
+  cinemaRelay.add(wireSpan, ...wireEnds);
+  function wire(parent, material, points, radius) {
+    const curve = new THREE.CatmullRomCurve3(points);
+    parent.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 24, radius, 5, false), material));
+  }
+  function relayTimber(from, to, width) {
+    const length = from.distanceTo(to);
+    const beam = box(width, length, width, telegraphWood);
+    beam.position.copy(from).lerp(to, 0.5);
+    beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), to.clone().sub(from).normalize());
+    cinemaRelay.add(beam);
+  }
+  relayTops.forEach((top, i) => {
+    const side = i ? -1 : 1;
+    const ground = terrainH(top.x, top.z);
+    for (const z of [-0.86, 0.86]) {
+      const foot = new THREE.Vector3(top.x + side * 0.50, ground, top.z + z);
+      const crown = new THREE.Vector3(top.x, top.y + 0.65, top.z + z * 0.42);
+      relayTimber(foot, crown, 0.35);
+      cinemaRelay.add(box(0.72, 0.42, 0.70, matTokenRock, foot.x, ground + 0.07, foot.z));
+    }
+    for (let j = 1; j < 4; j++) {
+      const y = ground + top.y * j / 4;
+      cinemaRelay.add(box(0.30, 0.16, 1.50, telegraphWood, top.x + side * 0.24, y, top.z));
+      relayTimber(new THREE.Vector3(top.x + side * 0.24, y, top.z + 0.63),
+        new THREE.Vector3(top.x + side * 0.22, y + 1.95, top.z - 0.59), 0.13);
+    }
+    const beacon = makeGlowSprite(0x85cffa, 5.5, 0.37);
+    beacon.position.copy(top).add(wireOff);
+    towerBeams.push(beacon);
+    cinemaRelay.add(beacon, box(0.33, 0.24, 2.46, telegraphWood, top.x, top.y, top.z),
+      box(0.88, 0.20, 2.04, matSignBrass, top.x, top.y + 1.00, top.z));
+    for (const z of [-0.75, 0.75]) {
+      cinemaRelay.add(cyl(0.20, 0.26, wireOff.y, 7, telegraphGlass, top.x, top.y + 0.35, top.z + z));
+    }
+    wireEnds[i].position.copy(top);
+  });
+  for (const z of [-0.75, 0.75]) {
+    const offset = new THREE.Vector3(0, wireOff.y, z);
+    wire(wireSpan, wireBright, [relayTops[0].clone().add(offset), relayCut.clone().add(offset), relayTops[1].clone().add(offset)], 0.065);
+    wireEnds.forEach((end, i) => {
+      const sign = i ? -1 : 1;
+      const points = [offset.clone(), new THREE.Vector3(sign * 2.65, -0.46, z),
+        new THREE.Vector3(sign * 4.15, -2.64, z * 1.12), new THREE.Vector3(sign * 3.80, -4.19, z * 1.58)];
+      wire(end, wireDull, points, 0.086);
+      end.add(new THREE.Mesh(new THREE.OctahedronGeometry(0.17), wireBright));
+      end.children.at(-1).position.copy(points.at(-1));
+    });
+  }
+  const relayRailX = -17;
+  const railSpots = Array.from({ length: 57 }, (_, i) => {
+    const z = -57 + i * 1.04;
+    return [relayRailX, terrainH(relayRailX, z) + 0.035, z, 4.22, 0.17, 0.36, Math.sin(i * 2) * 0.035];
+  });
+  const wetSteel = std(0x55546b, { roughness: 0.19, metalness: 0.28, emissive: 0x3b2831, emissiveIntensity: 0.14 });
+  cinemaRelay.add(instances(decorBox, telegraphWood, railSpots));
+  for (const x of [relayRailX - 1.43, relayRailX + 1.43]) {
+    const points = railSpots.filter((_, i) => i % 2 === 0).map(([, y, z]) => new THREE.Vector3(x, y + 0.15, z));
+    wire(cinemaRelay, wetSteel, points, 0.105);
+  }
+
   for (const [x, z] of [[-19, -4], [15, -7], [-5, 11], [23, -4], [10, 13], [-12, -29]]) {
     const y = terrainH(x, z);
     stoneBatch.push([x, y + 0.11, z, 0.63, 0.22, 0.63], [x, y + 0.43, z, 0.22, 0.54, 0.22],
@@ -1390,9 +1468,17 @@ export function createWorld(scene, renderer) {
   scene.add(instances(bloomGeo, windMaterial(), extraPetals));
   const updatePastoralFlight = createPastoralFlight(scene, flowerPatches);
 
+  function posePort(time) {
+    windmills.forEach((sails, i) => { sails.rotation.z = i * 0.53 + time * (i ? 0.38 : 0.46); });
+    const a = time * 0.055;
+    balloon.position.set(-1 - 45 * Math.cos(a), 27 + Math.sin(a * 4.0) * 2.8, -43 + 23 * Math.sin(a));
+    balloon.rotation.y = a * 1.2;
+    balloon.rotation.z = Math.sin(time * 0.92) * 0.066;
+  }
+
   function updatePastoral(time, inAir) {
     lakeTime.value = time;
-    windmills.forEach((sails, i) => { sails.rotation.z = i * 0.53 + time * (i ? 0.38 : 0.46); });
+    posePort(time);
     bunting.forEach(({ string, flags, lamps, span, sag }, j) => {
       string.rotation.x = Math.sin(time * 1.3 + j) * 0.17;
       for (let i = 0; i < flags.count; i++) {
@@ -1406,10 +1492,6 @@ export function createWorld(scene, renderer) {
       flags.instanceMatrix.needsUpdate = true;
       lamps.forEach((lamp, i) => { lamp.rotation.x = Math.sin(time * 2.1 + i + j * 2) * 0.21; });
     });
-    const a = time * 0.055;
-    balloon.position.set(-1 - 45 * Math.cos(a), 27 + Math.sin(a * 4.0) * 2.8, -43 + 23 * Math.sin(a));
-    balloon.rotation.y = a * 1.2;
-    balloon.rotation.z = Math.sin(time * 0.92) * 0.066;
     updatePastoralFlight(time, inAir);
   }
 
@@ -1527,6 +1609,146 @@ export function createWorld(scene, renderer) {
     lampOrbs.forEach(l => l.glow.material.color.copy(lampBase).lerp(themeAccent, 0.46));
     pebbleMat.emissive.copy(mixTmp.set(0xffd2a4).lerp(themeAccent, 0.3));
     motes.material.color.copy(moteBase0).lerp(themeAccent, 0.35);
+  }
+
+  const storm = {
+    ...THEMES.clinic, sky: [0x383b66, 0x252c58, 0x131735, 0x080d27, 0x656a9c, 0x50446e],
+    clouds: [0x858fba, 0x222340, 0x907b9c], fog: 0x293457, hemi: 0x97a8e4, light: 0x93a9e7, rim: 0x7299ff,
+  };
+  const daylight = {
+    ...THEMES.ch1, sky: [0xffe2aa, 0xbedbf8, 0x718dd9, 0x3169b4, 0xffce8f, 0xd6bde2],
+    fog: 0xbacbe5, light: 0xffd28c, rays: 1,
+  };
+  const rupture = {
+    ...THEMES.clinic, sky: [0x753f66, 0x41294f, 0x21132e, 0x0d0b24, 0xba686d, 0x6d355b],
+    clouds: [0x9c6080, 0x3b284b, 0xdc847b], fog: 0x4f2c4d, hemi: 0xbe9dcf, light: 0xeb8a88, rim: 0xa493ff,
+  };
+  const dawn = {
+    ...THEMES.forge, sky: [0xffd7b7, 0xe6adad, 0x8a83ad, 0x354d7d, 0xffcf94, 0xf1aeaf],
+    fog: 0xdfb6b3, stars: 0.30, aurora: 0.97,
+  };
+  const cinemaThemes = [storm, daylight, rupture, dawn].map(theme => ({
+    ...theme, sky: theme.sky.map(hex => srgbVec(hex, new THREE.Vector3())),
+    clouds: theme.clouds.map(hex => srgbVec(hex, new THREE.Vector3())),
+  }));
+  let cinemaHome = null;
+  const cinemaSkyKeys = [...SKY_KEYS, 'uSun', 'uRays', 'uNight', 'uAurora', 'uTime', 'uStormFlash'];
+  const cinemaHidden = [guide, sparkGroup, ringsGroup, boilerSign, ...Array.from(tokens.values(), token => token.sign)];
+  const relayTrackProp = tokens.get('e').group;
+  const colorsInCinema = [
+    [scene.fog, 'color', 'fog'], [farGround.material, 'color', 'ground'], [hemi, 'color', 'hemi'],
+    [hemi, 'groundColor', 'bounce'], [sunLight, 'color', 'light'], [rimLight, 'color', 'rim'],
+  ];
+
+  function setCinemaEnvironment(shot = null) {
+    const sky = skyMat.uniforms;
+    const star = stars.material.uniforms;
+    if (!shot) {
+      if (!cinemaHome) return;
+      for (const [target, key, value] of cinemaHome.restore) {
+        if (value?.isColor || value?.isVector3 || value?.isEuler) target[key].copy(value);
+        else target[key] = value;
+      }
+      cinemaHome = null;
+      cinemaRelay.visible = false;
+      return;
+    }
+    if (!cinemaHome) {
+      const restore = [];
+      const save = (target, key) => {
+        const value = target[key]?.clone?.() ?? target[key];
+        restore.push([target, key, value]);
+        return value;
+      };
+      const skyValues = Object.fromEntries(cinemaSkyKeys.map(key => [key, save(sky[key], 'value')]));
+      const cloudValues = cloudKeys.map(key => save(seaUniforms[key], 'value'));
+      const colors = colorsInCinema.map(([target, key]) => save(target, key));
+      const light = [save(hemi, 'intensity'), save(sunLight, 'intensity'), save(rimLight, 'intensity')];
+      const fog = [save(scene.fog, 'near'), save(scene.fog, 'far')];
+      const seaFade = save(seaUniforms.uFade, 'value');
+      const starAlpha = save(star.uOpacity, 'value');
+      const moonAlpha = save(moon.material, 'opacity');
+      const moonGlowAlpha = save(moonGlow.material, 'opacity');
+      const ribbonsAlpha = ribbons.map(({ mat }) => save(mat.uniforms.uOpacity, 'value'));
+      const hidden = cinemaHidden.map(object => save(object, 'visible'));
+      const trackProp = save(relayTrackProp, 'visible');
+      [cloudSea, seaPuffs, stars, moon, moonGlow, ...ribbons.map(r => r.mesh)].forEach(object => save(object, 'visible'));
+      for (const token of tokens.values()) {
+        for (const badge of [token.badge, token.qBadge, token.warnGlow]) {
+          save(badge, 'visible');
+          badge.visible = false;
+        }
+      }
+      save(cloudSea.material, 'depthWrite');
+      for (const uniform of [star.uTime, seaUniforms.uTime, meadowTime, clothTime, lakeTime, ...ribbons.map(r => r.mat.uniforms.uTime)]) {
+        save(uniform, 'value');
+      }
+      const balloonPosition = save(balloon, 'position');
+      const balloonRotation = save(balloon, 'rotation');
+      const sailRotation = windmills.map(sails => save(sails, 'rotation'));
+      cinemaHome = {
+        restore, skyValues, cloudValues, colors, light, fog, seaFade, starAlpha, moonAlpha, moonGlowAlpha,
+        ribbonsAlpha, hidden, trackProp, balloonPosition, balloonRotation, sailRotation,
+      };
+    }
+    const { act, time, broken = false, flash = 0, cloud = 0, home = 0 } = shot;
+    const theme = cinemaThemes[act];
+    const old = cinemaHome;
+    const mix = (a, b) => THREE.MathUtils.lerp(a, b, home);
+    SKY_KEYS.forEach((key, i) => sky[key].value.copy(theme.sky[i]).lerp(old.skyValues[key], home));
+    cloudKeys.forEach((key, i) => seaUniforms[key].value.copy(theme.clouds[i]).lerp(old.cloudValues[i], home));
+    sky.uSun.value = mix(theme.sun, old.skyValues.uSun);
+    sky.uRays.value = mix(theme.rays, old.skyValues.uRays);
+    sky.uNight.value = mix(theme.stars, old.skyValues.uNight);
+    sky.uAurora.value = mix(theme.aurora, old.skyValues.uAurora);
+    sky.uStormFlash.value = flash;
+    sky.uTime.value = star.uTime.value = seaUniforms.uTime.value = meadowTime.value = clothTime.value = lakeTime.value = time;
+    colorsInCinema.forEach(([target, key, themeKey], i) => target[key].setHex(theme[themeKey]).lerp(old.colors[i], home));
+    hemi.intensity = mix([0.83, 1.85, 1.06, 1.74][act] + flash * 0.84, old.light[0]);
+    sunLight.intensity = mix([1.02, 3.15, 1.47, 2.67][act] + flash * 4.1, old.light[1]);
+    rimLight.intensity = mix([1.48, 1.10, 2.0, 1.21][act] + flash * 3, old.light[2]);
+    scene.fog.near = mix([11, 78, 43, 72][act], old.fog[0]);
+    scene.fog.far = mix([82, 305, 210, 285][act], old.fog[1]);
+    star.uOpacity.value = mix(theme.stars * 0.66, old.starAlpha);
+    stars.visible = star.uOpacity.value > 0.004;
+    moon.material.opacity = mix(act === 0 ? 0.22 : 0, old.moonAlpha);
+    moonGlow.material.opacity = mix(act === 0 ? 0.10 : 0, old.moonGlowAlpha);
+    moon.visible = moonGlow.visible = moon.material.opacity > 0.004;
+    seaUniforms.uFade.value = mix(cloud, old.seaFade);
+    cloudSea.visible = seaUniforms.uFade.value > 0.001;
+    cloudSea.material.depthWrite = seaUniforms.uFade.value > 0.98;
+    seaPuffs.visible = seaUniforms.uFade.value > 0.7;
+    ribbons.forEach(({ mesh, mat, factor }, i) => {
+      const u = mat.uniforms;
+      u.uTime.value = time;
+      u.uOpacity.value = mix(theme.aurora * factor * 0.62, old.ribbonsAlpha[i]);
+      mesh.visible = u.uOpacity.value > 0.004;
+    });
+    cinemaHidden.forEach((object, i) => { object.visible = home >= 1 && old.hidden[i]; });
+    relayTrackProp.visible = act > 1 && old.trackProp;
+    posePort(time);
+    if (home > 0) {
+      balloon.position.lerp(old.balloonPosition, home);
+      balloon.rotation.y = mix(balloon.rotation.y, old.balloonRotation.y);
+      balloon.rotation.z = mix(balloon.rotation.z, old.balloonRotation.z);
+      windmills.forEach((sails, i) => { sails.rotation.z = mix(sails.rotation.z, old.sailRotation[i].z); });
+    }
+    cinemaRelay.visible = act <= 1;
+    if (cinemaRelay.visible) {
+      wireSpan.visible = !broken;
+      wireEnds.forEach((end, i) => {
+        end.visible = broken;
+        end.rotation.z = (i ? 1 : -1) * Math.sin((time - 1.72) * 7) * 0.16 * Math.exp(-Math.max(0, time - 1.72));
+      });
+      towerBeams.forEach(beacon => { beacon.material.opacity = broken ? 0.09 + flash * 0.30 : 0.62; });
+      const entry = smoothstep(3.1, 7.3, time);
+      wetSteel.emissive.setHex(0x9e4b31);
+      wetSteel.emissiveIntensity = 0.10 + entry * 0.37 + flash * 0.60;
+    }
+  }
+
+  function getCinemaRelayAnchor(out = new THREE.Vector3()) {
+    return out.copy(relayCut).add(wireOff);
   }
 
   // ---- 星环概率与温度 ----
@@ -1942,6 +2164,7 @@ export function createWorld(scene, renderer) {
   }
 
   function update(dt, time, camera, inAir = false) {
+    if (cinemaHome) return;
     updateTheme(dt);
     updatePastoral(time, inAir);
     const groundViewHeight = inAir ? camera.position.y : 0;
@@ -2133,6 +2356,7 @@ export function createWorld(scene, renderer) {
     setAttentionBeams, applyLabels, setGuideTarget,
     applyChapterTheme, setRingProbs, setCausalMaskActive, setPosNumbersScrambled, playAutoregressivePulse,
     terrainHeight: terrainH,
+    setCinemaEnvironment, getCinemaRelayAnchor,
     getChapterTheme: () => themeId,
     getAurora: () => auroraCur,
   };

@@ -126,9 +126,11 @@ function buildOrgans(torso, terrace, brass, iron, wood) {
   for (const x of [-0.40, 0.40]) part(rag, cube, brass, x, -0.22, 0.43, 0.075, 1.72, 0.055);
   for (let i = 0; i < 6; i++) part(rag, cube, silver, 0.24, -0.92 + i * 0.28, 0.54, i % 2 ? 0.12 : 0.23, 0.022, 0.022);
   const airship = pivot(rag, -2.07, 2.05, -0.09);
+  const archiveLens = pivot(airship, 0, 0.14, 0.33);
   part(airship, ball, toonMaterial({ map: makeBalloonTex() }), 0, 1.15, 0, 1.30, 0.71, 0.71);
   part(airship, cube, wood, 0, 0.14, 0, 0.77, 0.33, 0.57);
   part(airship, cube, brass, 0, 0.27, 0, 0.80, 0.07, 0.58);
+  part(archiveLens, ball, gold, 0, 0, 0, 0.13, 0.12, 0.10);
   for (const x of [-0.32, 0.32]) {
     part(airship, cube, brass, x, 0.43, 0.20, 0.027, 0.40, 0.027);
     part(airship, round, silver, x * 0.61, 0.32, 0.08, 0.065, 0.39, 0.065).rotation.x = 1.16;
@@ -195,6 +197,7 @@ function buildOrgans(torso, terrace, brass, iron, wood) {
     return petal;
   });
   part(moe, ball, gold, 0, 2.27, 0, 0.17, 0.20, 0.17);
+  const towerLens = pivot(moe, 0, 2.27, 0);
   const student = pivot(moe, 5.05, -1.19, 0.68);
   part(student, ball, wood, 0, -0.08, 0, 0.48, 0.30, 0.96);
   part(student, cube, brass, 0, 0.05, -0.02, 0.75, 0.075, 1.12);
@@ -268,22 +271,29 @@ function buildOrgans(torso, terrace, brass, iron, wood) {
   }
 
   let needle = 0, liquid = 0, extension = 0, coilPhase = 0;
-  function update(dt, time) {
+  function update(dt, time, cinemaAges) {
+    let organIndex = 0;
     for (const entry of installed.values()) {
-      if (!entry.g.visible || entry.progress >= 1) continue;
-      entry.progress = Math.min(1, entry.progress + dt * 1.85);
+      if (cinemaAges) {
+        const age = cinemaAges[organIndex++];
+        entry.g.visible = age >= 0;
+        entry.progress = age < 0 ? 0 : Math.min(1, 0.055 + age * 1.55);
+      } else {
+        if (!entry.g.visible || entry.progress >= 1) continue;
+        entry.progress = Math.min(1, entry.progress + dt * 1.85);
+      }
       const t = entry.progress - 1;
       entry.g.scale.setScalar(1 + t * t * (2.25 * t + 1.25));
     }
     const ease = 1 - Math.exp(-dt * 10);
     if (compass.visible) {
-      needle += (state.compassAngle - needle) * ease;
+      needle = cinemaAges ? state.compassAngle : needle + (state.compassAngle - needle) * ease;
       policy.rotation.z = -needle * 1.92;
       tickMat.color.setHex(state.sycophancyWarn ? 0xffa240 : 0xffdf9a);
       tickMat.opacity = state.sycophancyWarn ? 0.57 + 0.31 * Math.sin(time * 10) : 0.67;
     }
     if (rag.visible) {
-      liquid += (state.kvFill - liquid) * ease;
+      liquid = cinemaAges ? state.kvFill : liquid + (state.kvFill - liquid) * ease;
       water.visible = liquid > 0.003;
       water.scale.y = liquid * 1.57;
       water.position.y = -1 + water.scale.y / 2;
@@ -297,7 +307,7 @@ function buildOrgans(torso, terrace, brass, iron, wood) {
       if (packet.visible) tether.path.getPoint((time * 0.78) % 1, packet.position);
     }
     if (coil.visible) {
-      coilPhase = (coilPhase + dt * (0.15 + state.thinkSteps * 0.11)) % 1;
+      coilPhase = (cinemaAges ? time * 0.67 : coilPhase + dt * (0.15 + state.thinkSteps * 0.11)) % 1;
       beadMat.color.copy(dimBead).lerp(brightBead, state.thinkSteps / 6);
       beads.forEach((bead, i) => {
         bead.visible = state.thinkSteps > 0;
@@ -314,7 +324,7 @@ function buildOrgans(torso, terrace, brass, iron, wood) {
     if (arms.visible) {
       const calling = state.toolState === 'calling', blocked = state.toolState === 'blocked';
       const armTarget = calling ? 1 : state.toolState === 'dispatched' ? 0.74 : 0;
-      extension += (armTarget - extension) * ease;
+      extension = cinemaAges ? armTarget * (0.82 + 0.18 * Math.sin(time * 4.5)) : extension + (armTarget - extension) * ease;
       for (const { shoulder, elbow, side } of joints) {
         const swing = calling ? Math.sin(time * 6.4 + side) * 0.19 : 0;
         shoulder.rotation.x = 1.24 - extension * (2.56 + swing);
@@ -335,6 +345,7 @@ function buildOrgans(torso, terrace, brass, iron, wood) {
         petal.material.color.copy(petal.material.emissive).multiplyScalar(active ? 0.84 : 0.29);
         petal.material.emissiveIntensity = active ? 1.05 + 0.25 * Math.sin(time * 6 + i) : 0.09;
         petal.scale.y = active ? 0.64 : 0.56;
+        if (cinemaAges) petal.rotation.x = 0.32 * Math.sin(time * 3.3 - i * 0.62);
       }
       student.rotation.z = Math.sin(time * 2.2) * (state.studentActive ? 0.14 : 0.05);
       studentGlow.visible = state.studentActive;
@@ -358,10 +369,21 @@ function buildOrgans(torso, terrace, brass, iron, wood) {
     update(0, 0);
   }
 
-  return { setInstalledOrgans, focusOrgan, setOrganTelemetry, update, reset };
+  function lensWorld(name, out) {
+    if (name === 'lighthouse' && moe.visible && moe.scale.x > 0.1) return towerLens.getWorldPosition(out);
+    if (name === 'airship' && rag.visible && rag.scale.x > 0.1) return archiveLens.getWorldPosition(out);
+    return null;
+  }
+
+  function organWorld(index, out) {
+    const [parent, x, y, z] = focusPoints.get(['compass', 'ragAirship', 'rlvrCoil', 'mcpArms', 'moeTower'][index]);
+    return parent.localToWorld(out.set(x, y, z));
+  }
+
+  return { setInstalledOrgans, focusOrgan, setOrganTelemetry, update, reset, lensWorld, organWorld };
 }
 
-export function createCastle() {
+export function createCastle({ cinematic = false } = {}) {
   const group = new THREE.Group();
   group.name = 'moving-castle';
   const stepFx = createFx(group, 84, { worldSpace: true, blending: THREE.NormalBlending });
@@ -939,6 +961,67 @@ export function createCastle() {
   let terraceCur = terraceY;
   terrace.position.set(0, terraceY, 2.05);
   const organs = buildOrgans(torso, terrace, matBrass, matIron, matWood);
+  const shield = new THREE.Group();
+  shield.name = 'bow-combat-shield';
+  const shieldAnchor = new THREE.Object3D();
+  shieldAnchor.position.set(0, 4.83, cinematic ? 10.5 : 4.75);
+  const shieldGlass = new THREE.MeshBasicMaterial({
+    color: 0x68f5d8, side: THREE.DoubleSide, transparent: true, opacity: 0,
+    depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+  });
+  const shieldEdge = shieldGlass.clone();
+  shieldEdge.color.setHex(0x9dffe7);
+  const shieldCell = shieldGlass.clone();
+  shieldCell.color.setHex(0xffe2a2);
+  const hexPane = new THREE.Mesh(new THREE.CircleGeometry(2.75, 6, Math.PI / 6), shieldGlass);
+  const hexRim = new THREE.Mesh(new THREE.RingGeometry(2.64, 2.75, 6, 1, Math.PI / 6), shieldEdge);
+  const honeycomb = new THREE.Group();
+  const cellGeo = new THREE.RingGeometry(0.52, 0.545, 6, 1, Math.PI / 6);
+  for (let i = 0; i < 7; i++) {
+    const cell = new THREE.Mesh(cellGeo, shieldCell);
+    if (i) cell.position.set(0.93 * Math.cos(i * Math.PI / 3), 0.93 * Math.sin(i * Math.PI / 3), 0);
+    honeycomb.add(cell);
+  }
+  hexRim.position.z = 0.022;
+  honeycomb.position.z = 0.033;
+  shield.add(hexPane, hexRim, honeycomb);
+  shield.visible = false;
+  shieldAnchor.add(shield);
+  torso.add(shieldAnchor);
+
+  const furnaceIntake = new THREE.Vector3(0, 3, 2.31);
+  const towerFallback = new THREE.Vector3(-3.17, 11.05, -1.1);
+  const archiveFallback = new THREE.Vector3(-4.45, 5.45, 0.84);
+  const organPulse = cinematic ? makeGlowSprite(0xffe4a0, 1, 0) : null;
+  const posePoint = new THREE.Vector3();
+  if (organPulse) {
+    organPulse.name = 'organ-install-highlight';
+    organPulse.visible = false;
+    group.add(organPulse);
+    heads.forEach(({ group: head }) => { head.visible = false; });
+    bowlGroup.visible = false;
+  }
+
+  function getCinemaAnchor(name, out = new THREE.Vector3()) {
+    if (name === 'shield') return shieldAnchor.getWorldPosition(out);
+    const lens = organs.lensWorld(name, out);
+    if (lens) return lens;
+    const local = name === 'lighthouse' ? towerFallback : name === 'airship' ? archiveFallback : furnaceIntake;
+    return torso.localToWorld(out.copy(local));
+  }
+
+  function setCombatShield(level = 0, toward) {
+    shield.visible = level > 0;
+    if (!shield.visible) return;
+    if (toward) shield.lookAt(toward);
+    else shield.rotation.set(0, 0, 0);
+    shield.scale.setScalar(0.68 + 0.62 * level);
+    shieldGlass.opacity = 0.28 * level;
+    shieldEdge.opacity = 0.97 * level;
+    shieldCell.opacity = 0.74 * level;
+    honeycomb.rotation.z = (1 - level) * 0.23;
+    honeycomb.scale.setScalar(0.75 + level * 0.50);
+  }
   function updateBeams() {
     const top = FLOOR_BASE_Y + builtFloors * FLOOR_H + 0.25;
     const height = Math.max(6.0, top - 2.0);
@@ -1160,6 +1243,7 @@ export function createCastle() {
     terraceCur = terraceY;
     terrace.position.y = terraceY;
     organs.reset();
+    setCombatShield(0);
     legs.forEach(l => { l.hip.rotation.set(0, 0, 0); l.knee.rotation.set(0, 0, 0); });
     setTemperatureMood(0.7);
   }
@@ -1192,6 +1276,7 @@ export function createCastle() {
 
   function update(dt, p) {
     const time = p.time;
+    const shot = p.cinema;
     const ev = { step: false, beat: false, stepAlt: false };
     const stride = Math.max(0, Math.min(1, p.stride || 0));
 
@@ -1199,9 +1284,14 @@ export function createCastle() {
     if (p.grounded && stride > 0.04) {
       walkPhase += dt * (2.0 + 5.4 * stride);
     }
-    tuck += ((p.grounded ? 0 : 1) - tuck) * Math.min(1, dt * 4.5);
+    if (shot) {
+      tuck = shot.tuck;
+      walkPhase = time * 7.2;
+    } else {
+      tuck += ((p.grounded ? 0 : 1) - tuck) * Math.min(1, dt * 4.5);
+    }
     const stepIdx = Math.floor((walkPhase + 0.9) / Math.PI);
-    if (p.grounded && stride > 0.15 && stepIdx !== lastStepIndex) {
+    if (!shot && p.grounded && stride > 0.15 && stepIdx !== lastStepIndex) {
       lastStepIndex = stepIdx;
       stepAlt = !stepAlt;
       ev.step = true; ev.stepAlt = stepAlt;
@@ -1234,7 +1324,7 @@ export function createCastle() {
       ? Math.sin(walkPhase * 2) * 0.065 * stride + Math.sin(time * 1.25) * 0.018
       : Math.sin(time * 2.05) * 0.17;
     torso.position.y = bob;
-    torso.rotation.z = p.grounded ? Math.sin(walkPhase) * 0.018 * stride : Math.sin(time * 1.3) * 0.02;
+    torso.rotation.z = shot ? shot.bank : p.grounded ? Math.sin(walkPhase) * 0.018 * stride : Math.sin(time * 1.3) * 0.02;
     groundShadow.visible = p.grounded;
     gears.forEach(({ wheel, side }) => { wheel.rotation.z = side * (time * 0.78 + walkPhase * 0.28); });
     if (ev.step) {
@@ -1255,7 +1345,8 @@ export function createCastle() {
 
     // 翅膀
     const targetWing = p.wingsTarget ? 1 : 0;
-    wingDeploy += (targetWing - wingDeploy) * Math.min(1, dt * 4.2);
+    if (shot) wingDeploy = shot.wings;
+    else wingDeploy += (targetWing - wingDeploy) * Math.min(1, dt * 4.2);
     const d = wingDeploy * wingDeploy * (3 - 2 * wingDeploy);
     const flap = Math.sin(time * 4.4);
     const flapSign = flap >= 0 ? 1 : -1;
@@ -1289,8 +1380,9 @@ export function createCastle() {
     // 观景露台跟着楼层平滑上升
     terraceCur += (terraceY - terraceCur) * Math.min(1, dt * 3.2);
     terrace.position.y = terraceCur;
-    organs.update(dt, time);
-    flightK += ((flightMode ? 1 : 0) - flightK) * Math.min(1, dt * 4);
+    organs.update(dt, time, shot?.organAges);
+    if (shot) flightK = shot.wings;
+    else flightK += ((flightMode ? 1 : 0) - flightK) * Math.min(1, dt * 4);
     wingMat.emissiveIntensity = 0.22 + flightK * (0.55 + 0.15 * Math.sin(time * 4.4));
     wingMat.emissive.setRGB(0.23 + 0.5 * flightK, 0.12 + 0.3 * flightK, 0.05 + 0.08 * flightK);
 
@@ -1369,6 +1461,24 @@ export function createCastle() {
     return ev;
   }
 
+  function poseCinema({ time, stride, tuck, wings, bank, organAges, heat }) {
+    organs.setOrganTelemetry({
+      compassAngle: 0.5 * Math.sin(time * 3.8), kvFill: 0.68 + 0.14 * Math.sin(time * 3),
+      ragActive: true, thinkSteps: 5, verifierState: 'pass', toolState: 'calling',
+      activeExperts: [0, 1, 2, 3, 4, 5, 6, 7], studentActive: true,
+    });
+    update(0, { time, grounded: tuck < 0.10, stride, heat, cinema: { tuck, wings, bank, organAges } });
+    if (!organPulse) return;
+    const index = organAges.findIndex(age => age >= 0 && age < 0.78);
+    organPulse.visible = index >= 0;
+    if (index < 0) return;
+    const age = organAges[index];
+    organs.organWorld(index, posePoint);
+    organPulse.position.copy(group.worldToLocal(posePoint));
+    organPulse.material.opacity = 0.66 * Math.sin(Math.PI * (age + 0.08) / 0.88);
+    organPulse.scale.set(1.5 + age * 2.8, 1.5 + age * 2.8, 1);
+  }
+
   function setFlightVisualMode(isFlying) {
     if (isFlying && !flightMode) stepFx.clear();
     flightMode = !!isFlying;
@@ -1416,6 +1526,7 @@ export function createCastle() {
     update, reset, addFloor, attachStarToken, setWindowLit, setBowlVisual, setHeads, updateBeams,
     setFlightVisualMode, applyLabels, setTemperatureMood,
     setInstalledOrgans: organs.setInstalledOrgans, focusOrgan: organs.focusOrgan, setOrganTelemetry: organs.setOrganTelemetry,
+    poseCinema, getCinemaAnchor, setCombatShield, getOrganAnchor: organs.organWorld,
     get builtFloors() { return builtFloors; },
     get walkPhase() { return walkPhase; },
     get wingDeploy() { return wingDeploy; },

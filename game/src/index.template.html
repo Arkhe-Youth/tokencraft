@@ -27,63 +27,53 @@
     </div>
     <button id="mobileMenuBtn" class="btn ghost mobile-only" type="button" aria-label="打开菜单" aria-expanded="false">☰</button>
     <div id="topbtns">
-      <button id="chapterBadgeBtn" class="btn ghost chip-btn" type="button" aria-label="切换研究岛、急诊台或造物台">第1岛/6 · 概率底座</button>
-      <button id="tierBtn" class="btn ghost tc-tier-pill" data-tier="t2" type="button" aria-label="切换三档学习深度">档位：12-15 机制透视</button>
+      <button id="chapterBadgeBtn" class="btn ghost chip-btn" type="button" aria-label="打开八大航线海图">第1岛/8 ▾</button>
+      <button id="tierBtn" class="btn ghost tc-tier-pill" data-tier="t2" type="button" aria-label="切换三档学习深度">12-15 透视</button>
       <button id="codexBtn" class="btn ghost accent-btn" type="button" aria-label="打开 8 站基础原理图鉴">图鉴 0/8</button>
       <button id="proModeBtn" class="btn ghost hidden" type="button" aria-label="切换专业公式标签显示">公式标签</button>
-      <button id="camBtn" class="btn ghost" type="button" aria-label="切换视角">视角：跟随</button>
+      <button id="camBtn" class="btn ghost" type="button" aria-label="切换视角">视角:跟随</button>
       <button id="langBtn" class="btn ghost" type="button" aria-label="切换到英文">EN</button>
-      <button id="helpBtn" class="btn ghost" type="button" aria-label="打开操作与原理解说">? 航行指南</button>
-      <button id="muteBtn" class="btn ghost" type="button">音效：开</button>
-      <button id="restartBtn" class="btn ghost" type="button">回航线图</button>
+      <button id="helpBtn" class="btn ghost" type="button" aria-label="打开航行指南">? 指南</button>
+      <button id="muteBtn" class="btn ghost" type="button">音效:开</button>
+      <button id="restartBtn" class="btn ghost" type="button">回封面</button>
     </div>
   </header>
-  <div id="quickNavBar" class="tc-panel hidden" role="navigation" aria-label="8 航线快速跳转" style="position:fixed;top:56px;left:12px;right:12px;z-index:34;max-width:860px;margin:0 auto;pointer-events:auto"></div>
+  <div id="quickNavBar" class="tc-panel hidden" role="navigation" aria-label="8 航线快速跳转"></div>
   <div id="mobileDrawerBackdrop" class="hidden" aria-hidden="true"></div>
 
   <aside id="wishCard" aria-label="第 1 岛残信续写台">
-    <div id="floorLabel">第 1 层工坊 · 指代线索</div>
-    <span id="wishMiniStatus">0/6 词片</span>
-    <button id="wishToggleBtn" class="wish-toggle" type="button" aria-label="展开或收起残信续写台" aria-expanded="true" aria-controls="wishDetails">▾</button>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+      <div id="floorLabel">第1层 · 指代</div>
+      <span id="wishMiniStatus">0/6</span>
+      <button id="wishToggleBtn" class="wish-toggle" type="button" aria-label="展开或收起残信续写台" aria-expanded="true" aria-controls="wishDetails">▾</button>
+    </div>
     <div id="wishDetails">
-      <div id="i1ActRow" class="tc-chip-row" style="margin-bottom:6px"></div>
-      <div id="i1CustomRow" class="hidden" style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:7px">
-        <input id="i1CustomInput" class="tc-input" type="text" maxlength="48" placeholder="输入任意半截短句…" style="flex:1 1 130px;min-width:110px">
-        <button id="i1CustomApplyBtn" class="btn small primary" type="button">切词上场</button>
-        <button id="i1CustomResetBtn" class="btn small ghost" type="button">回委托</button>
-      </div>
-      <div id="wishQuestion">残信里的「它」指向谁，又为什么张开炉口？</div>
-      <div id="wishHint">点选或靠近词片屋收集线索，任何组合都能进炉升空看真实概率</div>
-      <div id="i1DetectiveBox" class="tc-panel hidden" style="margin-top:6px;padding:7px 9px;font-size:12.5px;line-height:1.45"></div>
+      <div id="i1ActRow" class="tc-chip-row" style="margin-top:6px"></div>
+      <div id="wishQuestion" style="font-size:18px;margin-top:7px">「它」指谁？想吃什么？</div>
+      <div id="wishHint" class="hidden"></div>
       <div id="i1TokenChipsWrap" style="margin-top:7px">
-        <div id="i1TokenChipsLabel" style="font-size:11.5px;opacity:.85;margin-bottom:4px">快捷词片线索</div>
         <div id="i1TokenChips" class="tc-chip-row"></div>
       </div>
-      <div id="i1StarMeter" class="tc-star-meter" style="margin-top:7px"></div>
-      <div id="bowlBox">
-        <div id="bowlTitle">当前已选词片线索</div>
-        <div id="bowlList">暂未点选词片</div>
-        <div id="bowlStatus">点上方词片签或开船靠近词片屋自由搭配线索</div>
+      <div id="i1StarMeter" class="tc-verdict-row tc-star-meter" style="margin-top:7px"></div>
+      <div id="bowlBox" class="hidden">
+        <div id="bowlTitle"></div>
+        <div id="bowlList"></div>
+        <div id="bowlStatus"></div>
       </div>
-      <div class="tc-chip-row" style="margin-top:7px">
-        <button id="quickFlyBtn" class="btn small primary" type="button">一键提炼升空 →</button>
-        <button id="resetBtn" class="btn small" type="button">清空线索 (R)</button>
-        <button id="posToggleBtn" class="btn small pos-toggle" type="button">门牌号：开</button>
-        <button id="maskToggleBtn" class="btn small" type="button">因果遮罩：开</button>
-        <button id="resToggleBtn" class="btn small" type="button">残差 +x：开</button>
-        <button id="i1ShareBtn" class="btn small ghost" type="button">分享谜题 #challenge</button>
+      <div class="tc-chip-row" style="margin-top:8px">
+        <button id="quickFlyBtn" class="btn small primary" type="button" style="flex:1 1 auto">▶ 提炼升空</button>
+        <button id="resetBtn" class="btn small ghost" type="button" style="width:auto;margin:0;padding:6px 10px" title="清空线索 (R)" aria-label="清空线索">↺</button>
       </div>
-      <div id="i1ShareBox" class="tc-share-bar hidden" style="margin-top:6px"></div>
-      <div id="i1DlToggleRow" style="margin-top:6px">
-        <button id="i1DlToggleBtn" class="btn small ghost" type="button" style="width:100%">展开 16+ 张量矩阵与代码透视 ▾</button>
+      <div id="i1DetailTriggers" class="tc-chip-row" style="margin-top:6px">
+        <button id="openIsland1LabBtn" class="btn small ghost tc-detail-trigger" type="button" style="flex:1 1 auto">原理与自由实验</button>
+        <button id="openIsland1CodeBtn" class="btn small ghost tc-detail-trigger hidden" type="button" style="flex:1 1 auto">8D 矩阵与代码</button>
       </div>
-      <div id="i1DlDrawer" class="tc-dl-drawer hidden" style="margin-top:6px;max-height:220px;overflow:auto"></div>
     </div>
   </aside>
 
   <section id="tempPanel" class="hidden" aria-label="云海炉温旋钮">
     <div class="temp-head">
-      <span id="tempTitle">炉温旋钮 · Temperature</span>
+      <span id="tempTitle">炉温 · Temp</span>
       <span id="tempValue">T = 0.7</span>
     </div>
     <input id="tempSlider" type="range" min="0.1" max="1.8" step="0.1" value="0.7">
@@ -92,19 +82,19 @@
       <button type="button" class="btn small temp-preset active" data-temp="0.7">0.7 均衡</button>
       <button type="button" class="btn small temp-preset" data-temp="1.8">1.8 狂野</button>
     </div>
-    <div id="tempHint">均衡炉温：高分候选词明显领跑，同时给次优词留出少量采样余地。</div>
+    <div id="tempHint">均衡：榜首词稳居第一</div>
   </section>
 
   <section id="cabinDock" class="tc-dock hidden" aria-label="《词灵号》船舱实验甲板">
     <div class="tc-dock-head">
       <div>
-        <div class="tc-dock-kicker" id="cabinKicker">第 2 岛 / 共 6 岛</div>
-        <div class="tc-dock-title" id="cabinTitle">礼仪与偏好罗盘</div>
+        <div class="tc-dock-kicker" id="cabinKicker">第 2 岛/8</div>
+        <div class="tc-dock-title" id="cabinTitle">偏好罗盘</div>
       </div>
       <div class="tc-dock-actions">
         <div id="cabinNavPills" class="tc-chip-row" style="margin:0"></div>
-        <button id="cabinShareBtn" class="btn small ghost" type="button">生成 #challenge 链接</button>
-        <button id="cabinToggleBtn" class="btn small tc-dock-toggle" type="button" aria-expanded="true">收起甲板 ▾</button>
+        <button id="cabinShareBtn" class="btn small ghost" type="button">#分享</button>
+        <button id="cabinToggleBtn" class="btn small tc-dock-toggle" type="button" aria-expanded="true">收起 ▾</button>
       </div>
     </div>
     <div id="cabinShareBox" class="tc-share-bar hidden"></div>
@@ -112,20 +102,20 @@
   </section>
 
   <div id="tokenizeCard" class="hidden" role="dialog" aria-label="残信切词卡片">
-    <div class="kicker" id="tokenizeKicker">残信登船 · 切词编号 (Tokenization)</div>
-    <div id="tokenizeTitle">《词灵号》先把半截残信切成编号词片</div>
+    <div class="kicker" id="tokenizeKicker">切词登船 · Token</div>
+    <div id="tokenizeTitle">残信切成 6 枚编号词片</div>
     <div id="tokenizeRaw">「城堡饿了，它想吃」</div>
     <div id="tokenizeChips"></div>
-    <div id="tokenizeDesc">蒸汽船无法整句吞下人类文字，必须先把残信切成带数字编号的词片（Token），摆成草甸上的 6 座词片屋再逐层加工。</div>
-    <button id="tokenizeGoBtn" class="btn primary" type="button">摆好词片屋，启航！</button>
+    <div id="tokenizeDesc">飞船按编号词片逐层计算下一词概率。</div>
+    <button id="tokenizeGoBtn" class="btn primary" type="button">▶ 摆好词片启航</button>
   </div>
 
   <aside id="lessonToast" class="hidden" aria-live="polite">
-    <div class="lt-badge" id="lessonTag">航行笔记 · 第 1/8 站</div>
-    <div id="lessonTitle">切词与编号（Token）</div>
+    <div class="lt-badge" id="lessonTag">航行笔记 · 1/8</div>
+    <div id="lessonTitle">切词与编号</div>
     <div id="lessonBody"></div>
     <div class="lt-actions">
-      <button id="lessonOpenCodex" class="btn small" type="button">进图鉴做实验</button>
+      <button id="lessonOpenCodex" class="btn small" type="button">进图鉴</button>
       <button id="lessonDismiss" class="btn small" type="button">收起</button>
     </div>
   </aside>
@@ -139,7 +129,7 @@
   <div id="nearInfo"></div>
   <div id="coach" aria-live="polite"></div>
   <button id="actionBtn" class="btn primary" type="button">互动（空格）</button>
-  <div id="flightHint" class="hidden">← → 转向 · ↑ ↓ 升降 · 右侧调炉温 T · 穿过任意星环即把该词写入残信</div>
+  <div id="flightHint" class="hidden">← → 转向 · ↑ ↓ 升降 · 穿过星环续写残信</div>
 
   <div id="touchFlight" class="hidden" aria-label="云海飞行方向键">
     <div class="tf-group tf-turn">
@@ -154,24 +144,57 @@
 </div>
 
 <div id="intro">
-  <div id="introCard">
-    <div class="kicker" id="introKicker">TokenCraft v4.0 · 原创 3D 蒸汽巡回船 · 6 岛真因果大模型实验室</div>
-    <h1><span class="t1" id="introT1">词灵号</span><span class="t2" id="introT2">玩懂大模型 · TokenCraft</span></h1>
-    <p class="tagline" id="introTagline">磁暴切断了群岛信网，蒸汽轨道船《词灵号》沿轨收集半截残信。从概率续写裸船出发，停靠 6 座研究岛加装现代大模型机械器官，在夜班急诊台盲盒排障，并在 5 槽造物台拼出你自己的智能体。</p>
-
-    <div id="tierPicker" class="tc-tier-picker" role="radiogroup" aria-label="同船三档分级选择"></div>
-
-    <div id="chapterPicker" class="chapter-picker"></div>
-
-    <div class="howto" id="introHowto"></div>
-    <p class="storyline desktop-only" id="introStoryline">第 1 岛概率续写 -> 第 2 岛 SFT/DPO 罗盘 -> 第 3 岛 KV/RAG 飞艇 -> 第 4 岛 RLVR 慢思考 -> 第 5 岛 MCP 机械臂 -> 第 6 岛 MoE 分流塔 -> 夜班急诊台 & 5 槽词灵造物台。</p>
-    <div id="introActions" class="intro-actions">
-      <button id="start" class="btn primary" type="button">登船启航 →</button>
-      <button id="introTourBtn" class="btn ghost" type="button">30 秒世界观故事</button>
-      <button id="introCodexBtn" class="btn ghost" type="button">8 站基础图鉴</button>
-      <button id="introLangBtn" class="btn ghost" type="button">EN</button>
+  <div id="introCard" class="tc-intro-minimal">
+    <div class="tc-intro-top" style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+      <div class="kicker" id="introKicker">TokenCraft v5.0 · 3D 互动大模型飞船</div>
+      <button id="introLangBtn" class="btn ghost small" type="button" style="padding:4px 10px;min-height:28px">EN</button>
     </div>
-    <div class="footnote" id="introFootnote">支持键鼠与触屏 · 6 座研究岛 + 盲盒急诊 + 5 槽造物台 · 单文件完全离线运行</div>
+    <h1><span class="t1" id="introT1">词灵号</span><span class="t2" id="introT2">玩懂大模型</span></h1>
+    <p class="tagline" id="introTagline">驾驶蒸汽飞船，亲手拆装与锻造 AI 大脑</p>
+
+    <div id="tierPicker" class="tc-intro-tiers" role="radiogroup" aria-label="同船三档分级选择"></div>
+
+    <div id="introActions" class="intro-actions tc-intro-ctas">
+      <button id="start" class="btn primary" type="button">▶ 登船启航</button>
+      <button id="introCinemaBtn" class="btn ghost" type="button">开场电影</button>
+      <button id="introMapBtn" class="btn ghost" type="button">选择航线 (8)</button>
+    </div>
+  </div>
+</div>
+
+<div id="voyageModal" class="tc-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="voyageModalTitle">
+  <div class="tc-modal-sheet" id="voyageModalSheet">
+    <div class="tc-modal-head" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <div>
+        <div class="kicker" id="voyageModalKicker">6 座研究岛 + 夜班 Boss 战 + 5 槽造物台</div>
+        <h2 id="voyageModalTitle" style="margin:3px 0 0;font-size:21px;color:#fff5dd">《词灵号》八大航线海图</h2>
+      </div>
+      <div class="tc-chip-row" style="margin:0">
+        <button id="voyageCinemaBtn" class="btn ghost small" type="button">开场电影</button>
+        <button id="voyageCodexBtn" class="btn ghost small accent-btn" type="button">8 站原理图鉴</button>
+        <button id="voyageTourBtn" class="btn ghost small" type="button">3 页图解序章</button>
+        <button id="voyageModalClose" class="btn ghost small tc-modal-close" type="button">× 关闭</button>
+      </div>
+    </div>
+    <div class="tc-modal-body" style="margin-top:10px">
+      <div id="chapterPicker" class="chapter-picker"></div>
+      <div class="help-section-title" id="voyageControlsTitle" style="margin-top:14px">操作与视角速查</div>
+      <div class="howto" id="introHowto"></div>
+    </div>
+  </div>
+</div>
+
+<div id="detailModal" class="tc-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="detailModalTitle">
+  <div class="tc-modal-sheet" id="detailModalSheet">
+    <div class="tc-modal-head" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <div>
+        <div class="kicker" id="detailModalKicker">二级原理深潜与实验舱</div>
+        <h2 id="detailModalTitle" style="margin:3px 0 0;font-size:21px;color:#fff5dd">原理解析与自由实验</h2>
+      </div>
+      <button id="detailModalClose" class="btn ghost small tc-modal-close" type="button">× 关闭</button>
+    </div>
+    <div id="detailSubtabs" class="tc-subtabs" role="tablist" style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0"></div>
+    <div id="detailModalBody" class="tc-modal-body"></div>
   </div>
 </div>
 
@@ -202,7 +225,8 @@
         <h2 id="helpTitle">6 座研究岛与双终章操作指南</h2>
       </div>
       <div class="help-head-actions">
-        <button id="helpTourBtn" class="btn ghost small" type="button">重看 30 秒世界观</button>
+        <button id="helpCinemaBtn" class="btn ghost small" type="button">重看开场电影</button>
+        <button id="helpTourBtn" class="btn ghost small" type="button">3 页图解序章</button>
         <button id="helpClose" class="btn ghost" type="button">继续航行 (ESC)</button>
       </div>
     </div>
@@ -239,12 +263,12 @@
     <div class="kicker" id="finaleKicker">云海采样结算</div>
     <h2 id="finaleTitle">残信续写完成！</h2>
     <div id="finaleSentence">城堡 饿 了 ， 它 想 吃 <em>星火</em> 。</div>
-    <div id="finaleStarMeter" class="tc-star-meter" style="margin:8px 0"></div>
+    <div id="finaleStarMeter" class="tc-star-meter" style="margin:8px 0;justify-content:center"></div>
     <div id="finaleCausalBox" class="tc-panel" style="margin:8px 0;text-align:left;line-height:1.55"></div>
-    <div id="finaleDlToggleRow" style="margin:6px 0">
-      <button id="finaleDlToggleBtn" class="btn small ghost" type="button">展开 16+ 张量矩阵与代码透视 ▾</button>
+    <div id="finaleDetailRow" class="tc-chip-row" style="margin:6px 0;justify-content:center">
+      <button id="finaleWhyBtn" class="btn small ghost tc-detail-trigger" type="button">为什么？看原理解析</button>
+      <button id="finaleCodeBtn" class="btn small ghost tc-detail-trigger" type="button">8D 矩阵与 PyTorch 代码</button>
     </div>
-    <div id="finaleDlDrawer" class="tc-dl-drawer hidden" style="margin:6px 0;text-align:left;max-height:210px;overflow:auto"></div>
     <div id="relayBanner" class="relay-banner">
       <div class="relay-head">
         <span id="relayTitle">自回归循环：新词落回信尾，继续往前开一步</span>
@@ -253,15 +277,15 @@
       <div id="relayStrip"></div>
       <div id="relayNote"></div>
     </div>
-    <p class="finaleLead" id="finaleLead"></p>
-    <div class="recap" id="finaleRecap"></div>
-    <p class="finaleNote" id="finaleNote"></p>
+    <p class="finaleLead hidden" id="finaleLead"></p>
+    <div class="recap hidden" id="finaleRecap"></div>
+    <p class="finaleNote hidden" id="finaleNote"></p>
     <div class="finale-actions" style="flex-wrap:wrap;gap:8px">
       <button id="rewireCluesBtn" class="btn ghost" type="button">回地面重配线索</button>
-      <button id="threeStarBtn" class="btn ghost" type="button">挑战 2 词省算力 3 星</button>
-      <button id="nextChapterBtn" class="btn primary" type="button">进入委托 2：真假苹果 →</button>
-      <button id="goIsland2FinaleBtn" class="btn ghost" type="button">前往第 2 岛：礼仪与偏好罗盘 →</button>
-      <button id="replay" class="btn ghost" type="button">重玩本委托</button>
+      <button id="threeStarBtn" class="btn ghost" type="button">挑战 2 词 3 星</button>
+      <button id="nextChapterBtn" class="btn primary" type="button">进入委托 2 →</button>
+      <button id="goIsland2FinaleBtn" class="btn ghost" type="button">前往第 2 岛 →</button>
+      <button id="replay" class="btn ghost" type="button">重玩</button>
     </div>
   </div>
 </div>
