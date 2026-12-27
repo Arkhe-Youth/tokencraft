@@ -1,4 +1,4 @@
-// 程序化电影交响配乐与拟音引擎（Web Audio）：零外部音频文件，含立体声混响总线、四幕电影配乐、环境自适应轻配乐与机械拟音
+// 程序化电影交响配乐与拟音引擎（Web Audio）：零外部音频文件，含立体声混响总线、十一镜开场交响配乐、四幕兼容配乐、环境自适应轻配乐与角色卡牌拟音
 const PENTATONIC = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
 const GUZHENG_SCALE = [392.0, 440.0, 523.25, 587.33, 659.25, 783.99];
 const FORGE_SCALE = [
@@ -99,6 +99,122 @@ const FORGE_MOTIFS = [
   [293.66, 440.0],
 ];
 
+// 84 秒 11 镜头叙事交响配乐映射与总谱常数（Shot 0..10 -> 兼容 Act 1..4）
+const SHOT_TO_ACT = [1, 1, 2, 2, 2, 2, 2, 2, 2, 3, 4];
+
+// Shot 0 (0-8s 信风群岛晨光纸片乘风): F Lydian 晨光竖琴 + 悠扬木管长笛 + 空灵风铃
+const SHOT0_BASS = [87.31, 87.31, 110.0, 130.81];
+const SHOT0_HARP = [
+  [174.61, 261.63, 349.23, 440.0, 493.88, 523.25, 659.25, 493.88],
+  [174.61, 293.66, 392.0, 493.88, 587.33, 659.25, 783.99, 587.33],
+  [220.0, 329.63, 392.0, 493.88, 523.25, 659.25, 783.99, 659.25],
+  [261.63, 329.63, 392.0, 493.88, 587.33, 659.25, 783.99, 587.33],
+];
+const SHOT0_FLUTE = {
+  2: [440.0, 0.78],
+  5: [523.25, 0.54],
+  7: [493.88, 0.82],
+  10: [659.25, 0.82],
+  13: [587.33, 0.78],
+  18: [523.25, 0.52],
+  20: [659.25, 0.52],
+  22: [783.99, 0.98],
+  26: [659.25, 0.76],
+  29: [587.33, 0.82],
+};
+
+// Shot 1 (8-15s 磁暴劈断信风): D 小调与减七不安弦乐颤音 + 滚雷低频
+const SHOT1_BASS = [73.42, 58.27, 61.74, 55.0];
+const SHOT1_TREMOLO = [
+  [293.66, 349.23, 440.0],
+  [293.66, 349.23, 466.16],
+  [311.13, 369.99, 440.0],
+  [277.18, 349.23, 440.0],
+];
+
+// Shot 2 (15-22s 词灵号六足踏桥负重苏醒): 3/4 拍拨弦大提琴与大管蹒跚行进动机
+const SHOT2_BARS = [
+  { root: 98.0, pizz: [196.0, 293.66], bassoon: [[0, 196.0], [2, 246.94], [4, 293.66], [5, 261.63]] },
+  { root: 73.42, pizz: [220.0, 293.66], bassoon: [[0, 246.94], [2, 220.0], [3, 196.0], [4, 174.61]] },
+  { root: 87.31, pizz: [174.61, 261.63], bassoon: [[0, 174.61], [2, 220.0], [4, 261.63], [5, 293.66]] },
+  { root: 98.0, pizz: [196.0, 246.94], bassoon: [[0, 329.63], [2, 293.66], [4, 196.0]] },
+];
+
+// Shot 3 (22-30s 炉膛小火灵咕嘟睁眼打哈欠): 温暖钢片琴微光音型
+const SHOT3_CHORDS = [
+  [261.63, 392.0, 493.88],
+  [220.0, 329.63, 440.0],
+  [174.61, 261.63, 392.0],
+  [196.0, 293.66, 493.88],
+];
+const SHOT3_CELESTA = {
+  0: 659.25, 2: 783.99, 4: 987.77, 6: 1174.66,
+  8: 1046.5, 11: 880.0, 13: 783.99,
+  16: 659.25, 18: 880.0, 20: 1046.5, 22: 1318.51,
+  24: 1174.66, 27: 987.77, 29: 1046.5,
+};
+
+// Shot 4 (30-38s 下雨接带伞燃起蒸汽): 开阔大调五度共鸣和弦
+const SHOT4_BARS = [
+  { bass: 73.42, chord: [146.83, 220.0, 293.66, 369.99], spark: [587.33, 739.99, 880.0, 1174.66] },
+  { bass: 82.41, chord: [164.81, 246.94, 329.63, 440.0], spark: [659.25, 880.0, 987.77, 1318.51] },
+  { bass: 98.0, chord: [196.0, 293.66, 392.0, 493.88], spark: [783.99, 987.77, 1174.66, 1567.98] },
+  { bass: 110.0, chord: [220.0, 329.63, 440.0, 554.37], spark: [880.0, 1108.73, 1318.51, 1760.0] },
+];
+
+// Shot 6 & 7 (44-60s 登上暖灯驾驶舱打出灵枢卡牌): 竖琴华彩刮奏与自信领航主题
+const SHOT6_GLISS = [196.0, 220.0, 246.94, 293.66, 329.63, 369.99, 392.0, 587.33];
+const SHOT7_GLISS = [392.0, 440.0, 493.88, 587.33, 659.25, 739.99, 783.99, 1174.66];
+const SHOT6_BASS = [98.0, 123.47, 130.81, 146.83];
+const SHOT6_PADS = [
+  [196.0, 246.94, 293.66, 369.99],
+  [246.94, 293.66, 369.99, 440.0],
+  [261.63, 329.63, 392.0, 493.88],
+  [293.66, 369.99, 440.0, 493.88],
+];
+const SHOT6_HARP = [
+  [196.0, 293.66, 369.99, 392.0, 493.88, 587.33, 493.88, 392.0],
+  [246.94, 369.99, 440.0, 493.88, 587.33, 739.99, 587.33, 440.0],
+  [261.63, 392.0, 493.88, 523.25, 659.25, 783.99, 659.25, 493.88],
+  [293.66, 440.0, 587.33, 659.25, 739.99, 880.0, 739.99, 587.33],
+];
+const SHOT6_MELODY = {
+  2: 587.33, 4: 783.99, 6: 739.99,
+  8: 880.0, 11: 783.99, 13: 659.25, 15: 587.33,
+  16: 659.25, 18: 783.99, 20: 987.77, 22: 880.0,
+  24: 783.99, 26: 880.0, 28: 1174.66, 30: 987.77,
+};
+
+// Shot 8 (60-68s 六座奇幻岛接力长出六大器官): 六阶逐岛爬升辉煌管弦与明亮钟琴
+const SHOT8_ISLANDS = [
+  { bass: 130.81, chord: [261.63, 329.63, 392.0], bells: [523.25, 659.25, 783.99, 1046.5] },
+  { bass: 146.83, chord: [293.66, 369.99, 440.0], bells: [587.33, 739.99, 880.0, 1174.66] },
+  { bass: 164.81, chord: [329.63, 415.3, 493.88], bells: [659.25, 830.61, 987.77, 1318.51] },
+  { bass: 174.61, chord: [349.23, 440.0, 523.25], bells: [698.46, 880.0, 1046.5, 1396.91] },
+  { bass: 196.0, chord: [392.0, 493.88, 587.33], bells: [783.99, 987.77, 1174.66, 1567.98] },
+  { bass: 220.0, chord: [440.0, 554.37, 659.25, 783.99], bells: [880.0, 1108.73, 1318.51, 1760.0] },
+];
+
+// Shot 9 (68-76s 夜海迎战五头失控巨兽): C Phrygian 低音脉冲与磅礴圆号对峙和弦
+const SHOT9_HORNS = {
+  0: [130.81, 196.0, 261.63],
+  6: [138.59, 207.65, 277.18],
+  12: [155.56, 233.08, 311.13],
+  16: [130.81, 196.0, 261.63, 311.13],
+  22: [174.61, 261.63, 349.23],
+  26: [123.47, 196.0, 293.66],
+};
+
+// Shot 10 (76-84s 晨曦天空造物港鸣笛远航): 3/4 田园交响华尔兹大高潮 -> 主大九和弦收束
+const SHOT10_WALTZ = [
+  { bass: 130.81, chord: [261.63, 329.63, 493.88, 587.33], mel: [[0, 783.99], [2, 880.0], [4, 987.77]] },
+  { bass: 174.61, chord: [261.63, 349.23, 440.0, 523.25], mel: [[0, 1046.5], [3, 987.77], [4, 880.0]] },
+  { bass: 146.83, chord: [293.66, 349.23, 440.0, 523.25], mel: [[0, 783.99], [2, 880.0], [4, 1174.66]] },
+  { bass: 164.81, chord: [246.94, 329.63, 392.0, 493.88], mel: [[0, 1318.51], [3, 1174.66], [4, 1046.5]] },
+  { bass: 98.0, chord: [261.63, 349.23, 440.0, 587.33], mel: [[0, 880.0], [2, 987.77], [4, 1174.66]] },
+];
+const SHOT10_FINALE_GLISS = [261.63, 293.66, 329.63, 392.0, 493.88, 523.25, 587.33, 783.99, 987.77, 1174.66];
+
 function safeFreq(f, fallback = 440) {
   const n = Number(f);
   if (!Number.isFinite(n) || n < 20) return fallback;
@@ -115,6 +231,23 @@ function clamp(v, lo, hi) {
   const n = Number(v);
   if (!Number.isFinite(n)) return lo;
   return Math.max(lo, Math.min(hi, n));
+}
+
+function nowMs() {
+  if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
+    return performance.now();
+  }
+  return Date.now();
+}
+
+function parseShotIndex(shotIdx) {
+  if (shotIdx === null || shotIdx === undefined || shotIdx === false || shotIdx === '') {
+    return -1;
+  }
+  const n = Number(shotIdx);
+  if (!Number.isFinite(n)) return -1;
+  const idx = Math.floor(n);
+  return idx >= 0 && idx <= 10 ? idx : -1;
 }
 
 export function createAudio() {
@@ -137,9 +270,11 @@ export function createAudio() {
   let muted = false;
   let loopTimer = 0;
   let cinemaAct = 0;
+  let cinemaShot = -1;
   let currentMood = 'meadow';
   let scoreStep = 0;
   let nextNoteTime = 0;
+  let lastCardHoverMs = -Infinity;
 
   function resumeCtx() {
     if (!ctx || ctx.state !== 'suspended') return;
@@ -789,6 +924,730 @@ export function createAudio() {
     });
   }
 
+  // 器乐合成基元 7：悠扬木管长笛（Flute，含气声起音与柔润偶次泛音）
+  function fluteVoice(freq, {
+    dur = 0.72,
+    gain = 0.048,
+    when = 0,
+    absTime = null,
+    wet = 0.72,
+    pan = 0.14,
+    target = null,
+  } = {}) {
+    if (!ctx) return;
+    const f = safeFreq(freq, 523.25);
+    const atk = Math.min(0.08, dur * 0.28);
+    tone({
+      freq: f * 0.995,
+      end: f,
+      dur,
+      type: 'sine',
+      gain,
+      when,
+      absTime,
+      attack: atk,
+      wet,
+      pan,
+      target,
+    });
+    tone({
+      freq: f * 2,
+      dur: dur * 0.82,
+      type: 'triangle',
+      gain: gain * 0.2,
+      when: when + 0.008,
+      absTime,
+      attack: atk * 1.1,
+      filterFreq: Math.min(4800, f * 3.6),
+      wet: Math.min(0.9, wet + 0.06),
+      pan: pan * 0.7,
+      target,
+    });
+    noise({
+      dur: Math.min(0.085, dur * 0.35),
+      type: 'bandpass',
+      freq: Math.min(4200, f * 2.3),
+      q: 3.1,
+      gain: gain * 0.16,
+      when,
+      absTime,
+      attack: 0.012,
+      wet: wet * 0.75,
+      pan,
+      target,
+    });
+  }
+
+  // 器乐合成基元 8：空灵晨光风铃簇（Wind Chimes）
+  function windChimeCluster(baseFreq = 1046.5, {
+    gain = 0.022,
+    when = 0,
+    absTime = null,
+    wet = 0.82,
+    target = null,
+  } = {}) {
+    if (!ctx) return;
+    const base = safeFreq(baseFreq, 1046.5);
+    const ratios = [1, 1.25, 1.5, 2.02];
+    ratios.forEach((r, idx) => {
+      const f = safeFreq(base * r, 1046.5);
+      const p = (idx % 2 === 0 ? -1 : 1) * (0.24 + idx * 0.09);
+      tone({
+        freq: f,
+        dur: 0.92 - idx * 0.1,
+        type: 'sine',
+        gain: gain * (1 - idx * 0.14),
+        when: when + idx * 0.042,
+        absTime,
+        attack: 0.004,
+        wet,
+        pan: p,
+        target,
+      });
+    });
+  }
+
+  // 器乐合成基元 9：不安小调弦乐颤音（Tremolo Strings）
+  function tremoloStrings(freqs, {
+    stepDur = 0.22,
+    gain = 0.026,
+    when = 0,
+    absTime = null,
+    wet = 0.56,
+    target = null,
+  } = {}) {
+    if (!ctx || !Array.isArray(freqs)) return;
+    const pulses = 4;
+    const subDur = Math.max(0.04, stepDur / pulses);
+    const perVoice = gain / Math.sqrt(Math.max(1, freqs.length));
+    freqs.forEach((rawF, vIdx) => {
+      const f = safeFreq(rawF, 293.66);
+      const pan = ((vIdx % 3) - 1) * 0.34;
+      for (let p = 0; p < pulses; p++) {
+        tone({
+          freq: f,
+          dur: subDur * 1.15,
+          type: 'sawtooth',
+          detune: p % 2 === 0 ? -7 : 7,
+          gain: perVoice * (p === 0 ? 1.0 : 0.78),
+          when: when + p * subDur,
+          absTime,
+          attack: 0.008,
+          filterFreq: 1720,
+          filterEnd: 980,
+          filterQ: 1.15,
+          wet,
+          pan,
+          target,
+        });
+      }
+    });
+  }
+
+  // 器乐合成基元 10：憨厚木管大管（Bassoon 双簧鼻音共振峰）与拨弦大提琴（Pizzicato Cello）
+  function bassoonVoice(freq, {
+    dur = 0.34,
+    gain = 0.052,
+    when = 0,
+    absTime = null,
+    wet = 0.38,
+    pan = 0.08,
+    target = null,
+  } = {}) {
+    if (!ctx) return;
+    const f = safeFreq(freq, 196.0);
+    tone({
+      freq: f * 0.992,
+      end: f,
+      dur,
+      type: 'sawtooth',
+      gain: gain * 0.86,
+      when,
+      absTime,
+      attack: 0.02,
+      filterFreq: Math.max(460, Math.min(1180, f * 3.1)),
+      filterEnd: Math.max(320, f * 1.8),
+      filterQ: 2.5,
+      wet,
+      pan,
+      target,
+    });
+    tone({
+      freq: f,
+      dur: dur * 0.92,
+      type: 'triangle',
+      gain: gain * 0.62,
+      when: when + 0.005,
+      absTime,
+      attack: 0.018,
+      wet: wet * 0.8,
+      pan: -pan * 0.5,
+      target,
+    });
+  }
+
+  function pizzCello(freq, {
+    dur = 0.32,
+    gain = 0.056,
+    when = 0,
+    absTime = null,
+    wet = 0.3,
+    pan = -0.18,
+    target = null,
+  } = {}) {
+    if (!ctx) return;
+    const f = safeFreq(freq, 98.0);
+    tone({
+      freq: f * 1.02,
+      end: f,
+      dur,
+      type: 'triangle',
+      gain,
+      when,
+      absTime,
+      attack: 0.005,
+      filterFreq: Math.min(2200, f * 6.2),
+      filterEnd: Math.max(120, f * 1.25),
+      filterQ: 1.1,
+      wet,
+      pan,
+      target,
+    });
+    tone({
+      freq: f,
+      dur: dur * 0.72,
+      type: 'sine',
+      gain: gain * 0.68,
+      when,
+      absTime,
+      attack: 0.004,
+      wet: wet * 0.6,
+      pan,
+      target,
+    });
+  }
+
+  // 器乐合成基元 11：滑稽低音铜管大号滑音（Comic Tuba / Trombone Chromatic Slide）
+  function comicTubaSlide(startFreq, endFreq, {
+    dur = 0.36,
+    gain = 0.064,
+    when = 0,
+    absTime = null,
+    wet = 0.34,
+    pan = -0.06,
+    target = null,
+  } = {}) {
+    if (!ctx) return;
+    const f0 = safeFreq(startFreq, 116.54);
+    const f1 = safeFreq(endFreq, f0 * 0.94);
+    tone({
+      freq: f0,
+      end: f1,
+      dur,
+      type: 'sawtooth',
+      gain,
+      when,
+      absTime,
+      attack: 0.024,
+      filterFreq: 940,
+      filterEnd: 250,
+      filterQ: 2.35,
+      wet,
+      pan,
+      target,
+    });
+    tone({
+      freq: f0,
+      end: f1,
+      dur: dur * 0.95,
+      type: 'triangle',
+      gain: gain * 0.76,
+      when: when + 0.006,
+      absTime,
+      attack: 0.022,
+      wet: wet * 0.65,
+      pan: -pan,
+      target,
+    });
+  }
+
+  // 器乐合成基元 12：竖琴华彩刮奏（Harp Glissando）
+  function harpGlissando(notes, {
+    spacing = 0.032,
+    gain = 0.04,
+    when = 0,
+    absTime = null,
+    wet = 0.72,
+    target = null,
+  } = {}) {
+    if (!ctx || !Array.isArray(notes) || notes.length === 0) return;
+    const last = Math.max(1, notes.length - 1);
+    notes.forEach((f, idx) => {
+      const p = -0.48 + (idx / last) * 0.96;
+      harpPluck(f, {
+        dur: 0.78,
+        gain,
+        when: when + idx * spacing,
+        absTime,
+        wet,
+        pan: p,
+        target,
+      });
+    });
+  }
+
+  function getShotStepDur(shot) {
+    if (shot === 0) return 0.26;
+    if (shot === 1) return 0.22;
+    if (shot === 2) return 0.29;
+    if (shot === 3) return 0.25;
+    if (shot === 4) return 0.24;
+    if (shot === 5) return 0.25;
+    if (shot === 6) return 0.24;
+    if (shot === 7) return 0.23;
+    if (shot === 8) return 0.215;
+    if (shot === 9) return 0.185;
+    if (shot === 10) return 0.22;
+    return 0.25;
+  }
+
+  function scheduleShotStep(shot, step, t) {
+    const bus = musicEpochBus || musicBus || dryBus;
+    if (!bus) return;
+
+    // Shot 0 (0-8s 信风群岛晨光纸片乘风): 空灵风铃泛音 + 长笛与竖琴 F Lydian 晨光主题
+    if (shot === 0) {
+      const cycle = step % 32;
+      const bar = Math.floor(cycle / 8);
+      const sub = cycle % 8;
+      if (cycle === 0 || cycle === 16) {
+        windChimeCluster(cycle === 0 ? 1046.5 : 1174.66, { gain: 0.022, absTime: t, wet: 0.84, target: bus });
+      }
+      if (sub === 0) {
+        bassVoice(SHOT0_BASS[bar], { dur: 2.0, gain: 0.032, absTime: t, staccato: false, wet: 0.4, target: bus });
+        warmPad([SHOT0_HARP[bar][0], SHOT0_HARP[bar][2], SHOT0_HARP[bar][4]], {
+          dur: 2.05,
+          gain: 0.022,
+          absTime: t,
+          cutoff: 1220,
+          wet: 0.76,
+          target: bus,
+        });
+      }
+      harpPluck(SHOT0_HARP[bar][sub], {
+        dur: 0.86,
+        gain: sub % 4 === 0 ? 0.038 : 0.027,
+        absTime: t,
+        wet: 0.68,
+        target: bus,
+      });
+      const fl = SHOT0_FLUTE[cycle];
+      if (fl) {
+        fluteVoice(fl[0], { dur: fl[1], gain: 0.048, absTime: t, wet: 0.76, pan: 0.16, target: bus });
+      }
+      return;
+    }
+
+    // Shot 1 (8-15s 磁暴劈断信风): 不安小调弦乐颤音 + 低沉滚雷铺底
+    if (shot === 1) {
+      const cycle = step % 32;
+      const bar = Math.floor(cycle / 8);
+      const sub = cycle % 8;
+      if (sub % 2 === 0) {
+        tremoloStrings(SHOT1_TREMOLO[bar], { stepDur: 0.44, gain: 0.028, absTime: t, wet: 0.58, target: bus });
+      }
+      if (sub === 0 || sub === 4) {
+        bassVoice(SHOT1_BASS[bar], { dur: 0.92, gain: 0.056, absTime: t, staccato: false, wet: 0.3, target: bus });
+        noise({
+          dur: 1.05,
+          type: 'lowpass',
+          freq: sub === 0 ? 185 : 145,
+          endFreq: 64,
+          q: 0.85,
+          gain: sub === 0 ? 0.078 : 0.056,
+          absTime: t,
+          attack: 0.16,
+          wet: 0.68,
+          pan: bar % 2 === 0 ? -0.4 : 0.4,
+          target: bus,
+        });
+      }
+      if (cycle % 7 === 1) {
+        noise({
+          dur: 0.038,
+          type: 'highpass',
+          freq: 2350,
+          q: 2.6,
+          gain: 0.024,
+          absTime: t,
+          attack: 0.002,
+          wet: 0.32,
+          pan: cycle % 2 === 0 ? -0.42 : 0.42,
+          target: bus,
+        });
+      }
+      return;
+    }
+
+    // Shot 2 (15-22s 词灵号六足踏桥负重苏醒): 大管与拨弦大提琴三拍子蹒跚行进动机
+    if (shot === 2) {
+      const cycle = step % 24;
+      const barIdx = Math.floor(cycle / 6);
+      const sub = cycle % 6;
+      const barData = SHOT2_BARS[barIdx];
+      if (sub === 0) {
+        pizzCello(barData.root, { dur: 0.42, gain: 0.064, absTime: t, wet: 0.28, pan: -0.22, target: bus });
+        tone({ freq: 76, end: 42, dur: 0.12, type: 'sine', gain: 0.055, absTime: t, attack: 0.006, wet: 0.12, target: bus });
+        noise({ dur: 0.065, type: 'lowpass', freq: 310, gain: 0.03, absTime: t, attack: 0.004, wet: 0.12, target: bus });
+      } else if (sub === 2 || sub === 4) {
+        barData.pizz.forEach((pf, idx) => {
+          pizzCello(pf, { dur: 0.26, gain: 0.038, when: idx * 0.012, absTime: t, wet: 0.28, pan: 0.18, target: bus });
+        });
+      }
+      for (let i = 0; i < barData.bassoon.length; i++) {
+        if (barData.bassoon[i][0] === sub) {
+          bassoonVoice(barData.bassoon[i][1], {
+            dur: sub === 5 || sub === 3 ? 0.22 : 0.42,
+            gain: 0.054,
+            absTime: t,
+            wet: 0.42,
+            pan: 0.1,
+            target: bus,
+          });
+        }
+      }
+      return;
+    }
+
+    // Shot 3 (22-30s 炉膛小火灵咕嘟睁眼打哈欠): 温暖灵动钢片琴微光音型 + 炉火温暖噼啪声
+    if (shot === 3) {
+      const cycle = step % 32;
+      const bar = Math.floor(cycle / 8);
+      const sub = cycle % 8;
+      const chord = SHOT3_CHORDS[bar];
+      if (sub === 0) {
+        warmPad(chord, { dur: 1.95, gain: 0.02, absTime: t, cutoff: 980, wet: 0.72, target: bus });
+        noise({ dur: 1.6, type: 'lowpass', freq: 250, q: 0.75, gain: 0.024, absTime: t, attack: 0.35, wet: 0.22, target: bus });
+      }
+      if (sub === 0 || sub === 3 || sub === 6) {
+        const cNote = chord[sub === 0 ? 0 : (sub === 3 ? 1 : 2)];
+        harpPluck(cNote, { dur: 0.85, gain: 0.03, absTime: t, wet: 0.66, target: bus });
+      }
+      const celFreq = SHOT3_CELESTA[cycle];
+      if (celFreq) {
+        celestaNote(celFreq, { dur: 0.78, gain: 0.05, absTime: t, wet: 0.74, pan: ((cycle % 5) - 2) * 0.14, target: bus });
+      }
+      if (sub === 2 || sub === 5 || sub === 7) {
+        noise({
+          dur: 0.026,
+          type: 'bandpass',
+          freq: 1550 + (cycle % 4) * 320,
+          q: 2.8,
+          gain: 0.018,
+          absTime: t,
+          attack: 0.002,
+          wet: 0.18,
+          pan: sub === 5 ? -0.24 : 0.24,
+          target: bus,
+        });
+      }
+      return;
+    }
+
+    // Shot 4 (30-38s 下雨接带伞燃起蒸汽): 大调五度共鸣和弦 + 节奏蒸汽活塞呼吸律动
+    if (shot === 4) {
+      const cycle = step % 32;
+      const bar = Math.floor(cycle / 8);
+      const sub = cycle % 8;
+      const barData = SHOT4_BARS[bar];
+      if (sub === 0) {
+        bassVoice(barData.bass, { dur: 1.85, gain: 0.048, absTime: t, staccato: false, wet: 0.32, target: bus });
+        warmPad(barData.chord, { dur: 1.9, gain: 0.03, absTime: t, cutoff: 1480, wet: 0.74, target: bus });
+        brassVoice([barData.chord[0], barData.chord[1]], { dur: 1.35, gain: 0.034, absTime: t, wet: 0.58, target: bus });
+      }
+      const accent = sub === 2 || sub === 6;
+      noise({
+        dur: accent ? 0.16 : 0.09,
+        type: 'bandpass',
+        freq: accent ? 1180 : 720,
+        endFreq: accent ? 560 : 880,
+        q: 1.7,
+        gain: accent ? 0.034 : 0.018,
+        absTime: t,
+        attack: 0.01,
+        wet: 0.28,
+        pan: sub % 2 === 0 ? -0.26 : 0.26,
+        target: bus,
+      });
+      if (sub % 2 === 0) {
+        const spIdx = Math.floor(sub / 2);
+        harpPluck(barData.chord[spIdx], { dur: 0.68, gain: 0.034, absTime: t, wet: 0.62, target: bus });
+        celestaNote(barData.spark[spIdx], { dur: 0.62, gain: 0.042, absTime: t, wet: 0.7, pan: (spIdx - 1.5) * 0.2, target: bus });
+      }
+      return;
+    }
+
+    // Shot 5 (38-44s 误接晒被子打嗝熄火): 幽默滑稽的低音铜管下行半音滑音
+    if (shot === 5) {
+      const cycle = step % 24;
+      const slides = {
+        0: [146.83, 138.59, 0.42],
+        3: [130.81, 123.47, 0.42],
+        6: [116.54, 110.0, 0.44],
+        9: [103.83, 98.0, 0.46],
+        15: [98.0, 58.27, 0.92],
+      };
+      const sl = slides[cycle];
+      if (sl) {
+        comicTubaSlide(sl[0], sl[1], { dur: sl[2], gain: cycle === 15 ? 0.072 : 0.06, absTime: t, wet: 0.34, target: bus });
+      }
+      if (cycle === 2 || cycle === 5 || cycle === 8 || cycle === 20 || cycle === 22) {
+        pizzCello(cycle >= 20 ? 185.0 : 233.08 - cycle * 6, {
+          dur: 0.18,
+          gain: 0.04,
+          absTime: t,
+          wet: 0.24,
+          pan: 0.22,
+          target: bus,
+        });
+      }
+      if (cycle === 12) {
+        tone({ freq: 196.0, end: 587.33, dur: 0.095, type: 'sine', gain: 0.056, absTime: t, attack: 0.005, wet: 0.3, target: bus });
+        noise({
+          dur: 0.18,
+          type: 'bandpass',
+          freq: 920,
+          endFreq: 310,
+          q: 1.5,
+          gain: 0.042,
+          when: 0.08,
+          absTime: t,
+          attack: 0.008,
+          wet: 0.26,
+          target: bus,
+        });
+      }
+      return;
+    }
+
+    // Shot 6 & 7 (44-60s 登上暖灯驾驶舱打出灵枢卡牌): 竖琴华彩刮奏转入自信昂扬领航主题
+    if (shot === 6 || shot === 7) {
+      const cycle = step % 32;
+      const bar = Math.floor(cycle / 8);
+      const sub = cycle % 8;
+      if (cycle === 0) {
+        harpGlissando(shot === 6 ? SHOT6_GLISS : SHOT7_GLISS, {
+          spacing: 0.028,
+          gain: 0.04,
+          absTime: t,
+          wet: 0.74,
+          target: bus,
+        });
+      }
+      if (sub === 0 || (shot === 7 && sub === 4)) {
+        bassVoice(SHOT6_BASS[bar], {
+          dur: shot === 7 ? 0.9 : 1.85,
+          gain: shot === 7 ? 0.05 : 0.042,
+          absTime: t,
+          staccato: shot === 7 && sub === 4,
+          wet: 0.32,
+          target: bus,
+        });
+      }
+      if (sub === 0) {
+        warmPad(SHOT6_PADS[bar], {
+          dur: 1.92,
+          gain: shot === 7 ? 0.034 : 0.028,
+          absTime: t,
+          cutoff: shot === 7 ? 1560 : 1280,
+          wet: 0.74,
+          target: bus,
+        });
+        if (shot === 7) {
+          brassVoice([SHOT6_BASS[bar] * 2, SHOT6_PADS[bar][2]], {
+            dur: 1.1,
+            gain: 0.034,
+            absTime: t,
+            wet: 0.58,
+            target: bus,
+          });
+        }
+      }
+      harpPluck(SHOT6_HARP[bar][sub], {
+        dur: 0.72,
+        gain: sub % 2 === 0 ? 0.036 : 0.026,
+        absTime: t,
+        wet: 0.64,
+        target: bus,
+      });
+      const mel = SHOT6_MELODY[cycle];
+      if (mel) {
+        fluteVoice(mel, { dur: 0.68, gain: 0.046, absTime: t, wet: 0.74, pan: -0.14, target: bus });
+        celestaNote(shot === 7 ? mel * 2 : mel, {
+          dur: 0.74,
+          gain: shot === 7 ? 0.038 : 0.044,
+          absTime: t,
+          wet: 0.74,
+          pan: 0.2,
+          target: bus,
+        });
+      }
+      return;
+    }
+
+    // Shot 8 (60-68s 六座奇幻岛接力长出六大器官): 层层推进的辉煌管弦织体与明亮钟琴爬升
+    if (shot === 8) {
+      const cycle = step % 36;
+      const islandIdx = Math.floor(cycle / 6);
+      const sub = cycle % 6;
+      const isl = SHOT8_ISLANDS[islandIdx];
+      const swell = 0.78 + islandIdx * 0.085;
+      if (sub === 0) {
+        bassVoice(isl.bass, { dur: 1.25, gain: 0.046 * swell, absTime: t, staccato: false, wet: 0.34, target: bus });
+        warmPad(isl.chord, {
+          dur: 1.32,
+          gain: 0.028 * swell,
+          absTime: t,
+          cutoff: 1050 + islandIdx * 190,
+          wet: 0.76,
+          target: bus,
+        });
+        if (islandIdx >= 2) {
+          brassVoice([isl.bass, isl.chord[0], isl.chord[2]], {
+            dur: 1.15,
+            gain: 0.028 * swell,
+            absTime: t,
+            wet: 0.62,
+            target: bus,
+          });
+        }
+      }
+      if (sub < 4) {
+        harpPluck(isl.chord[sub % isl.chord.length], {
+          dur: 0.62,
+          gain: 0.034 * swell,
+          absTime: t,
+          wet: 0.64,
+          target: bus,
+        });
+        celestaNote(isl.bells[sub], {
+          dur: 0.72,
+          gain: 0.048 * swell,
+          absTime: t,
+          wet: 0.76,
+          pan: (sub - 1.5) * 0.24,
+          target: bus,
+        });
+      } else if (sub === 4) {
+        celestaNote(isl.bells[3], {
+          dur: 0.65,
+          gain: 0.036 * swell,
+          absTime: t,
+          wet: 0.78,
+          pan: 0.3,
+          target: bus,
+        });
+      }
+      return;
+    }
+
+    // Shot 9 (68-76s 夜海迎战五头失控巨兽): C Phrygian 低音脉冲与磅礴圆号对峙和弦
+    if (shot === 9) {
+      const cycle = step % 32;
+      const bar = Math.floor(cycle / 8);
+      const sub = cycle % 8;
+      const accent = sub === 0 || sub === 3 || sub === 6;
+      bassVoice(ACT3_OSTINATO[bar][sub], {
+        dur: 0.17,
+        gain: accent ? 0.064 : 0.042,
+        absTime: t,
+        staccato: true,
+        wet: 0.22,
+        target: bus,
+      });
+      if (accent) {
+        tone({
+          freq: sub === 0 ? 96 : 82,
+          end: 42,
+          dur: 0.12,
+          type: 'sine',
+          gain: sub === 0 ? 0.058 : 0.038,
+          absTime: t,
+          attack: 0.004,
+          wet: 0.2,
+          target: bus,
+        });
+      }
+      if (sub === 0) {
+        tremoloStrings([523.25, 554.37], { stepDur: 0.37, gain: 0.016, absTime: t, wet: 0.62, target: bus });
+      }
+      const horns = SHOT9_HORNS[cycle];
+      if (horns) {
+        brassVoice(horns, {
+          dur: cycle % 6 === 0 ? 0.96 : 0.62,
+          gain: 0.044,
+          absTime: t,
+          wet: 0.58,
+          target: bus,
+        });
+      }
+      return;
+    }
+
+    // Shot 10 (76-84s 晨曦天空造物港鸣笛远航): 田园三拍子交响华尔兹高潮，收束于主大九和弦
+    if (shot === 10) {
+      const cycle = step % 36;
+      const barIdx = Math.floor(cycle / 6);
+      const sub = cycle % 6;
+      if (barIdx < 5) {
+        const barData = SHOT10_WALTZ[barIdx];
+        if (sub === 0) {
+          bassVoice(barData.bass, { dur: 1.28, gain: 0.05, absTime: t, staccato: false, wet: 0.36, target: bus });
+          harpPluck(barData.bass * 2, { dur: 1.35, gain: 0.044, absTime: t, wet: 0.64, pan: -0.26, target: bus });
+          warmPad(barData.chord, { dur: 1.36, gain: 0.032, absTime: t, cutoff: 1580, wet: 0.76, target: bus });
+          brassVoice([barData.bass * 2, barData.chord[1]], { dur: 1.08, gain: 0.032, absTime: t, wet: 0.6, target: bus });
+        } else if (sub === 2 || sub === 4) {
+          barData.chord.forEach((cf, idx) => {
+            harpPluck(cf, {
+              dur: 0.66,
+              gain: sub === 2 ? 0.028 : 0.024,
+              when: idx * 0.015,
+              absTime: t,
+              wet: 0.64,
+              target: bus,
+            });
+          });
+        }
+        for (let i = 0; i < barData.mel.length; i++) {
+          if (barData.mel[i][0] === sub) {
+            const mf = barData.mel[i][1];
+            fluteVoice(mf, { dur: 0.64, gain: 0.046, absTime: t, wet: 0.76, pan: -0.15, target: bus });
+            celestaNote(mf, { dur: 0.78, gain: 0.05, absTime: t, wet: 0.76, pan: 0.18, target: bus });
+          }
+        }
+      } else if (sub === 0) {
+        // 第 6 小节：圆满辉煌的 C 大九和弦（C - E - G - B - D）交响收束
+        harpGlissando(SHOT10_FINALE_GLISS, { spacing: 0.03, gain: 0.042, absTime: t, wet: 0.78, target: bus });
+        bassVoice(65.41, { dur: 2.2, gain: 0.054, absTime: t, staccato: false, wet: 0.36, target: bus });
+        bassVoice(130.81, { dur: 2.1, gain: 0.044, absTime: t, staccato: false, wet: 0.4, target: bus });
+        brassVoice([130.81, 196.0, 261.63, 329.63, 392.0], { dur: 2.05, gain: 0.038, absTime: t, wet: 0.68, target: bus });
+        warmPad([261.63, 329.63, 392.0, 493.88, 587.33], {
+          dur: 2.35,
+          gain: 0.038,
+          absTime: t,
+          cutoff: 1760,
+          wet: 0.82,
+          target: bus,
+        });
+        fluteVoice(1174.66, { dur: 1.9, gain: 0.045, when: 0.12, absTime: t, wet: 0.82, pan: -0.12, target: bus });
+        celestaNote(1046.5, { dur: 1.85, gain: 0.05, when: 0.1, absTime: t, wet: 0.82, pan: 0.18, target: bus });
+        celestaNote(1174.66, { dur: 1.95, gain: 0.054, when: 0.18, absTime: t, wet: 0.84, pan: -0.2, target: bus });
+      } else if (sub === 3) {
+        windChimeCluster(1174.66, { gain: 0.02, absTime: t, wet: 0.86, target: bus });
+      }
+    }
+  }
+
   function getCinemaStepDur(act) {
     if (act === 1) return 0.28;
     if (act === 2) return 0.24;
@@ -1010,7 +1869,7 @@ export function createAudio() {
 
   function pumpScore() {
     if (!ctx || muted || ctx.state === 'closed') return;
-    if (cinemaAct === 0 && currentMood === 'silent') return;
+    if (cinemaShot < 0 && cinemaAct === 0 && currentMood === 'silent') return;
 
     const now = Math.max(0, Number(ctx.currentTime) || 0);
     if (!Number.isFinite(nextNoteTime) || nextNoteTime < now - 0.14) {
@@ -1020,7 +1879,10 @@ export function createAudio() {
     const lookahead = 0.22;
     let guard = 0;
     while (nextNoteTime < now + lookahead && guard < 8) {
-      if (cinemaAct >= 1 && cinemaAct <= 4) {
+      if (cinemaShot >= 0 && cinemaShot <= 10) {
+        scheduleShotStep(cinemaShot, scoreStep, nextNoteTime);
+        nextNoteTime += getShotStepDur(cinemaShot);
+      } else if (cinemaAct >= 1 && cinemaAct <= 4) {
         scheduleCinemaStep(cinemaAct, scoreStep, nextNoteTime);
         nextNoteTime += getCinemaStepDur(cinemaAct);
       } else {
@@ -1032,13 +1894,45 @@ export function createAudio() {
     }
   }
 
+  function setCinemaShot(shotIdx = -1) {
+    const next = parseShotIndex(shotIdx);
+    if (next === cinemaShot) {
+      if (ctx && next >= 0) pumpScore();
+      return;
+    }
+    cinemaShot = next;
+    cinemaAct = next >= 0 ? SHOT_TO_ACT[next] : 0;
+    scoreStep = 0;
+    if (ctx) {
+      resumeCtx();
+      const fadeDur = (next === 1 || next === 5) ? 0.18 : 0.38;
+      rotateEpochBus(fadeDur);
+      nextNoteTime = (Number(ctx.currentTime) || 0) + 0.022;
+      pumpScore();
+    }
+  }
+
   function setCinemaAct(actNum = 0) {
     const raw = Math.floor(Number(actNum) || 0);
     const next = raw >= 1 && raw <= 4 ? raw : 0;
-    if (next === cinemaAct) {
-      if (ctx && next > 0) pumpScore();
+    if (next === 0) {
+      if (cinemaAct === 0 && cinemaShot < 0) return;
+      cinemaShot = -1;
+      cinemaAct = 0;
+      scoreStep = 0;
+      if (ctx) {
+        resumeCtx();
+        rotateEpochBus(0.45);
+        nextNoteTime = (Number(ctx.currentTime) || 0) + 0.025;
+        pumpScore();
+      }
       return;
     }
+    if (cinemaShot < 0 && next === cinemaAct) {
+      if (ctx) pumpScore();
+      return;
+    }
+    cinemaShot = -1;
     cinemaAct = next;
     scoreStep = 0;
     if (ctx) {
@@ -1054,11 +1948,11 @@ export function createAudio() {
       ? mood
       : (mood === null || mood === false ? 'silent' : 'meadow');
     if (nextMood === currentMood) {
-      if (ctx && cinemaAct === 0) pumpScore();
+      if (ctx && cinemaAct === 0 && cinemaShot < 0) pumpScore();
       return;
     }
     currentMood = nextMood;
-    if (cinemaAct === 0) {
+    if (cinemaAct === 0 && cinemaShot < 0) {
       scoreStep = 0;
       if (ctx) {
         rotateEpochBus(0.5);
@@ -1071,15 +1965,18 @@ export function createAudio() {
   function setLoop(flying, finale, fireLevel, humLevel) {
     if (!ctx) return;
     const now = Math.max(0, Number(ctx.currentTime) || 0);
-    const stormBoost = cinemaAct === 1 ? 0.022 : 0;
+    const isStorm = cinemaShot >= 0 ? (cinemaShot === 1 || cinemaShot === 9) : (cinemaAct === 1);
+    const stormBoost = isStorm ? 0.028 : 0;
     const windTarget = (flying ? 0.082 : (finale ? 0.038 : 0.024)) + stormBoost;
     if (wind) {
       wind.g.gain.setTargetAtTime(Math.max(0, windTarget), now, 0.28);
-      const wf = cinemaAct === 1 ? 490 : (flying ? 520 : 420);
+      const wf = isStorm ? 505 : (flying ? 520 : 420);
       wind.f.frequency.setTargetAtTime(safeFreq(wf, 420), now, 0.35);
     }
-    const safeFire = clamp(fireLevel, 0, 0.4);
-    const safeHum = clamp(cinemaAct >= 2 ? humLevel * 0.7 : humLevel, 0, 0.3);
+    const hearthScale = cinemaShot === 5 ? 0.45 : ((cinemaShot === 3 || cinemaShot === 4) ? 1.25 : 1.0);
+    const safeFire = clamp((Number(fireLevel) || 0) * hearthScale, 0, 0.4);
+    const baseHum = Number(humLevel) || 0;
+    const safeHum = clamp((cinemaShot === 5 ? baseHum * 0.45 : (cinemaAct >= 2 ? baseHum * 0.7 : baseHum)), 0, 0.3);
     if (fire) fire.g.gain.setTargetAtTime(safeFire, now, 0.35);
     if (hum) hum.gain.setTargetAtTime(safeHum, now, 0.35);
   }
@@ -1087,7 +1984,9 @@ export function createAudio() {
   function update(dt, opts = {}) {
     if (!ctx) return;
     const o = opts || {};
-    if (o.cinemaAct !== undefined && o.cinemaAct !== cinemaAct) {
+    if (o.cinemaShot !== undefined) {
+      setCinemaShot(o.cinemaShot);
+    } else if (o.cinemaAct !== undefined && o.cinemaAct !== cinemaAct) {
       setCinemaAct(o.cinemaAct);
     }
     if (typeof o.mood === 'string' && o.mood !== currentMood) {
@@ -1130,6 +2029,7 @@ export function createAudio() {
     update,
     setMuted,
     setCinemaAct,
+    setCinemaShot,
     setMood,
     rms,
     state() {
@@ -1138,6 +2038,7 @@ export function createAudio() {
         muted,
         sampleRate: ctx ? ctx.sampleRate : 0,
         cinemaAct,
+        cinemaShot,
         mood: currentMood,
       };
     },
@@ -1854,6 +2755,577 @@ export function createAudio() {
         tone({ freq: 310, end: 195, dur: 0.18, type: 'triangle', gain: 0.022, attack: 0.02, wet: 0.2 });
         tone({ freq: 1360, end: 960, dur: 0.065, type: 'triangle', gain: 0.04, when: 0.155, attack: 0.003, wet: 0.26, pan: 0.15 });
       }
+    },
+
+    // 小火灵咕嘟拟音 1：软萌温暖的双音上扬转下行哈欠声 + 细碎火星跳动音
+    guduYawn() {
+      tone({
+        freq: 340,
+        end: 545,
+        dur: 0.19,
+        type: 'triangle',
+        gain: 0.056,
+        attack: 0.055,
+        filterFreq: 1240,
+        filterEnd: 1520,
+        wet: 0.42,
+        pan: -0.08,
+      });
+      noise({
+        dur: 0.18,
+        type: 'bandpass',
+        freq: 740,
+        endFreq: 1120,
+        q: 1.8,
+        gain: 0.024,
+        attack: 0.05,
+        wet: 0.34,
+      });
+      tone({
+        freq: 560,
+        end: 242,
+        dur: 0.39,
+        type: 'triangle',
+        gain: 0.064,
+        when: 0.17,
+        attack: 0.065,
+        filterFreq: 1320,
+        filterEnd: 460,
+        wet: 0.46,
+        pan: 0.06,
+      });
+      tone({
+        freq: 556,
+        end: 240,
+        dur: 0.37,
+        type: 'sine',
+        gain: 0.048,
+        when: 0.175,
+        attack: 0.06,
+        wet: 0.44,
+      });
+      [0.12, 0.25, 0.37, 0.47].forEach((w, idx) => {
+        noise({
+          dur: 0.024,
+          type: 'highpass',
+          freq: 1850 + idx * 340,
+          q: 2.2,
+          gain: 0.02,
+          when: w,
+          attack: 0.002,
+          wet: 0.22,
+          pan: (idx % 2 === 0 ? -1 : 1) * 0.26,
+        });
+      });
+      celestaNote(1318.51, { dur: 0.32, gain: 0.02, when: 0.24, wet: 0.68, pan: -0.2 });
+      celestaNote(1567.98, { dur: 0.34, gain: 0.018, when: 0.38, wet: 0.72, pan: 0.22 });
+    },
+
+    // 小火灵咕嘟拟音 2：欢快跳跃的三连水晶铃音 + 温暖炉火呼噜共鸣
+    guduHappy() {
+      [1046.5, 1318.51, 1567.98].forEach((f, idx) => {
+        const w = idx * 0.078;
+        celestaNote(f, { dur: 0.42, gain: 0.056, when: w, wet: 0.68, pan: (idx - 1) * 0.24 });
+        tone({
+          freq: f * 0.94,
+          end: f,
+          dur: 0.085,
+          type: 'sine',
+          gain: 0.032,
+          when: w,
+          attack: 0.004,
+          wet: 0.56,
+          pan: (idx - 1) * 0.24,
+        });
+      });
+      tone({
+        freq: 146.83,
+        end: 168.0,
+        dur: 0.18,
+        type: 'triangle',
+        gain: 0.052,
+        when: 0.015,
+        attack: 0.035,
+        filterFreq: 520,
+        wet: 0.26,
+      });
+      tone({
+        freq: 174.61,
+        end: 196.0,
+        dur: 0.22,
+        type: 'triangle',
+        gain: 0.054,
+        when: 0.145,
+        attack: 0.04,
+        filterFreq: 560,
+        wet: 0.28,
+      });
+      noise({
+        dur: 0.38,
+        type: 'lowpass',
+        freq: 360,
+        endFreq: 240,
+        q: 0.9,
+        gain: 0.052,
+        when: 0.02,
+        attack: 0.05,
+        wet: 0.24,
+      });
+    },
+
+    // 小火灵咕嘟拟音 3：滑稽可爱的气泡打嗝跳音 + 短促泄气烟圈声
+    guduHiccup() {
+      tone({
+        freq: 205,
+        end: 695,
+        dur: 0.088,
+        type: 'sine',
+        gain: 0.086,
+        attack: 0.005,
+        wet: 0.26,
+        pan: -0.06,
+      });
+      tone({
+        freq: 215,
+        end: 710,
+        dur: 0.082,
+        type: 'triangle',
+        gain: 0.048,
+        attack: 0.005,
+        filterFreq: 1650,
+        filterQ: 3.1,
+        wet: 0.24,
+      });
+      tone({
+        freq: 520,
+        end: 790,
+        dur: 0.045,
+        type: 'sine',
+        gain: 0.036,
+        when: 0.056,
+        attack: 0.004,
+        wet: 0.28,
+        pan: 0.1,
+      });
+      noise({
+        dur: 0.18,
+        type: 'bandpass',
+        freq: 980,
+        endFreq: 330,
+        q: 1.45,
+        gain: 0.078,
+        when: 0.105,
+        attack: 0.006,
+        wet: 0.24,
+      });
+      tone({
+        freq: 184,
+        end: 94,
+        dur: 0.16,
+        type: 'triangle',
+        gain: 0.062,
+        when: 0.11,
+        attack: 0.008,
+        filterFreq: 480,
+        filterEnd: 210,
+        wet: 0.2,
+      });
+    },
+
+    // 小火灵咕嘟拟音 4：遇到夜海巨兽时细碎发抖的火苗轻颤音
+    guduNervous() {
+      const quivers = [466.16, 440.0, 466.16, 415.3, 440.0];
+      quivers.forEach((qf, idx) => {
+        const w = idx * 0.056;
+        const p = (idx % 2 === 0 ? -1 : 1) * 0.22;
+        tone({
+          freq: qf,
+          end: qf * 0.96,
+          dur: 0.064,
+          type: 'triangle',
+          gain: 0.038,
+          when: w,
+          attack: 0.006,
+          filterFreq: 1020,
+          wet: 0.32,
+          pan: p,
+        });
+        noise({
+          dur: 0.046,
+          type: 'bandpass',
+          freq: 1420 + (idx % 3) * 260,
+          q: 2.7,
+          gain: 0.026,
+          when: w + 0.005,
+          attack: 0.004,
+          wet: 0.24,
+          pan: -p,
+        });
+      });
+    },
+
+    // 灵枢卡牌拟音 1：厚实羊皮纸塔罗牌快速扇形滑出声
+    cardDraw() {
+      for (let i = 0; i < 5; i++) {
+        const w = i * 0.038;
+        const p = -0.36 + i * 0.18;
+        noise({
+          dur: 0.092,
+          type: 'bandpass',
+          freq: 1220 + i * 175,
+          endFreq: 2380 + i * 150,
+          q: 1.85,
+          gain: 0.044,
+          when: w,
+          attack: 0.012,
+          wet: 0.24,
+          pan: p,
+        });
+        tone({
+          freq: 255 + i * 24,
+          end: 175 + i * 12,
+          dur: 0.046,
+          type: 'triangle',
+          gain: 0.022,
+          when: w + 0.006,
+          attack: 0.004,
+          filterFreq: 780,
+          wet: 0.16,
+          pan: p,
+        });
+      }
+      tone({ freq: 1567.98, dur: 0.22, type: 'sine', gain: 0.016, when: 0.15, attack: 0.008, wet: 0.62, pan: 0.22 });
+      tone({ freq: 2093.0, dur: 0.18, type: 'sine', gain: 0.012, when: 0.18, attack: 0.008, wet: 0.66, pan: -0.22 });
+    },
+
+    // 灵枢卡牌拟音 2：指尖划过烫金卡面的轻盈泛音微响（内置 45ms 节流防吵闹）
+    cardHover() {
+      const tMs = nowMs();
+      if (tMs - lastCardHoverMs < 45) return;
+      lastCardHoverMs = tMs;
+      noise({
+        dur: 0.026,
+        type: 'bandpass',
+        freq: 2850,
+        endFreq: 3580,
+        q: 3.6,
+        gain: 0.015,
+        attack: 0.003,
+        wet: 0.18,
+      });
+      tone({
+        freq: 1760.0,
+        end: 1975.53,
+        dur: 0.064,
+        type: 'sine',
+        gain: 0.017,
+        attack: 0.004,
+        wet: 0.42,
+      });
+    },
+
+    // 灵枢卡牌拟音 3：甩出灵卡破空符文呼啸 + 厚重黄铜卡槽锁死 + 按 cost (0..2) 递增的能量共鸣和弦
+    cardPlay(cost = 1) {
+      const raw = Number(cost);
+      const c = clamp(Number.isFinite(raw) ? Math.round(raw) : 1, 0, 2);
+      noise({
+        dur: 0.17 + c * 0.025,
+        type: 'bandpass',
+        freq: 540,
+        endFreq: 2350 + c * 420,
+        q: 1.55,
+        gain: 0.068 + c * 0.014,
+        attack: 0.022,
+        wet: 0.34,
+        pan: -0.22,
+      });
+      tone({
+        freq: 310,
+        end: 940 + c * 220,
+        dur: 0.15,
+        type: 'sine',
+        gain: 0.036 + c * 0.008,
+        attack: 0.018,
+        wet: 0.42,
+        pan: -0.14,
+      });
+
+      // 黄铜卡槽机械落锁
+      tone({
+        freq: 148 + c * 12,
+        end: 54,
+        dur: 0.15,
+        type: 'sine',
+        gain: 0.155 + c * 0.03,
+        when: 0.125,
+        attack: 0.004,
+        wet: 0.18,
+      });
+      noise({
+        dur: 0.038,
+        type: 'bandpass',
+        freq: 2150,
+        endFreq: 1160,
+        q: 3.8,
+        gain: 0.058 + c * 0.01,
+        when: 0.128,
+        attack: 0.002,
+        wet: 0.2,
+      });
+      tone({
+        freq: 690,
+        end: 420,
+        dur: 0.042,
+        type: 'triangle',
+        gain: 0.034,
+        when: 0.128,
+        attack: 0.002,
+        wet: 0.18,
+      });
+
+      // 按费用 0 / 1 / 2 阶梯递增的能量共鸣和弦
+      const chordMap = [
+        [523.25, 783.99],
+        [523.25, 659.25, 783.99, 1174.66],
+        [392.0, 523.25, 659.25, 783.99, 987.77, 1567.98],
+      ];
+      const chord = chordMap[c];
+      if (c >= 1) {
+        brassVoice(c === 2 ? [196.0, 261.63, 392.0] : [261.63, 392.0], {
+          dur: 0.56 + c * 0.18,
+          gain: 0.028 + c * 0.008,
+          when: 0.155,
+          wet: 0.58,
+        });
+      }
+      chord.forEach((f, idx) => {
+        const w = 0.15 + idx * 0.034;
+        const p = chord.length > 1 ? ((idx / (chord.length - 1)) * 2 - 1) * 0.36 : 0;
+        harpPluck(f, { dur: 0.55 + c * 0.12, gain: 0.04 + c * 0.006, when: w, wet: 0.64, pan: p });
+        celestaNote(f, { dur: 0.52 + c * 0.14, gain: 0.044 + c * 0.008, when: w + 0.012, wet: 0.72, pan: -p * 0.7 });
+      });
+    },
+
+    // 灵枢卡牌拟音 4：Boss 塞入诅咒牌时的低沉暗紫裂纹嗡鸣
+    cardCurse() {
+      tone({
+        freq: 65.41,
+        end: 58.27,
+        dur: 0.66,
+        type: 'sawtooth',
+        detune: -8,
+        gain: 0.082,
+        attack: 0.04,
+        filterFreq: 680,
+        filterEnd: 185,
+        filterQ: 2.7,
+        wet: 0.44,
+        pan: -0.18,
+      });
+      tone({
+        freq: 92.5,
+        end: 82.41,
+        dur: 0.64,
+        type: 'sawtooth',
+        detune: 9,
+        gain: 0.064,
+        when: 0.015,
+        attack: 0.045,
+        filterFreq: 740,
+        filterEnd: 210,
+        filterQ: 2.5,
+        wet: 0.46,
+        pan: 0.18,
+      });
+      [0.04, 0.135, 0.24].forEach((w, idx) => {
+        noise({
+          dur: 0.046,
+          type: 'bandpass',
+          freq: 1880 - idx * 240,
+          endFreq: 620,
+          q: 4.1,
+          gain: 0.044,
+          when: w,
+          attack: 0.002,
+          wet: 0.28,
+          pan: (idx - 1) * 0.34,
+        });
+      });
+      tone({
+        freq: 466.16,
+        end: 311.13,
+        dur: 0.34,
+        type: 'triangle',
+        gain: 0.036,
+        when: 0.06,
+        attack: 0.012,
+        filterFreq: 960,
+        filterEnd: 340,
+        wet: 0.42,
+      });
+    },
+
+    // 灵枢卡牌拟音 5：驱散诅咒时的圣洁火焰净化风铃声
+    cardDispel() {
+      noise({
+        dur: 0.34,
+        type: 'bandpass',
+        freq: 480,
+        endFreq: 2780,
+        q: 1.25,
+        gain: 0.072,
+        attack: 0.04,
+        wet: 0.52,
+      });
+      noise({
+        dur: 0.28,
+        type: 'highpass',
+        freq: 3300,
+        q: 1.1,
+        gain: 0.026,
+        when: 0.08,
+        attack: 0.03,
+        wet: 0.62,
+      });
+      const chimes = [587.33, 880.0, 1174.66, 1318.51, 1760.0, 2349.32];
+      chimes.forEach((f, idx) => {
+        const w = 0.045 + idx * 0.048;
+        const p = -0.42 + idx * 0.168;
+        celestaNote(f, { dur: 0.64, gain: 0.046, when: w, wet: 0.78, pan: p });
+      });
+    },
+
+    // 灵枢卡牌拟音 6：翻转卡牌查看背面矩阵代码时的清脆羊皮纸折页声
+    cardFlip() {
+      noise({
+        dur: 0.074,
+        type: 'bandpass',
+        freq: 1680,
+        endFreq: 2760,
+        q: 2.15,
+        gain: 0.054,
+        attack: 0.004,
+        wet: 0.2,
+        pan: -0.18,
+      });
+      tone({
+        freq: 340,
+        end: 490,
+        dur: 0.054,
+        type: 'triangle',
+        gain: 0.024,
+        attack: 0.004,
+        filterFreq: 1100,
+        wet: 0.18,
+        pan: -0.14,
+      });
+      noise({
+        dur: 0.082,
+        type: 'bandpass',
+        freq: 2120,
+        endFreq: 960,
+        q: 1.9,
+        gain: 0.042,
+        when: 0.082,
+        attack: 0.006,
+        wet: 0.22,
+        pan: 0.18,
+      });
+      tone({
+        freq: 1318.51,
+        dur: 0.16,
+        type: 'sine',
+        gain: 0.02,
+        when: 0.095,
+        attack: 0.005,
+        wet: 0.48,
+        pan: 0.16,
+      });
+    },
+
+    // 拍照与分享拟音 1：复古机械单反快门咔嚓声
+    cameraShutter() {
+      noise({
+        dur: 0.024,
+        type: 'bandpass',
+        freq: 2420,
+        endFreq: 1360,
+        q: 3.4,
+        gain: 0.092,
+        attack: 0.002,
+        wet: 0.12,
+        pan: -0.08,
+      });
+      tone({ freq: 186, end: 76, dur: 0.036, type: 'sine', gain: 0.105, attack: 0.002, wet: 0.1 });
+      noise({
+        dur: 0.018,
+        type: 'highpass',
+        freq: 3150,
+        q: 2.2,
+        gain: 0.074,
+        when: 0.026,
+        attack: 0.002,
+        wet: 0.14,
+      });
+      tone({ freq: 1140, end: 760, dur: 0.024, type: 'triangle', gain: 0.036, when: 0.026, attack: 0.002, wet: 0.12 });
+      noise({
+        dur: 0.032,
+        type: 'bandpass',
+        freq: 1960,
+        endFreq: 910,
+        q: 3.0,
+        gain: 0.1,
+        when: 0.072,
+        attack: 0.002,
+        wet: 0.14,
+        pan: 0.08,
+      });
+      tone({ freq: 146, end: 64, dur: 0.045, type: 'sine', gain: 0.092, when: 0.074, attack: 0.003, wet: 0.12 });
+      tone({ freq: 2680, dur: 0.048, type: 'sine', gain: 0.013, when: 0.082, attack: 0.003, wet: 0.24 });
+    },
+
+    // 拍照与分享拟音 2：铸造导出《命定词灵塔罗收藏卡》时的庄重烫金火漆盖印与星辰风铃余韵
+    tarotMint() {
+      noise({
+        dur: 0.16,
+        type: 'bandpass',
+        freq: 920,
+        endFreq: 1860,
+        q: 1.3,
+        gain: 0.046,
+        attack: 0.025,
+        wet: 0.28,
+      });
+      // 火漆熔蜡厚重盖印
+      tone({ freq: 128, end: 46, dur: 0.22, type: 'sine', gain: 0.205, when: 0.085, attack: 0.004, wet: 0.22 });
+      noise({
+        dur: 0.14,
+        type: 'bandpass',
+        freq: 1440,
+        endFreq: 560,
+        q: 2.1,
+        gain: 0.082,
+        when: 0.088,
+        attack: 0.005,
+        wet: 0.26,
+      });
+      tone({ freq: 523.25, end: 520, dur: 0.24, type: 'triangle', gain: 0.04, when: 0.09, attack: 0.004, wet: 0.42 });
+
+      // 庄重和声铺底与星辰风铃余韵
+      warmPad([261.63, 392.0, 493.88, 587.33], {
+        dur: 1.38,
+        gain: 0.03,
+        when: 0.2,
+        cutoff: 1520,
+        wet: 0.78,
+      });
+      const stars = [783.99, 987.77, 1174.66, 1567.98, 1975.53, 2349.32];
+      stars.forEach((f, idx) => {
+        const w = 0.22 + idx * 0.072;
+        const p = -0.46 + idx * 0.184;
+        harpPluck(f * 0.5, { dur: 0.72, gain: 0.032, when: w, wet: 0.72, pan: -p * 0.7 });
+        celestaNote(f, { dur: 0.84, gain: 0.048, when: w + 0.012, wet: 0.82, pan: p });
+      });
     },
   };
 

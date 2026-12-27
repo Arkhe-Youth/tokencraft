@@ -22,10 +22,12 @@ jobs:
         run: npm install --no-save esbuild
 
       - name: Syntax check source and build scripts
-        run: node --check game/src/*.js tools/*.mjs
+        run: node --check game/src/*.js game/src/*/*.js tools/*.mjs
 
-      - name: Run deterministic causal kernel unit tests
-        run: node tools/verify-kernel.mjs
+      - name: Run deterministic causal kernel and spirit card unit tests
+        run: |
+          node tools/verify-kernel.mjs
+          node tools/verify-cards.mjs
 
       - name: Build single-file game and GitHub Pages output
         run: node tools/build.mjs --pages
@@ -69,6 +71,8 @@ jobs:
             /\u540c\u4eba/i,
             /\b\u006d\u0061\u0072\u0069\u006f\b/i,
             /\b\u006e\u0069\u006e\u0074\u0065\u006e\u0064\u006f\b/i,
+            /\u5c0f\u738b\u5b50/i,
+            /\b\u0070\u0065\u0074\u0069\u0074\s*\u0070\u0072\u0069\u006e\u0063\u0065\b/i,
           ];
           const secretRx = /(?:ghp_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|sk-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{30,}|AKIA[0-9A-Z]{16})/;
           const homePathRx = /(?:\/\u0055sers\/|\/\u0068ome\/|[A-Z]:\\\u0055sers\\)/;

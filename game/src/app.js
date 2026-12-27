@@ -1,5 +1,5 @@
-// 《词灵号：玩懂大模型》 TokenCraft v5.0
-// 主程序：四幕 3D 开场电影、极简减字一级 HUD + 二级深潜抽屉（海图 / 原理与实验 / 16+ 矩阵代码 / 私有规则）、第 1 岛真因果推理、第 2-6 岛 3D 机械器官、夜班五大失控 Boss 战与 5 槽词灵造物台
+// 《词灵号：玩懂大模型》 TokenCraft v6.0
+// 主程序：84 秒 11 镜六问叙事大片、多通道手绘水彩渲染管线、7 座独立微缩浮空箱庭、18 张零假伤害灵枢卡牌×真计算核、五大夜班 Boss 回合对决、P 键纯净壁纸拍照模式与 1200x1600 命定词灵塔罗收藏卡
 
 import * as THREE from '../vendor/three/three.module.js';
 import {
@@ -16,6 +16,7 @@ import {
 } from './kernel.js';
 import {
   createCabin, renderStarMeterEl, renderDlContentEl, renderDlDrawerEl, renderShareBarEl, safeBuildChallengeHash,
+  adaptCardForHandUI,
 } from './cabin.js';
 import { createAudio } from './audio.js';
 import { createCastle, FLOOR_BASE_Y, FLOOR_H, CASTLE_SCALE } from './castle.js';
@@ -25,10 +26,22 @@ import { createCinematic } from './cinematic.js';
 import { createPedagogy, diagnoseBurntBowl } from './pedagogy.js';
 import { createCodex } from './codex.js';
 import { createOnboarding } from './onboarding.js';
+import { makeTextSprite, toonMaterial } from './helpers.js';
+import { createRenderPipeline } from './render/pipeline.js';
+import { createDioramaManager } from './islands/dioramas.js';
+import {
+  CARDS_CATALOG, CARD_BY_ID, getCard, BOSS_DUELS, DROP_ZONES, resolveTarotPersona,
+} from './cards/deck-data.js';
+import {
+  ISLAND_BASE_STATES, resolveIslandHand, createBossDuelSession, createCardCollectionStore, buildForgeConfig,
+} from './cards/card-engine.js';
+import { createCardHandUI, renderDeckFace } from './cards/card-hand-ui.js';
+import { createPhotoAndTarotStudio } from './share/photo-tarot.js';
 
 const $ = id => document.getElementById(id);
 const TIER_STORAGE_KEY = 'tokencraft_v4_tier';
-const CINEMA_SESSION_KEY = 'tokencraft_v5_cinema_seen';
+const CINEMA_SESSION_KEY = 'tokencraft_v6_cinema_seen';
+const SKY_MOODS = ['auto', 'day', 'sunset', 'starlight', 'storm'];
 let cinemaSeenMemory = false;
 
 function hasSeenCinemaSession() {
@@ -54,6 +67,8 @@ const MINI_ICONS = {
   book: '<svg class="tc-ico" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="vertical-align:-2px;margin-right:4px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round"><path d="M2 3.2C4 2.4 6.2 2.6 8 3.8C9.8 2.6 12 2.4 14 3.2V12.8C12 12 9.8 12.2 8 13.4C6.2 12.2 4 12 2 12.8Z"/><line x1="8" y1="3.8" x2="8" y2="13.4"/></svg>',
   matrix: '<svg class="tc-ico" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="vertical-align:-2px;margin-right:4px;fill:none;stroke:currentColor;stroke-width:1.5"><path d="M4.5 2.5H2.5V13.5H4.5M11.5 2.5H13.5V13.5H11.5"/><rect x="5.5" y="5" width="2" height="2" fill="currentColor" stroke="none"/><rect x="8.8" y="5" width="2" height="2" fill="currentColor" stroke="none"/><rect x="5.5" y="8.8" width="2" height="2" fill="currentColor" stroke="none"/><rect x="8.8" y="8.8" width="2" height="2" fill="currentColor" stroke="none"/></svg>',
   bolt: '<svg class="tc-ico" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="vertical-align:-1.5px;margin-right:4px;fill:currentColor"><polygon points="9.5,1.5 3.5,9 8,9 6.5,14.5 12.5,7 8,7"/></svg>',
+  camera: '<svg class="tc-ico" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="vertical-align:-2px;margin-right:4px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round"><path d="M1.5 5.2H4.2L5.4 3.4H10.6L11.8 5.2H14.5V12.8H1.5Z"/><circle cx="8" cy="8.8" r="2.4"/></svg>',
+  cards: '<svg class="tc-ico" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="vertical-align:-2px;margin-right:4px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round"><rect x="2.2" y="3.2" width="7.8" height="10.6" rx="1.4"/><path d="M6.5 2.2H13.2C13.8 2.2 14.2 2.6 14.2 3.2V12.2"/></svg>',
 };
 
 function setBtnIconLabel(btn, iconKey, labelText) {
@@ -85,13 +100,17 @@ finaleCardEl.style.pointerEvents = 'auto';
 const langBtn = $('langBtn'), helpBtn = $('helpBtn'), helpModalEl = $('helpModal'), helpCloseBtn = $('helpClose');
 const helpTourBtn = $('helpTourBtn'), helpCinemaBtn = $('helpCinemaBtn');
 const chapterBadgeBtn = $('chapterBadgeBtn'), tierBtn = $('tierBtn'), codexBtn = $('codexBtn'), proModeBtn = $('proModeBtn');
+const moodBtn = $('moodBtn'), photoBtn = $('photoBtn');
 const quickNavBarEl = $('quickNavBar');
 const introTourBtn = $('introTourBtn'), introCodexBtn = $('introCodexBtn'), introLangBtn = $('introLangBtn');
 const introCinemaBtn = $('introCinemaBtn'), introMapBtn = $('introMapBtn');
+const introPhotoBtn = $('introPhotoBtn'), introTarotBtn = $('introTarotBtn');
 const tierPickerEl = $('tierPicker'), chapterPickerEl = $('chapterPicker');
 const voyageModalEl = $('voyageModal'), voyageModalKickerEl = $('voyageModalKicker'), voyageModalTitleEl = $('voyageModalTitle');
 const voyageControlsTitleEl = $('voyageControlsTitle'), voyageCinemaBtn = $('voyageCinemaBtn'), voyageCodexBtn = $('voyageCodexBtn');
 const voyageTourBtn = $('voyageTourBtn'), voyageModalCloseBtn = $('voyageModalClose');
+const deckModalEl = $('deckModal'), deckModalKickerEl = $('deckModalKicker'), deckModalTitleEl = $('deckModalTitle');
+const deckTrialAllBtn = $('deckTrialAllBtn'), deckFilterTabsEl = $('deckFilterTabs'), deckModalBodyEl = $('deckModalBody'), deckModalCloseBtn = $('deckModalClose');
 const detailModalEl = $('detailModal'), detailModalKickerEl = $('detailModalKicker'), detailModalTitleEl = $('detailModalTitle');
 const detailSubtabsEl = $('detailSubtabs'), detailModalBodyEl = $('detailModalBody'), detailModalCloseBtn = $('detailModalClose');
 const mobileMenuBtn = $('mobileMenuBtn'), topbtnsEl = $('topbtns'), mobileDrawerBackdropEl = $('mobileDrawerBackdrop');
@@ -102,7 +121,7 @@ const i1ActRowEl = $('i1ActRow'), i1CustomRowEl = $('i1CustomRow'), i1CustomInpu
 const i1CustomApplyBtn = $('i1CustomApplyBtn'), i1CustomResetBtn = $('i1CustomResetBtn');
 const i1DetectiveBoxEl = $('i1DetectiveBox'), i1TokenChipsLabelEl = $('i1TokenChipsLabel'), i1TokenChipsEl = $('i1TokenChips');
 const i1StarMeterEl = $('i1StarMeter'), quickFlyBtn = $('quickFlyBtn');
-const openIsland1LabBtn = $('openIsland1LabBtn'), openIsland1CodeBtn = $('openIsland1CodeBtn');
+const openIsland1LabBtn = $('openIsland1LabBtn'), openIsland1DeckBtn = $('openIsland1DeckBtn'), openIsland1CodeBtn = $('openIsland1CodeBtn');
 const posToggleBtn = $('posToggleBtn'), maskToggleBtn = $('maskToggleBtn'), resToggleBtn = $('resToggleBtn');
 const i1ShareBtn = $('i1ShareBtn'), i1ShareBoxEl = $('i1ShareBox');
 const i1DlToggleRowEl = $('i1DlToggleRow'), i1DlToggleBtn = $('i1DlToggleBtn'), i1DlDrawerEl = $('i1DlDrawer');
@@ -127,6 +146,7 @@ const finaleDlToggleRowEl = $('finaleDlToggleRow'), finaleDlToggleBtn = $('final
 const finaleLeadEl = $('finaleLead'), finaleRecapEl = $('finaleRecap'), finaleNoteEl = $('finaleNote');
 const relayBannerEl = $('relayBanner'), relayTitleEl = $('relayTitle'), relayStripEl = $('relayStrip'), relayNoteEl = $('relayNote'), relayStepBtn = $('relayStepBtn');
 const rewireCluesBtn = $('rewireCluesBtn'), threeStarBtn = $('threeStarBtn'), nextChapterBtn = $('nextChapterBtn'), goIsland2FinaleBtn = $('goIsland2FinaleBtn');
+const finalePhotoBtn = $('finalePhotoBtn'), finaleTarotBtn = $('finaleTarotBtn');
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -158,10 +178,13 @@ function detectUrlOptions() {
   let forceCinema = false;
   let hasDeepLink = false;
   let tier = null;
+  let quality = null;
   try {
     const sp = new URLSearchParams(window.location.search);
     const tierParam = (sp.get('tier') || '').trim().toLowerCase();
     if (TIERS.includes(tierParam)) tier = tierParam;
+    const qParam = (sp.get('quality') || '').trim().toLowerCase();
+    if (['low', 'medium', 'high'].includes(qParam)) quality = qParam;
 
     const cinemaParam = (sp.get('cinema') || '').trim().toLowerCase();
     if (cinemaParam === '1' || cinemaParam === 'true') forceCinema = true;
@@ -217,7 +240,7 @@ function detectUrlOptions() {
       hasDeepLink = true;
     }
   } catch (_) {}
-  return { chapterIdx, destKey, autoBootDest, openCodexOnBoot, skipTour, skipCinema, forceCinema, hasDeepLink, tier };
+  return { chapterIdx, destKey, autoBootDest, openCodexOnBoot, skipTour, skipCinema, forceCinema, hasDeepLink, tier, quality };
 }
 
 function isCompactViewport() {
@@ -254,10 +277,24 @@ camera.position.set(18.5, 12.2, -1.0);
 
 const world = createWorld(scene, renderer);
 const castle = createCastle();
+castle.setSurfaceSampler?.(world.sampleSurfaceHeight);
 scene.add(castle.group);
+const renderPipeline = createRenderPipeline({ renderer, scene, camera });
+renderPipeline.setQualityTier(urlOpts.quality || (isTouchOrNarrow() ? 'medium' : 'high'));
+const dioramas = createDioramaManager({ THREE, scene, helpers: { makeTextSprite, toonMaterial } });
 const fx = createFx(scene);
 const cinemaFx = createFx(scene);
 const audio = createAudio();
+const cardStore = createCardCollectionStore();
+let activeTelemetry = {};
+let cardInspectStandaloneOpen = false;
+let photoStudio = null;
+let cardHandUI = null;
+let onboarding = null;
+let codex = null;
+let pedagogy = null;
+let cabin = null;
+let cinematic = null;
 
 // 点击地面标记
 const clickMarker = new THREE.Mesh(
@@ -274,7 +311,7 @@ const blobCubeGeo = new THREE.BoxGeometry(0.66, 0.66, 0.66);
 
 // ---------- 玩家与全局状态 ----------
 const INTRO_SPAWN = CHAPTERS[0].spawn;
-const player = { x: INTRO_SPAWN.x, z: INTRO_SPAWN.z, yaw: wrapAngle(INTRO_SPAWN.yaw), speed: 0, stride: 0 };
+const player = { x: INTRO_SPAWN.x, y: 0, z: INTRO_SPAWN.z, yaw: wrapAngle(INTRO_SPAWN.yaw), speed: 0, stride: 0 };
 const keys = new Set();
 const flyTouch = { left: false, right: false, up: false, down: false };
 const auto = { active: false, x: 0, z: 0, stuck: 0 };
@@ -299,12 +336,15 @@ const state = {
   finaleDlManualOpen: null,
   quickNavOpen: false,
   voyageMapOpen: false,
+  deckModalOpen: false,
+  deckFilter: 'all',
   detailModalOpen: false,
   detailModalTab: 'lab',
+  skyMood: 'auto',
   codexOpen: false,
   onboardOpen: false,
   drawerOpen: false,
-  wishCollapsed: isCompactViewport(),
+  wishCollapsed: true,
   guideTarget: null,
   relayStep: 0,
   phase: 'intro', // intro | ground | boiling | flying | finale | cabin
@@ -413,7 +453,110 @@ function curPercents() {
 }
 
 function isPaused() {
-  return state.helpOpen || state.codexOpen || state.onboardOpen || state.voyageMapOpen || state.detailModalOpen;
+  return state.helpOpen || state.codexOpen || state.onboardOpen || state.voyageMapOpen || state.detailModalOpen || state.deckModalOpen;
+}
+
+function isObjectEffectivelyVisible(obj) {
+  let cur = obj;
+  while (cur) {
+    if (cur.visible === false) return false;
+    cur = cur.parent;
+  }
+  return Boolean(obj);
+}
+
+function syncDioramaStageForDest(destKey) {
+  const isIsland1 = destKey === 'island-1';
+  world.setIsland1PropsVisible?.(isIsland1);
+  world.setGroundRealmVisible?.(isIsland1);
+  castle.setLabelsVisible?.(isIsland1 && !Boolean(photoStudio?.isPhotoMode?.()));
+  dioramas.setActiveDiorama(destKey);
+  const stage = dioramas.getDioramaStage(destKey);
+  world.setSurfaceCollider?.(!isIsland1 && stage?.terrainHeight ? stage.terrainHeight : null);
+  return stage;
+}
+
+function applyNaturalDestinationTheme() {
+  if (state.destKey === 'island-1') {
+    world.applyChapterTheme?.(curChapter().theme);
+    world.setAurora?.(state.phase === 'finale' && (!state.lastSampled || state.lastSampled.isHit) ? 1 : 0);
+  } else {
+    const target = DESTINATIONS.find(d => d.key === state.destKey) || DESTINATIONS[0];
+    world.applyChapterTheme?.(target.themeId);
+    world.setAurora?.(target.key === 'island-6' || target.key === 'forge' ? 0.45 : 0);
+  }
+}
+
+function syncMoodUI() {
+  if (!moodBtn) return;
+  const H = pack().hud;
+  const labels = H.moodLabels || {};
+  moodBtn.textContent = labels[state.skyMood] || ('Sky:' + state.skyMood);
+  if (H.moodAria) moodBtn.setAttribute('aria-label', H.moodAria);
+  moodBtn.classList.toggle('active', state.skyMood !== 'auto');
+}
+
+function setSkyMood(nextMood, opts = {}) {
+  const valid = SKY_MOODS.includes(nextMood) ? nextMood : 'auto';
+  state.skyMood = valid;
+  if (typeof world.setAtmosphereMood === 'function') {
+    world.setAtmosphereMood(valid);
+    if (valid === 'auto') applyNaturalDestinationTheme();
+  } else if (valid === 'auto') {
+    applyNaturalDestinationTheme();
+  } else if (valid === 'day') {
+    world.applyChapterTheme?.('ch1');
+    world.setAurora?.(0);
+  } else if (valid === 'sunset') {
+    world.applyChapterTheme?.('ch2');
+    world.setAurora?.(0.16);
+  } else if (valid === 'starlight') {
+    world.applyChapterTheme?.('ch6');
+    world.setAurora?.(0.78);
+  } else if (valid === 'storm') {
+    world.applyChapterTheme?.('clinic');
+    world.setAurora?.(0);
+  }
+  syncMoodUI();
+  if (!opts.silent) audio.ui?.();
+  return state.skyMood;
+}
+
+function cycleSkyMood() {
+  const idx = SKY_MOODS.indexOf(state.skyMood);
+  const next = SKY_MOODS[(idx + 1) % SKY_MOODS.length];
+  return setSkyMood(next);
+}
+
+function shouldShowCardHand() {
+  return state.phase === 'cabin'
+    && state.destKey !== 'forge'
+    && !Boolean(cinematic?.getState?.().active)
+    && !Boolean(photoStudio?.isPhotoMode?.())
+    && !isPaused();
+}
+
+function syncCardHandVisibility() {
+  if (!cardHandUI) return;
+  const rootNode = document.querySelector('.tc-card-ui-root');
+  if (photoStudio?.isPhotoMode?.() || cinematic?.getState?.().active) {
+    rootNode?.classList.remove('tc-tray-hidden');
+    cardHandUI.setVisible(false);
+    return;
+  }
+  if (shouldShowCardHand()) {
+    cardInspectStandaloneOpen = false;
+    rootNode?.classList.remove('tc-tray-hidden');
+    cardHandUI.setVisible(true);
+    return;
+  }
+  if (cardInspectStandaloneOpen) {
+    rootNode?.classList.add('tc-tray-hidden');
+    cardHandUI.setVisible(true);
+    return;
+  }
+  rootNode?.classList.remove('tc-tray-hidden');
+  cardHandUI.setVisible(false);
 }
 
 // ---------- 第 1 岛真因果核心计算 ----------
@@ -568,6 +711,7 @@ function renderVoyageModal() {
 
 function openVoyageMap(opts = {}) {
   if (state.detailModalOpen) closeDetailModal({ silent: true });
+  if (state.deckModalOpen) closeDeckModal({ silent: true });
   if (state.drawerOpen) toggleMobileDrawer(false);
   if (state.helpOpen) setHelpOpen(false);
   if (state.codexOpen) codex.close();
@@ -583,6 +727,7 @@ function openVoyageMap(opts = {}) {
   renderVoyageModal();
   if (voyageModalEl) voyageModalEl.classList.remove('hidden');
   syncMobileJoystickVisibility();
+  syncCardHandVisibility();
   if (!opts.silent) {
     if (typeof audio.drawerSlide === 'function') audio.drawerSlide(true);
     else audio.ui();
@@ -594,6 +739,7 @@ function closeVoyageMap(opts = {}) {
   state.voyageMapOpen = false;
   if (voyageModalEl) voyageModalEl.classList.add('hidden');
   syncMobileJoystickVisibility();
+  syncCardHandVisibility();
   if (!opts.silent) {
     if (typeof audio.drawerSlide === 'function') audio.drawerSlide(false);
     else audio.ui();
@@ -880,6 +1026,7 @@ function renderDetailModal() {
 
 function openDetailModal(tabKey = '') {
   if (state.voyageMapOpen) closeVoyageMap({ silent: true });
+  if (state.deckModalOpen) closeDeckModal({ silent: true });
   if (state.drawerOpen) toggleMobileDrawer(false);
   if (state.helpOpen) setHelpOpen(false);
   if (state.codexOpen) codex.close();
@@ -898,6 +1045,7 @@ function openDetailModal(tabKey = '') {
   renderDetailModal();
   if (detailModalEl) detailModalEl.classList.remove('hidden');
   syncMobileJoystickVisibility();
+  syncCardHandVisibility();
   if (typeof audio.drawerSlide === 'function') audio.drawerSlide(true);
   else audio.ui();
 }
@@ -907,6 +1055,230 @@ function closeDetailModal(opts = {}) {
   state.detailModalOpen = false;
   if (detailModalEl) detailModalEl.classList.add('hidden');
   syncMobileJoystickVisibility();
+  syncCardHandVisibility();
+  if (!opts.silent) {
+    if (typeof audio.drawerSlide === 'function') audio.drawerSlide(false);
+    else audio.ui();
+  }
+}
+
+const BOSS_SPATIAL_DROP_WORLD = {
+  version_tag: new THREE.Vector3(-6.4, 4.8, -2.4),
+  query_focus: new THREE.Vector3(4.2, 4.8, -2.4),
+};
+
+function getActiveSceneDropZoneDefs() {
+  const stage = dioramas.getDioramaStage(state.destKey);
+  const out = [];
+  const seen = new Set();
+  if (stage && Array.isArray(stage.dropTargets)) {
+    stage.dropTargets.forEach(t => {
+      if (!t || !t.id || seen.has(t.id)) return;
+      seen.add(t.id);
+      out.push({
+        id: t.id,
+        labelZh: t.labelZh || t.id,
+        labelEn: t.labelEn || t.id,
+        worldPos: t.worldPos,
+      });
+    });
+  }
+  if (state.destKey === 'clinic' && typeof cabin !== 'undefined' && cabin) {
+    const duelState = cabin.getBossDuelState?.();
+    const boss = BOSS_DUELS.find(b => b.id === duelState?.bossId) || BOSS_DUELS[duelState?.bossIdx || 0];
+    const zones = Array.isArray(boss?.dropZones) ? boss.dropZones : [];
+    zones.forEach(zId => {
+      if (!zId || seen.has(zId)) return;
+      const dz = DROP_ZONES[zId];
+      const wp = BOSS_SPATIAL_DROP_WORLD[zId];
+      if (!dz || !wp) return;
+      seen.add(zId);
+      out.push({
+        id: zId,
+        labelZh: dz.labelZh || zId,
+        labelEn: dz.labelEn || zId,
+        worldPos: wp,
+      });
+    });
+  }
+  return out;
+}
+
+const projTmpV = new THREE.Vector3();
+function getCabinAnchors() {
+  const w = window.innerWidth || 1280;
+  const h = window.innerHeight || 720;
+  camera.updateMatrixWorld();
+  const base = (typeof castle.getCabinScreenAnchors === 'function'
+    ? castle.getCabinScreenAnchors(camera, w, h)
+    : {}) || {};
+  const dropZones = [];
+  const defs = getActiveSceneDropZoneDefs();
+  for (const item of defs) {
+    if (!item || !item.worldPos) continue;
+    projTmpV.copy(item.worldPos).project(camera);
+    const visible = projTmpV.z >= -1 && projTmpV.z <= 1;
+    dropZones.push({
+      id: item.id,
+      labelZh: item.labelZh,
+      labelEn: item.labelEn,
+      x: (projTmpV.x * 0.5 + 0.5) * w,
+      y: (-projTmpV.y * 0.5 + 0.5) * h,
+      visible,
+    });
+  }
+  return { ...base, dropZones };
+}
+
+function inferCurrentSceneOrgan() {
+  if (state.phase !== 'cabin') return 'transformer';
+  if (state.destKey === 'island-2') return 'compass';
+  if (state.destKey === 'island-3') return 'ragAirship';
+  if (state.destKey === 'island-4') return 'rlvrCoil';
+  if (state.destKey === 'island-5') return 'mcpArms';
+  if (state.destKey === 'island-6') return 'moeTower';
+  if (state.destKey === 'clinic' && cabin) {
+    const duelState = cabin.getBossDuelState?.();
+    const boss = BOSS_DUELS.find(b => b.id === duelState?.bossId) || BOSS_DUELS[duelState?.bossIdx || 0];
+    return duelState?.labResult?.organ || boss?.organ || null;
+  }
+  return state.focusedOrgan || null;
+}
+
+function getTaggedCurrentDlInspector() {
+  const rawDl = state.phase === 'cabin'
+    ? cabin?.getCurrentDlInspector?.()
+    : (state.causal?.dlInspector || null);
+  if (!rawDl || typeof rawDl !== 'object') return null;
+  const organ = rawDl.organ || inferCurrentSceneOrgan();
+  return organ ? { ...rawDl, organ } : rawDl;
+}
+
+function inspectCardById(cardOrId) {
+  if (!cardHandUI) return null;
+  const raw = typeof cardOrId === 'string' ? (getCard(cardOrId) || CARD_BY_ID[cardOrId]) : cardOrId;
+  if (!raw) return null;
+  const dlInspector = getTaggedCurrentDlInspector();
+  const adapted = adaptCardForHandUI(raw, {
+    dlInspector,
+    activeDropZoneIds: getActiveSceneDropZoneDefs().map(d => d.id),
+  });
+  if (!shouldShowCardHand()) {
+    cardInspectStandaloneOpen = true;
+    syncCardHandVisibility();
+  }
+  cardHandUI.flipCardInspect(adapted, dlInspector);
+  return adapted;
+}
+
+function closeCardInspectModal() {
+  cardHandUI?.closeInspect?.();
+  if (cardInspectStandaloneOpen) {
+    cardInspectStandaloneOpen = false;
+    setTimeout(() => syncCardHandVisibility(), 240);
+  }
+}
+
+function renderDeckModal() {
+  if (!state.deckModalOpen || !deckModalEl) return;
+  const p = pack();
+  const M = p.v4.modals;
+  const V6 = p.v4.cabin.v6;
+  const unlockedIds = cardStore.list();
+  const trialAll = cardStore.isTrialAll();
+  const unlockedSet = new Set(unlockedIds);
+
+  if (deckModalKickerEl) deckModalKickerEl.textContent = V6.deckKicker;
+  if (deckModalTitleEl) deckModalTitleEl.textContent = V6.deckTitle + ' (' + unlockedIds.length + '/' + CARDS_CATALOG.length + ')';
+  if (deckModalCloseBtn) deckModalCloseBtn.textContent = M.closeBtn;
+  if (deckTrialAllBtn) {
+    deckTrialAllBtn.textContent = trialAll ? V6.trialAllOn : V6.trialAllOff;
+    deckTrialAllBtn.classList.toggle('active', trialAll);
+  }
+
+  if (deckFilterTabsEl) {
+    deckFilterTabsEl.innerHTML = '';
+    ['all', 'mech', 'curse', 'corpus'].forEach(fk => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', String(state.deckFilter === fk));
+      btn.className = 'tc-subtab tc-chip' + (state.deckFilter === fk ? ' active' : '');
+      btn.textContent = V6.deckFilters[fk] || fk;
+      btn.addEventListener('click', () => {
+        state.deckFilter = fk;
+        audio.ui();
+        renderDeckModal();
+      });
+      deckFilterTabsEl.appendChild(btn);
+    });
+  }
+
+  if (!deckModalBodyEl) return;
+  deckModalBodyEl.innerHTML = '';
+  const hint = document.createElement('div');
+  hint.style.cssText = 'font-size:12.5px;color:#ffe6b5;margin-bottom:6px';
+  hint.textContent = V6.deckKicker;
+  deckModalBodyEl.appendChild(hint);
+
+  const grid = document.createElement('div');
+  grid.className = 'tc-deck-grid';
+  const filtered = CARDS_CATALOG.filter(c => {
+    if (state.deckFilter === 'curse') return c.kind === 'curse';
+    if (state.deckFilter === 'corpus') return c.kind === 'corpus';
+    if (state.deckFilter === 'mech') return c.kind !== 'curse' && c.kind !== 'corpus';
+    return true;
+  });
+
+  filtered.forEach(card => {
+    const unlocked = unlockedSet.has(card.id) || card.kind === 'curse';
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'tc-deck-item'
+      + (card.kind === 'curse' ? ' is-curse' : '')
+      + (!unlocked ? ' is-locked' : '');
+    renderDeckFace(item, card, state.lang, state.tier);
+    if (!unlocked) item.title = state.lang === 'en' ? 'Locked' : '待解锁';
+    item.addEventListener('click', () => {
+      inspectCardById(card);
+    });
+    grid.appendChild(item);
+  });
+  deckModalBodyEl.appendChild(grid);
+}
+
+function openDeckModal(filterKey = 'all') {
+  if (state.voyageMapOpen) closeVoyageMap({ silent: true });
+  if (state.detailModalOpen) closeDetailModal({ silent: true });
+  if (state.drawerOpen) toggleMobileDrawer(false);
+  if (state.helpOpen) setHelpOpen(false);
+  if (state.codexOpen) codex.close();
+  if (state.onboardOpen) onboarding.close({ completed: false, markSeen: true, silent: true });
+  keys.clear();
+  clearFlyInputs();
+  resetJoystick();
+  auto.active = false;
+  pedagogy.hideLesson();
+  if (['all', 'mech', 'curse', 'corpus'].includes(filterKey)) state.deckFilter = filterKey;
+  state.deckModalOpen = true;
+  renderDeckModal();
+  if (deckModalEl) deckModalEl.classList.remove('hidden');
+  syncMobileJoystickVisibility();
+  syncCardHandVisibility();
+  if (typeof audio.drawerSlide === 'function') audio.drawerSlide(true);
+  else audio.ui();
+}
+
+function closeDeckModal(opts = {}) {
+  if (!state.deckModalOpen) return;
+  state.deckModalOpen = false;
+  if (deckModalEl) deckModalEl.classList.add('hidden');
+  if (cardInspectStandaloneOpen) {
+    cardHandUI?.closeInspect?.();
+    cardInspectStandaloneOpen = false;
+  }
+  syncMobileJoystickVisibility();
+  syncCardHandVisibility();
   if (!opts.silent) {
     if (typeof audio.drawerSlide === 'function') audio.drawerSlide(false);
     else audio.ui();
@@ -1011,9 +1383,9 @@ function setJoystick(dx, dy) {
 function syncMobileJoystickVisibility() {
   if (!mobileJoystickEl) return;
   const show = state.phase === 'ground'
-    && !pedagogy.isTokenizeOpen()
+    && !(pedagogy && pedagogy.isTokenizeOpen())
     && !isPaused()
-    && !(typeof cinematic !== 'undefined' && cinematic?.isActive?.())
+    && !(cinematic && cinematic.isActive && cinematic.isActive())
     && isTouchOrNarrow();
   mobileJoystickEl.classList.toggle('hidden', !show);
   if (!show && joystick.active) resetJoystick();
@@ -1053,7 +1425,7 @@ function syncGuideTarget(force = false) {
 }
 
 // ---------- 子模块初始化：新手引导、图鉴、教学、船舱实验甲板 ----------
-const onboarding = createOnboarding({
+onboarding = createOnboarding({
   els: {
     onboardModal: $('onboardModal'),
     onboardCard: $('onboardCard'),
@@ -1075,11 +1447,13 @@ const onboarding = createOnboarding({
       auto.active = false;
       pedagogy.hideLesson();
       toggleQuickNav(false);
+      if (state.deckModalOpen) closeDeckModal({ silent: true });
       if (state.drawerOpen) toggleMobileDrawer(false);
       if (state.helpOpen) setHelpOpen(false);
       if (state.codexOpen) codex.close();
     }
     syncMobileJoystickVisibility();
+    syncCardHandVisibility();
   },
   onComplete: ({ completed, source }) => {
     if (source === 'intro' && completed && state.phase === 'intro') {
@@ -1096,7 +1470,7 @@ const onboarding = createOnboarding({
   audio,
 });
 
-const codex = createCodex({
+codex = createCodex({
   els: {
     codexModal: $('codexModal'),
     codexKicker: $('codexKicker'),
@@ -1117,10 +1491,12 @@ const codex = createCodex({
       auto.active = false;
       pedagogy.hideLesson();
       toggleQuickNav(false);
+      if (state.deckModalOpen) closeDeckModal({ silent: true });
       if (state.drawerOpen) toggleMobileDrawer(false);
       if (state.helpOpen) setHelpOpen(false);
     }
     syncMobileJoystickVisibility();
+    syncCardHandVisibility();
   },
   onProgressChange: () => {
     syncCodexBadgesUI();
@@ -1130,7 +1506,7 @@ const codex = createCodex({
   audio,
 });
 
-const pedagogy = createPedagogy({
+pedagogy = createPedagogy({
   els: {
     lessonToast: $('lessonToast'),
     lessonTag: $('lessonTag'),
@@ -1158,9 +1534,10 @@ const pedagogy = createPedagogy({
   audio,
 });
 
-const cabin = createCabin({
+cabin = createCabin({
   els: {
     cabinDock: $('cabinDock'),
+    cabinHook: $('cabinHook'),
     cabinKicker: $('cabinKicker'),
     cabinTitle: $('cabinTitle'),
     cabinNavPills: $('cabinNavPills'),
@@ -1175,6 +1552,22 @@ const cabin = createCabin({
   },
   getLang: () => state.lang,
   getTier: () => state.tier,
+  cardStore,
+  getActiveDropZoneIds: () => getActiveSceneDropZoneDefs().map(d => d.id),
+  onSyncCardHand: (payload = {}) => {
+    if (!cardHandUI) return;
+    cardHandUI.setBossHeader(payload.bossHeader || null);
+    if (Array.isArray(payload.cards)) {
+      cardHandUI.setHand(payload.cards, payload.energy ?? 3, payload.maxEnergy ?? 3, payload.opts || {});
+    }
+    syncCardHandVisibility();
+  },
+  onGuduMood: (mood) => {
+    castle.setGuduMood?.(mood);
+  },
+  onMintTarot: (spec) => {
+    photoStudio?.openTarotPosterModal?.(spec);
+  },
   onNavigate: (destKey, subOpts) => navigateDestination(destKey, subOpts),
   onMarkDone: (chId) => {
     codex.markChapterDone(chId);
@@ -1194,11 +1587,12 @@ const cabin = createCabin({
   onTelemetry: ({ installedOrgans, focusOrgan, telemetry, burstColor }) => {
     state.installedOrgans = [...(installedOrgans || [])];
     state.focusedOrgan = focusOrgan || null;
+    activeTelemetry = { ...(telemetry || {}) };
     castle.setInstalledOrgans?.(state.installedOrgans);
     castle.focusOrgan?.(state.focusedOrgan);
-    castle.setOrganTelemetry?.(telemetry || {});
+    castle.setOrganTelemetry?.(activeTelemetry);
     if (burstColor !== null && burstColor !== undefined) {
-      fx.organBurst?.({ x: player.x, y: 4.5, z: player.z }, burstColor);
+      fx.organBurst?.({ x: player.x, y: (player.y || 0) + 4.5, z: player.z }, burstColor);
     }
     if (state.phase === 'cabin') renderCabinStatusBar();
   },
@@ -1222,9 +1616,61 @@ const cabin = createCabin({
   audio,
 });
 
-// ---------- 32 秒四幕实时 3D 电影级开场大片 (cinematic.js) ----------
+cardHandUI = createCardHandUI({
+  container: document.body,
+  getLang: () => state.lang,
+  getTier: () => state.tier,
+  getCabinAnchors,
+  onCardPlay: (card, targetId) => cabin.playCard(card, targetId),
+  onCommitTurn: () => cabin.commitTurn(),
+  onUndoCard: () => cabin.undoCard(),
+  onOpenDeckCodex: () => openDeckModal(),
+  onCardInspect: () => getTaggedCurrentDlInspector(),
+  onInspectClose: () => {
+    if (!cardInspectStandaloneOpen) return;
+    cardInspectStandaloneOpen = false;
+    syncCardHandVisibility();
+  },
+  audio,
+});
+cardHandUI.setVisible(false);
+
+photoStudio = createPhotoAndTarotStudio({
+  container: document.body,
+  renderer,
+  renderPipeline,
+  dioramaManager: dioramas,
+  getRenderFrame: () => renderPipeline.render(0),
+  setPhotoFilter: (filterId, tilt) => {
+    renderPipeline.setPhotoFilter(filterId);
+    renderPipeline.setTiltShift(!!tilt, 0.54);
+  },
+  setSceneLabelsVisible: (vis) => {
+    dioramas.setLabelsVisible(vis);
+    world.setLabelsVisible?.(vis);
+    castle.setLabelsVisible?.(Boolean(vis) && state.destKey === 'island-1');
+  },
+  setCameraPreset: (presetIdx) => {
+    if (Number.isInteger(presetIdx) && presetIdx >= 0 && presetIdx <= 2) {
+      setCameraView(presetIdx);
+      camSnap = true;
+      updateCamera(0.016);
+    }
+  },
+  getLang: () => state.lang,
+  getGameSnapshot: () => (window.__game ? window.__game.getSnapshot() : { destKey: state.destKey, tier: state.tier }),
+  onVisibilityChange: (open) => {
+    hudEl.classList.toggle('tc-photo-hidden', open);
+    introEl.classList.toggle('tc-photo-hidden', open);
+    finaleEl.classList.toggle('tc-photo-hidden', open);
+    syncCardHandVisibility();
+  },
+  audio,
+});
+
+// ---------- 84 秒 11 镜实时 3D 电影级开场大片 (cinematic.js) ----------
 let cinemaReturnMode = 'intro';
-const cinematic = createCinematic({
+cinematic = createCinematic({
   scene,
   camera,
   world,
@@ -1234,6 +1680,12 @@ const cinematic = createCinematic({
   getLang: () => state.lang,
   onFinish: ({ skipped } = {}) => {
     if (cinemaReturnMode === 'resume' && state.started && state.phase !== 'intro') {
+      const isIsland1 = state.destKey === 'island-1';
+      syncDioramaStageForDest(state.destKey);
+      world.setIsland1PropsVisible?.(isIsland1);
+      world.setGroundRealmVisible?.(isIsland1);
+      castle.setLabelsVisible?.(isIsland1 && !Boolean(photoStudio?.isPhotoMode?.()));
+      if (state.skyMood !== 'auto') setSkyMood(state.skyMood, { silent: true });
       if (state.phase === 'finale') {
         finaleEl.classList.remove('hidden');
       } else {
@@ -1242,6 +1694,7 @@ const cinematic = createCinematic({
       const mood = state.destKey === 'clinic' ? 'boss' : (state.destKey === 'forge' ? 'forge' : (state.phase === 'cabin' ? 'voyage' : 'meadow'));
       audio.setMood?.(mood);
       syncMobileJoystickVisibility();
+      syncCardHandVisibility();
     } else {
       resetToIntro({ smoothFromCinema: !skipped });
     }
@@ -1250,8 +1703,10 @@ const cinematic = createCinematic({
 
 function startOpeningCinema({ autoplay = true, userGesture = false, returnMode = null } = {}) {
   cinemaReturnMode = returnMode || (state.started && state.phase !== 'intro' ? 'resume' : 'intro');
+  if (photoStudio?.isPhotoMode?.()) photoStudio.exitPhotoMode();
   closeVoyageMap({ silent: true });
   closeDetailModal({ silent: true });
+  closeDeckModal({ silent: true });
   if (state.drawerOpen) toggleMobileDrawer(false);
   if (state.helpOpen) setHelpOpen(false);
   if (state.codexOpen) codex.close();
@@ -1262,6 +1717,12 @@ function startOpeningCinema({ autoplay = true, userGesture = false, returnMode =
   clearFlyInputs();
   resetJoystick();
   auto.active = false;
+
+  dioramas.setActiveDiorama(null);
+  world.setIsland1PropsVisible?.(true);
+  world.setGroundRealmVisible?.(true);
+  castle.setLabelsVisible?.(false);
+  world.setSurfaceCollider?.(null);
 
   introEl.classList.add('hidden');
   hudEl.classList.add('hidden');
@@ -1277,6 +1738,7 @@ function startOpeningCinema({ autoplay = true, userGesture = false, returnMode =
     audio.setMuted?.(false);
   }
   cinematic?.start?.({ autoplay });
+  syncCardHandVisibility();
 }
 
 // 电影播放期间玩家任意点击或按键即刻解锁电影配乐
@@ -1303,6 +1765,8 @@ function setTier(nextTier, opts = {}) {
   saveTier(valid);
   syncTierUI();
   syncProModeUI();
+  cardHandUI?.refreshLanguage();
+  if (state.deckModalOpen) renderDeckModal();
   if (state.phase !== 'cabin') {
     recomputeIsland1({ skipUI: false });
     if (state.phase === 'finale') renderFinaleStatic();
@@ -1350,6 +1814,42 @@ function syncTierUI() {
   }
 }
 
+function renderIsland1CaseHook() {
+  const p = pack();
+  const actIdx = clamp(Math.floor(Number(state.chapterIdx) || 0), 0, 2);
+  const baseHook = p?.v4?.caseHooks?.['island-1'];
+  const entry = baseHook?.chapters?.[actIdx] || p?.v4?.caseHooks?.['island-1-' + actIdx] || baseHook;
+  if (!entry) return;
+  const observed = state.selectedSlots.length > 0 || state.builtLayers > 0;
+  const clean = (v) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ') : '');
+  const scene = clean(entry.scene) || clean(entry.text);
+  const action = clean(entry.action);
+  const why = clean(entry.why) || clean(entry.mechanism);
+  const term = clean(entry.term);
+  const targets = [$('wishHook')];
+  if (state.destKey === 'island-1' && state.phase !== 'cabin' && $('cabinHook')) {
+    targets.push($('cabinHook'));
+  }
+  for (const el of targets) {
+    if (!el) continue;
+    el.replaceChildren();
+    const add = (tag, txt) => {
+      if (!txt) return;
+      const node = document.createElement(tag);
+      node.textContent = txt;
+      el.appendChild(node);
+    };
+    add('strong', scene);
+    add('span', action);
+    if (observed) {
+      add('p', why);
+      add('b', term);
+    }
+    el.dataset.chapterIdx = String(actIdx);
+    el.title = [scene, action].filter(Boolean).join(' ');
+  }
+}
+
 // ---------- 第 1 岛极简一级面板控件渲染 ----------
 function renderIsland1Controls() {
   const lang = state.lang;
@@ -1357,6 +1857,7 @@ function renderIsland1Controls() {
   const I1 = V.island1;
   const M = V.modals.triggers;
   const causal = state.causal;
+  renderIsland1CaseHook();
 
   if (i1ActRowEl) {
     i1ActRowEl.innerHTML = '';
@@ -1374,6 +1875,7 @@ function renderIsland1Controls() {
         state.customSentence = '';
         state.customInputVisible = false;
         selectChapter(idx, { autoStart: state.phase !== 'intro' });
+        toggleWishCard(true);
       });
       i1ActRowEl.appendChild(btn);
     });
@@ -1420,6 +1922,7 @@ function renderIsland1Controls() {
 
   if (quickFlyBtn) setBtnIconLabel(quickFlyBtn, 'bolt', I1.quickFlyBtn);
   if (openIsland1LabBtn) setBtnIconLabel(openIsland1LabBtn, 'book', M.i1Lab);
+  if (openIsland1DeckBtn) setBtnIconLabel(openIsland1DeckBtn, 'cards', V.cabin.v6.deckBtn(cardStore.list().length, CARDS_CATALOG.length));
   if (openIsland1CodeBtn) {
     setBtnIconLabel(openIsland1CodeBtn, 'matrix', M.code);
     openIsland1CodeBtn.classList.toggle('hidden', state.tier !== 't3');
@@ -1437,6 +1940,8 @@ function toggleSlotClue(slotId) {
     world.restoreTokens();
     state.eaten.forEach(id => world.eatToken(id));
     recomputeIsland1();
+    if (state.selectedSlots.length === 0) castle.setGuduMood?.('idle');
+    else if (state.causal && state.causal.isTargetTop) castle.setGuduMood?.('happy');
     if (typeof audio.clueToggle === 'function') audio.clueToggle(false, 0);
     else audio.ui();
     fx.burst({ x: anchor.x, y: 3.6, z: anchor.z }, [tk.accent, 0xffffff], 10, { speed: 2.8, up: 1.6, life: 0.55, size: 0.42 });
@@ -1446,6 +1951,17 @@ function toggleSlotClue(slotId) {
     world.eatToken(slotId);
     recomputeIsland1();
     const w = (state.causal && state.causal.normalizedWeights && state.causal.normalizedWeights[slotId]) || 0.25;
+    const ch = curChapter();
+    const isTrap = Array.isArray(ch.fruitTrapIds) && ch.fruitTrapIds.includes(slotId);
+    if (isTrap || w < 0.08) {
+      castle.setGuduMood?.('hiccup');
+      audio.guduHiccup?.();
+    } else if (state.causal && state.causal.isTargetTop) {
+      castle.setGuduMood?.('happy');
+      audio.guduHappy?.();
+    } else {
+      castle.setGuduMood?.('curious');
+    }
     if (typeof audio.clueToggle === 'function') audio.clueToggle(true, w);
     else audio.munch(tk.num - 1);
     fx.burst({ x: anchor.x, y: 4.2, z: anchor.z }, [tk.accent, tk.color, 0xffffff], 22, { speed: 4.6, up: 2.5, life: 0.85, size: 0.58 });
@@ -1813,7 +2329,11 @@ function toggleResidualBeam(forceVal) {
 function syncChapterVisuals() {
   if (state.phase === 'cabin') return;
   const ch = curChapter();
-  world.applyChapterTheme?.(ch.theme);
+  if (state.skyMood === 'auto') {
+    world.applyChapterTheme?.(ch.theme);
+  } else {
+    setSkyMood(state.skyMood, { silent: true });
+  }
   recomputeIsland1({ skipUI: true });
   castle.setTemperatureMood?.(state.temperature);
   syncCausalMask();
@@ -1833,6 +2353,7 @@ function selectChapter(idx, opts = {}) {
   world.setPosNumbersScrambled?.(false);
   syncChapterBadgeUI();
   renderChapterPicker();
+  renderIsland1CaseHook();
   updateTempUI();
   if (opts.autoStart || (state.phase !== 'intro' && opts.autoStart !== false)) {
     startGame(true, { skipOnboard: true, skipTokenize: nextIdx > 0 });
@@ -1864,8 +2385,10 @@ function navigateDestination(destKey, subOpts = {}) {
   const target = DESTINATIONS.find(d => d.key === destKey) || DESTINATIONS[0];
   state.destKey = target.key;
   if (cinematic?.isActive?.()) cinematic.skip?.();
+  if (photoStudio?.isPhotoMode?.()) photoStudio.exitPhotoMode();
   closeVoyageMap({ silent: true });
   closeDetailModal({ silent: true });
+  closeDeckModal({ silent: true });
   if (state.drawerOpen) toggleMobileDrawer(false);
   if (state.onboardOpen) onboarding.close({ completed: false, markSeen: true, silent: true });
   if (state.helpOpen) setHelpOpen(false);
@@ -1876,9 +2399,11 @@ function navigateDestination(destKey, subOpts = {}) {
     cabin.close();
     state.installedOrgans = [];
     state.focusedOrgan = null;
+    activeTelemetry = {};
     castle.setInstalledOrgans?.([]);
     castle.focusOrgan?.(null);
     castle.setOrganTelemetry?.({});
+    castle.setGuduMood?.('idle');
     if (statsEl) statsEl.classList.remove('hidden');
     if (wishCardEl) wishCardEl.classList.remove('hidden');
     startGame(true, {
@@ -1926,11 +2451,17 @@ function navigateDestination(destKey, subOpts = {}) {
   world.setCausalMaskActive?.(false, '');
   world.setTokenClueWeights?.(null);
   world.setAttentionBeams?.(attnOrigin, []);
-  world.applyChapterTheme?.(target.themeId);
-  world.setAurora(target.key === 'island-6' || target.key === 'forge' ? 0.45 : 0);
+  const stage = syncDioramaStageForDest(target.key);
+  if (state.skyMood === 'auto') {
+    world.applyChapterTheme?.(target.themeId);
+    world.setAurora(target.key === 'island-6' || target.key === 'forge' ? 0.45 : 0);
+  } else {
+    setSkyMood(state.skyMood, { silent: true });
+  }
 
   castle.reset();
   castle.setFlightVisualMode?.(false);
+  castle.setGuduMood?.('idle');
   for (let i = 0; i < 3; i++) {
     castle.addFloor(i, CHAPTERS[0].layers[i]);
     castle.setWindowLit(i, true);
@@ -1939,27 +2470,33 @@ function navigateDestination(destKey, subOpts = {}) {
   castle.setWindowLit(3, true);
   castle.setWindowLitAt(3, state.time);
   castle.setHeads(3, 3);
+  castle.setLabelsVisible?.(false);
   castle.furnaceLight.color.set(0xff9a42);
   state.builtLayers = 3;
   state.sparks = 3;
   state.windows = 4;
 
-  player.x = CABIN_SHOWCASE_POSE.x;
-  player.z = CABIN_SHOWCASE_POSE.z;
-  player.yaw = CABIN_SHOWCASE_POSE.yaw;
+  const sp = stage?.shipPose || CABIN_SHOWCASE_POSE;
+  const shipRotY = Number.isFinite(sp.yaw) ? sp.yaw : -CABIN_SHOWCASE_POSE.yaw;
+  player.x = Number.isFinite(sp.x) ? sp.x : CABIN_SHOWCASE_POSE.x;
+  player.y = Number.isFinite(sp.y) ? sp.y : 0;
+  player.z = Number.isFinite(sp.z) ? sp.z : CABIN_SHOWCASE_POSE.z;
+  player.yaw = wrapAngle(-shipRotY);
   player.speed = 0;
   player.stride = 0;
-  castle.group.position.set(player.x, 0, player.z);
-  castle.group.rotation.y = -player.yaw;
+  castle.group.position.set(player.x, player.y, player.z);
+  castle.group.rotation.y = shipRotY;
 
   camMode = 0;
   setCameraOrbit(0, 0, 1);
   camSnap = true;
+  updateCamera(0.016);
 
   syncChapterBadgeUI();
   renderChapterPicker();
   cabin.openMode(target.key, subOpts);
   renderCabinStatusBar();
+  syncCardHandVisibility();
 
   if (target.key.startsWith('island-')) {
     const organIdx = Math.max(0, (target.island || 2) - 2);
@@ -2414,11 +2951,13 @@ function setHelpOpen(open) {
     auto.active = false;
     pedagogy.hideLesson();
     toggleQuickNav(false);
+    if (state.deckModalOpen) closeDeckModal({ silent: true });
     if (state.drawerOpen) toggleMobileDrawer(false);
     if (state.codexOpen) codex.close();
     updateHelpLiveHint();
   }
   syncMobileJoystickVisibility();
+  syncCardHandVisibility();
   audio.ui();
 }
 
@@ -2468,6 +3007,11 @@ function applyLanguage(lang) {
   }
   flightHintEl.textContent = p.hud.flightHint;
   setMuteLabel();
+  syncMoodUI();
+  if (photoBtn) {
+    setBtnIconLabel(photoBtn, 'camera', p.hud.photoBtn || 'Photo (P)');
+    if (p.hud.photoAria) photoBtn.setAttribute('aria-label', p.hud.photoAria);
+  }
   syncTierUI();
   syncChapterBadgeUI();
   syncCodexBadgesUI();
@@ -2516,6 +3060,10 @@ function applyLanguage(lang) {
     setBtnIconLabel(introMapBtn, 'map', mapTxt);
   }
   if (introTourBtn) introTourBtn.textContent = p.intro.tourBtn;
+  if (introPhotoBtn && p.intro.photoBtn) setBtnIconLabel(introPhotoBtn, 'camera', p.intro.photoBtn);
+  if (introTarotBtn && p.intro.tarotBtn) introTarotBtn.textContent = p.intro.tarotBtn;
+  if (finalePhotoBtn && p.finale.photoBtn) setBtnIconLabel(finalePhotoBtn, 'camera', p.finale.photoBtn);
+  if (finaleTarotBtn && p.finale.tarotBtn) finaleTarotBtn.textContent = p.finale.tarotBtn;
   if (introLangBtn) introLangBtn.textContent = p.intro.langBtn;
   if (introFootnoteEl) introFootnoteEl.textContent = p.intro.footnote;
 
@@ -2526,9 +3074,12 @@ function applyLanguage(lang) {
   pedagogy.refreshLanguage();
   codex.refreshLanguage();
   cabin.refresh();
+  cardHandUI?.refreshLanguage?.();
+  photoStudio?.refreshLanguage?.();
   cinematic?.refreshLanguage?.();
   if (state.voyageMapOpen) renderVoyageModal();
   if (state.detailModalOpen) renderDetailModal();
+  if (state.deckModalOpen) renderDeckModal();
 
   renderSentence();
   updateHUD();
@@ -2710,12 +3261,18 @@ function tryEat(id) {
   else audio.munch(tk.num - 1);
   const ch = curChapter();
   if (Array.isArray(ch.fruitTrapIds) && ch.fruitTrapIds.includes(id)) {
+    castle.setGuduMood?.('hiccup');
+    audio.guduHiccup?.();
     showCoachKey('burntCustom', { diag: { wrongId: id, layerIdx: Math.min(state.builtLayers, 2), eatenSnapshot: [...state.selectedSlots] } });
   } else if (state.causal && state.causal.isTargetTop) {
+    castle.setGuduMood?.('happy');
+    audio.guduHappy?.();
     audio.chime();
     showCoachKey('eatComplete', { summaryLayerIdx: Math.min(state.builtLayers, 2) });
     if (state.selectedSlots.length >= 2) maybeOpenLesson(3);
   } else {
+    castle.setGuduMood?.((weights[id] || 0) < 0.08 ? 'hiccup' : 'curious');
+    if ((weights[id] || 0) < 0.08) audio.guduHiccup?.();
     showCoachKey('eatPartial', { tokenId: id, weight: weights[id] || 0 });
     maybeOpenLesson(1);
   }
@@ -2728,6 +3285,7 @@ function resetBowl() {
   }
   if (state.phase !== 'ground') return;
   if (state.selectedSlots.length === 0 && state.bowl.length === 0) {
+    renderIsland1CaseHook();
     audio.ui();
     showCoachKey('resetEmpty');
     return;
@@ -3039,6 +3597,8 @@ function resolveRing(ring) {
 
   if (isHit) {
     flight.result = 'spark';
+    castle.setGuduMood?.('proud');
+    audio.guduHappy?.();
     world.flashRing(ring.id);
     world.setAurora(0.85);
     world.playAutoregressivePulse?.(chosenWord);
@@ -3062,6 +3622,8 @@ function resolveRing(ring) {
   } else {
     // 真因果采样到偏航/陷阱词：把偏航词真实落回残信末尾，打开爆笑翻车因果回放结算卡！
     flight.result = 'derail';
+    castle.setGuduMood?.('hiccup');
+    audio.guduHiccup?.();
     world.wobbleRing(ring.id);
     world.playAutoregressivePulse?.(chosenWord);
     castle.furnaceLight.color.set(0xff8a5c);
@@ -3424,21 +3986,25 @@ function updateCamera(dt) {
     camPos.lerp(tmpP, blend);
     camLook.lerp(tmpL, blend);
   } else if (state.phase === 'cabin') {
-    // 第 2-6 岛、夜班故障 Boss 战、造物台：将 3D《词灵号》与前方夜空 Boss 稳稳框定在上半屏中心
+    // 第 2-6 岛、夜班故障 Boss 战、造物港：基准镜头精准对齐当前微缩浮空箱庭 stage.camPreset，同时叠加鼠标旋转、滚轮缩放与 V 键三档视角
+    const stage = dioramas.getDioramaStage(state.destKey);
+    const preset = stage?.camPreset || {};
     const narrow = Math.min(1, camera.aspect);
-    const dockExpanded = !cabin.isCollapsed();
     const isBossMode = state.destKey === 'clinic';
     const overview = camMode === 1;
     const close = camMode === 2;
-    const baseYaw = (isBossMode ? 0.42 : 0.48) + Math.sin(state.time * 0.14) * 0.05;
-    const pitch = overview ? 0.50 : (close ? -0.15 : (isBossMode ? -0.02 : -0.05));
-    const baseDist = isBossMode
-      ? (overview ? 30 : (close ? 15.2 : 20.2))
-      : (overview ? 28 : (close ? 13.8 : 17.6));
-    const distance = baseDist / Math.max(0.74, narrow);
-    targetFov = close ? 46 : (isBossMode ? 52 : 50);
+    const presetYaw = Number.isFinite(preset.yaw) ? preset.yaw : (isBossMode ? 0.42 : 0.48);
+    const presetPitch = Number.isFinite(preset.pitch) ? preset.pitch : (isBossMode ? 0.16 : 0.22);
+    const presetDist = Number.isFinite(preset.distance) ? preset.distance : (isBossMode ? 22.8 : 20.6);
+    const presetLookY = Number.isFinite(preset.lookY) ? preset.lookY : ((player.y || 0) + (isBossMode ? 5.2 : 4.2));
 
-    tmpP.set(player.x, isBossMode ? 5.2 : 4.4, player.z);
+    const baseYaw = presetYaw + Math.sin(state.time * 0.14) * 0.04;
+    const pitch = overview ? Math.min(0.85, presetPitch + 0.34) : (close ? Math.max(-0.18, presetPitch - 0.24) : presetPitch);
+    const baseDist = overview ? presetDist * 1.42 : (close ? presetDist * 0.68 : presetDist);
+    const distance = baseDist / Math.max(0.74, narrow);
+    targetFov = close ? 46 : (overview ? 54 : (isBossMode ? 51 : 49));
+
+    tmpP.set(player.x, presetLookY, player.z);
     const blend = camSnap ? 1 : 1 - Math.exp(-5.0 * dt);
     const targetYaw = baseYaw + camYawOffset;
     const targetPitch = clamp(pitch + camPitchOffset, CAM_MIN_PITCH, CAM_MAX_PITCH);
@@ -3449,8 +4015,9 @@ function updateCamera(dt) {
     const x = Math.sin(viewYaw), z = Math.cos(viewYaw);
     const radius = Math.cos(viewPitch) * viewDistance;
     camPos.set(camAnchor.x + x * radius, camAnchor.y + Math.sin(viewPitch) * viewDistance, camAnchor.z + z * radius);
-    camPos.y = Math.max(camPos.y, world.terrainHeight(camPos.x, camPos.z) + CAM_MIN_Y, CAM_MIN_Y);
-    const verticalShift = dockExpanded ? -0.85 : 0.95;
+    const floorY = world.sampleSurfaceHeight ? world.sampleSurfaceHeight(camPos.x, camPos.z) : world.terrainHeight(camPos.x, camPos.z);
+    camPos.y = Math.max(camPos.y, floorY + CAM_MIN_Y, CAM_MIN_Y);
+    const verticalShift = close ? 0.55 : (overview ? -0.35 : -0.15);
     tmpL.set(camAnchor.x, camAnchor.y + verticalShift, camAnchor.z);
     camLook.lerp(tmpL, blend);
   } else {
@@ -3526,7 +4093,7 @@ function updateCamera(dt) {
 // ---------- 重置 / 启动第 1 岛 ----------
 function resetPlayer(forIntro = false) {
   const sp = forIntro ? INTRO_SPAWN : curChapter().spawn;
-  player.x = sp.x; player.z = sp.z; player.yaw = wrapAngle(sp.yaw);
+  player.x = sp.x; player.y = 0; player.z = sp.z; player.yaw = wrapAngle(sp.yaw);
   player.speed = 0; player.stride = 0;
 }
 
@@ -3565,10 +4132,12 @@ function clearBoil() {
 function resetToIntro(opts = {}) {
   clearTimers();
   clearBoil();
+  if (photoStudio?.isPhotoMode?.()) photoStudio.exitPhotoMode();
   cinematic?.setBossPresence?.(null);
   cabin.close();
   closeVoyageMap({ silent: true });
   closeDetailModal({ silent: true });
+  closeDeckModal({ silent: true });
   pedagogy.dismissTokenize(true);
   pedagogy.hideLesson();
   auto.active = false; keys.clear(); clearFlyInputs(); resetJoystick();
@@ -3578,6 +4147,7 @@ function resetToIntro(opts = {}) {
   helpModalEl.classList.add('hidden');
   fx.clear();
   world.reset();
+  syncDioramaStageForDest('island-1');
   world.setGuideTarget?.(null);
   world.setLayer(curLayer(0));
   world.setRingsVisible(false);
@@ -3585,19 +4155,22 @@ function resetToIntro(opts = {}) {
   world.setPosNumbersScrambled?.(false);
   world.setCausalMaskActive?.(false, '');
   world.setTokenClueWeights?.(null);
+  activeTelemetry = {};
   castle.reset();
   castle.setInstalledOrgans?.([]);
   castle.focusOrgan?.(null);
   castle.setOrganTelemetry?.({});
+  castle.setGuduMood?.('idle');
   castle.setFlightVisualMode?.(false);
   castle.setHeads(-1, 0);
+  castle.setLabelsVisible?.(!Boolean(photoStudio?.isPhotoMode?.()));
   castle.furnaceLight.color.set(0xff8a3c);
   resetPlayer(true);
   resetStateVars(false);
   if (statsEl) statsEl.classList.remove('hidden');
   if (wishCardEl) wishCardEl.classList.remove('hidden');
   if (i1ShareBoxEl) i1ShareBoxEl.classList.add('hidden');
-  state.wishCollapsed = isCompactViewport();
+  state.wishCollapsed = true;
   applyWishCollapsedUI();
   state.phase = 'intro';
   state.started = false;
@@ -3611,6 +4184,7 @@ function resetToIntro(opts = {}) {
   coachEl.style.display = 'none';
   lastNearText = null; lastActionLabel = null;
   setMuteLabel();
+  syncMoodUI();
   syncTierUI();
   syncChapterBadgeUI();
   renderChapterPicker();
@@ -3620,6 +4194,7 @@ function resetToIntro(opts = {}) {
   syncGuideTarget(true);
   syncChapterVisuals();
   syncMobileJoystickVisibility();
+  syncCardHandVisibility();
   audio.setMood?.('meadow');
   if (opts.smoothFromCinema) {
     camPos.copy(camera.position);
@@ -3633,12 +4208,14 @@ function startGame(snap = false, opts = {}) {
   audio.init();
   audio.setMuted(state.muted);
   audio.setMood?.('meadow');
+  if (photoStudio?.isPhotoMode?.()) photoStudio.exitPhotoMode();
   cinematic?.setBossPresence?.(null);
   clearTimers();
   clearBoil();
   cabin.close();
   closeVoyageMap({ silent: true });
   closeDetailModal({ silent: true });
+  closeDeckModal({ silent: true });
   pedagogy.dismissTokenize(true);
   pedagogy.hideLesson();
   auto.active = false; keys.clear(); clearFlyInputs(); resetJoystick();
@@ -3649,16 +4226,20 @@ function startGame(snap = false, opts = {}) {
   if (state.codexOpen) codex.close();
   fx.clear();
   world.reset();
+  syncDioramaStageForDest('island-1');
   world.setGuideTarget?.(null);
   world.setLayer(curLayer(0));
   world.setRingsVisible(false);
   world.setAurora(0);
+  activeTelemetry = {};
   castle.reset();
   castle.setInstalledOrgans?.([]);
   castle.focusOrgan?.(null);
   castle.setOrganTelemetry?.({});
+  castle.setGuduMood?.('idle');
   castle.setFlightVisualMode?.(false);
   castle.setHeads(0, 0);
+  castle.setLabelsVisible?.(!Boolean(photoStudio?.isPhotoMode?.()));
   castle.furnaceLight.color.set(0xff8a3c);
   resetPlayer(false);
   resetStateVars(!!opts.preserveChallengeState);
@@ -3673,7 +4254,7 @@ function startGame(snap = false, opts = {}) {
   if (statsEl) statsEl.classList.remove('hidden');
   if (wishCardEl) wishCardEl.classList.remove('hidden');
   if (i1ShareBoxEl) i1ShareBoxEl.classList.add('hidden');
-  state.wishCollapsed = isCompactViewport();
+  state.wishCollapsed = true;
   applyWishCollapsedUI();
   state.destKey = 'island-1';
   state.phase = 'ground';
@@ -3698,6 +4279,7 @@ function startGame(snap = false, opts = {}) {
   }
   syncGuideTarget(true);
   syncMobileJoystickVisibility();
+  syncCardHandVisibility();
   if (snap) camSnap = true;
   if (typeof audio.steamWhistle === 'function') audio.steamWhistle();
   else audio.ui();
@@ -3716,7 +4298,7 @@ function updateGame(dt) {
     return;
   }
   if (state.phase === 'cabin') {
-    castle.group.position.set(player.x, 0, player.z);
+    castle.group.position.set(player.x, player.y || 0, player.z);
     castle.group.rotation.y = -player.yaw;
     castle.update(dt, { grounded: true, stride: 0, wingsTarget: 0.18, time: state.time, heat: 0.72 });
     audio.update(dt, { flying: false, finale: false, fire: 0.038, hum: 0.022 });
@@ -3914,6 +4496,7 @@ window.addEventListener('keydown', (e) => {
   const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
   const code = e.code;
 
+  if (e.defaultPrevented || document.querySelector('.tc-card-back-modal.is-open')) return;
   if (cinematic?.isActive?.()) {
     if (!state.muted) {
       audio.init?.();
@@ -3932,6 +4515,8 @@ window.addEventListener('keydown', (e) => {
   }
 
   if (code === 'Escape') {
+    if (cardInspectStandaloneOpen) { e.preventDefault(); closeCardInspectModal(); return; }
+    if (state.deckModalOpen) { e.preventDefault(); closeDeckModal(); return; }
     if (state.detailModalOpen) { e.preventDefault(); closeDetailModal(); return; }
     if (state.voyageMapOpen) { e.preventDefault(); closeVoyageMap(); return; }
     if (state.quickNavOpen) { e.preventDefault(); toggleQuickNav(false); return; }
@@ -3941,8 +4526,8 @@ window.addEventListener('keydown', (e) => {
     if (pedagogy.isTokenizeOpen()) { e.preventDefault(); pedagogy.dismissTokenize(false); return; }
     return;
   }
-  if (typing) return;
-  if ((e.target === camBtn || e.target === finaleCamBtn) && (code === 'Enter' || code === 'Space')) return;
+  if (typing || photoStudio?.isPhotoMode?.()) return;
+  if (tag === 'BUTTON' && (code === 'Enter' || code === 'Space')) return;
 
   if (code === 'F1' || e.key === '?' || (code === 'Slash' && e.shiftKey)) {
     e.preventDefault();
@@ -4008,7 +4593,79 @@ const closeDrawerIfOpen = () => {
   if (state.drawerOpen) toggleMobileDrawer(false);
   if (state.voyageMapOpen) closeVoyageMap({ silent: true });
   if (state.detailModalOpen) closeDetailModal({ silent: true });
+  if (state.deckModalOpen) closeDeckModal({ silent: true });
 };
+
+const openTarotFromCurrentContext = () => {
+  const spec = cabin.buildTarotPosterSpec({ destKey: state.destKey });
+  photoStudio?.openTarotPosterModal?.(spec);
+};
+
+if (moodBtn) {
+  moodBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    closeDrawerIfOpen();
+    cycleSkyMood();
+  });
+}
+if (photoBtn) {
+  photoBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    closeDrawerIfOpen();
+    photoStudio?.togglePhotoMode?.();
+  });
+}
+if (introPhotoBtn) {
+  introPhotoBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    photoStudio?.togglePhotoMode?.();
+  });
+}
+if (introTarotBtn) {
+  introTarotBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    openTarotFromCurrentContext();
+  });
+}
+if (finalePhotoBtn) {
+  finalePhotoBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    photoStudio?.togglePhotoMode?.();
+  });
+}
+if (finaleTarotBtn) {
+  finaleTarotBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    openTarotFromCurrentContext();
+  });
+}
+if (openIsland1DeckBtn) {
+  openIsland1DeckBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    openDeckModal('all');
+  });
+}
+if (deckModalCloseBtn) {
+  deckModalCloseBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    closeDeckModal();
+  });
+}
+if (deckModalEl) {
+  deckModalEl.addEventListener('click', (e) => {
+    if (e.target === deckModalEl) closeDeckModal();
+  });
+}
+if (deckTrialAllBtn) {
+  deckTrialAllBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    const cur = cardStore.isTrialAll();
+    cardStore.setTrialAll(!cur);
+    audio.chime();
+    renderDeckModal();
+    if (state.phase === 'ground') renderIsland1Controls();
+  });
+}
 
 for (const button of [camBtn, finaleCamBtn]) {
   if (!button) continue;
@@ -4259,7 +4916,7 @@ if (wishToggleBtn) {
 }
 if (wishCardEl) {
   wishCardEl.addEventListener('click', (e) => {
-    if (!state.wishCollapsed || !isCompactViewport()) return;
+    if (!state.wishCollapsed) return;
     if (e.target && e.target.closest('button')) return;
     toggleWishCard(true);
     audio.ui();
@@ -4377,6 +5034,7 @@ function onResize() {
   const w = window.innerWidth, h = window.innerHeight;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.setSize(w, h);
+  renderPipeline.resize(w, h);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   const compact = isCompactViewport();
@@ -4385,8 +5043,10 @@ function onResize() {
   finaleCardEl.style.maxHeight = sideFinale ? '' : '68%';
   if (compact !== lastCompactMode) {
     lastCompactMode = compact;
-    state.wishCollapsed = compact;
+    state.wishCollapsed = true;
     applyWishCollapsedUI();
+    if (cabin.isOpen()) cabin.setCollapsed(true);
+    else renderIsland1Controls();
     if (!compact && state.drawerOpen) toggleMobileDrawer(false);
   }
   syncMobileJoystickVisibility();
@@ -4463,7 +5123,6 @@ function computePrimaryWordCount() {
 }
 
 const shakeOffset = new THREE.Vector3();
-const cinemaShakeOffset = new THREE.Vector3();
 const preShakeCamPos = new THREE.Vector3();
 let lastT = performance.now();
 
@@ -4473,20 +5132,24 @@ function frame(now) {
   const dt = Math.min(0.05, Math.max(0.0001, (tNow - lastT) / 1000));
   lastT = tNow;
 
-  const cinemaWasActive = Boolean(cinematic?.isActive?.());
-  if (cinemaWasActive) {
-    cinematic.update(dt);
+  // 严格遵守 6.3 Astra 电影/实战单时钟协议
+  const cinemaActive = Boolean(cinematic.getState().active);
+  if (cinemaActive) {
+    const stillActive = cinematic.update(dt);
     cinemaFx.update(dt);
-    audio.update(dt, {
-      flying: camera.position.y > 16,
-      finale: false,
-      fire: 0.045,
-      hum: 0.026,
-    });
-    renderer.render(scene, camera);
+    if (stillActive) {
+      audio.update(dt, {
+        flying: camera.position.y > 16,
+        finale: false,
+        fire: 0.045,
+        hum: 0.026,
+      });
+    }
+    renderPipeline.render(dt);
     return;
   }
 
+  camera.userData.tcDof = null;
   shakeOffset.set(0, 0, 0);
   if (!isPaused()) {
     state.time += dt;
@@ -4494,14 +5157,15 @@ function frame(now) {
     pedagogy.update(dt);
     updateGame(dt);
     syncAttentionBeams();
-    fx.update(dt);
-    cinemaFx.update(dt);
     updateCamera(dt);
     world.update(dt, state.time, camera, state.phase === 'flying' || state.phase === 'finale');
+    dioramas.update(dt, state.time, activeTelemetry);
+    cinematic.update(dt);
+    fx.update(dt);
+    cinemaFx.update(dt);
     fx.sampleShake?.(dt, shakeOffset);
-    cinemaShakeOffset.set(0, 0, 0);
-    cinemaFx.sampleShake?.(dt, cinemaShakeOffset);
-    shakeOffset.add(cinemaShakeOffset);
+  } else {
+    updateCamera(dt);
   }
 
   const hasShake = shakeOffset.x !== 0 || shakeOffset.y !== 0 || shakeOffset.z !== 0;
@@ -4509,41 +5173,55 @@ function frame(now) {
     preShakeCamPos.copy(camera.position);
     camera.position.add(shakeOffset);
   }
-  renderer.render(scene, camera);
+  renderPipeline.render(dt);
   if (hasShake) {
     camera.position.copy(preShakeCamPos);
   }
 }
 requestAnimationFrame(frame);
 
-// ---------- 自动化测试与 QA 调试观测接口 (v1-v4 100% 兼容 + v5 电影与二级页面钩子) ----------
+// ---------- 自动化测试与 QA 调试观测接口 (v1-v5 100% 兼容 + v6 全系统实机验收钩子) ----------
 window.__game = {
-  version: '5.0.0',
+  version: '6.0.0',
   setCameraView,
   setCameraOrbit,
   startCinema: () => startOpeningCinema({ autoplay: true, userGesture: true, returnMode: state.started && state.phase !== 'intro' ? 'resume' : 'intro' }),
   skipCinema: () => cinematic?.skip?.(),
   jumpCinemaAct: (actIdx) => cinematic?.jumpToAct?.(actIdx),
-  getCinemaState: () => cinematic?.getState?.() || { active: false, actIdx: 0, time: 0, duration: 32 },
+  jumpCinemaShot: (shotIdx) => {
+    if (!cinematic.isActive()) startOpeningCinema({ autoplay: true, returnMode: state.started && state.phase !== 'intro' ? 'resume' : 'intro' });
+    cinematic.jumpToShot?.(shotIdx);
+    renderPipeline.render(0);
+    return cinematic.getState();
+  },
+  getCinemaState: () => cinematic?.getState?.() || { active: false, actIdx: 0, shotIdx: 0, time: 0, duration: 84 },
   openVoyageMap: () => openVoyageMap(),
   closeVoyageMap: () => closeVoyageMap(),
   openDetailModal: (tabKey) => openDetailModal(tabKey),
   closeDetailModal: () => closeDetailModal(),
+  openDeckModal: (filterKey) => openDeckModal(filterKey),
+  closeDeckModal: () => closeDeckModal(),
   getSnapshot() {
     const cabinSnap = cabin.getCabinSnapshot();
     const islandNum = state.destKey.startsWith('island-') ? parseInt(state.destKey.slice(7), 10) : 0;
-    const cinemaState = cinematic?.getState?.() || { active: false, actIdx: 0, time: 0, duration: 32 };
+    const cinemaState = cinematic?.getState?.() || { active: false, actIdx: 0, shotIdx: 0, time: 0, duration: 84 };
     return {
-      version: '5.0.0',
+      version: '6.0.0',
       lang: state.lang,
       tier: state.tier,
+      skyMood: state.skyMood,
       destKey: state.destKey,
+      activeDiorama: dioramas.getActiveKey(),
+      island1PropsVisible: isObjectEffectivelyVisible(world.boiler),
+      photoMode: Boolean(photoStudio?.isPhotoMode?.()),
+      hudHiddenForPhoto: hudEl.classList.contains('tc-photo-hidden'),
       mode: state.destKey === 'clinic' ? 'clinic' : (state.destKey === 'forge' ? 'forge' : 'island'),
       island: islandNum,
       cinema: cinemaState,
       voyageMapOpen: state.voyageMapOpen,
       detailModalOpen: state.detailModalOpen,
       detailModalTab: state.detailModalTab,
+      deckModalOpen: state.deckModalOpen,
       primaryWordCount: computePrimaryWordCount(),
       helpOpen: state.helpOpen,
       onboardOpen: state.onboardOpen,
@@ -4586,9 +5264,16 @@ window.__game = {
       installedOrgans: [...state.installedOrgans],
       focusedOrgan: state.focusedOrgan,
       cabin: cabinSnap,
+      hand: cabin.getHandSnapshot(),
+      shipPose: {
+        x: +castle.group.position.x.toFixed(2),
+        y: +castle.group.position.y.toFixed(2),
+        z: +castle.group.position.z.toFixed(2),
+        rotY: +castle.group.rotation.y.toFixed(3),
+      },
       muted: state.muted,
       timers: state.timers.length,
-      player: { x: +player.x.toFixed(2), z: +player.z.toFixed(2), yaw: +player.yaw.toFixed(3), speed: +player.speed.toFixed(2) },
+      player: { x: +player.x.toFixed(2), y: +(player.y || 0).toFixed(2), z: +player.z.toFixed(2), yaw: +player.yaw.toFixed(3), speed: +player.speed.toFixed(2) },
       flight: { stage: flight.stage, result: flight.result, t: +flight.t.toFixed(2), x: +flight.x.toFixed(2), y: +flight.y.toFixed(2), z: +flight.z.toFixed(2), yaw: +flight.yaw.toFixed(3), resultT: +flight.resultT.toFixed(2), orbitA: +flight.orbitA.toFixed(2) },
       sparkWorld: { active: world.sparkState.active, landed: world.sparkState.landed, index: world.sparkState.index, x: world.sparkState.x, z: world.sparkState.z },
       castle: { floors: castle.floors.length, built: castle.builtFloors, windows: castle.windows.map(w => w.lit), wingDeploy: +castle.wingDeploy.toFixed(2), topY: +castle.getTopY().toFixed(2) },
@@ -4688,3 +5373,73 @@ window.__game = {
     }
   },
 };
+
+window.__tcTest = {
+  getState: () => window.__game.getSnapshot(),
+  jumpCinemaShot: (shotIdx) => window.__game.jumpCinemaShot(shotIdx),
+  skipCinema: () => {
+    cinematic?.skip?.();
+    return window.__game.getSnapshot();
+  },
+  navigate: (destKey, subOpts = {}) => {
+    navigateDestination(destKey, { skipOnboard: true, skipTokenize: true, ...subOpts });
+    return window.__game.getSnapshot();
+  },
+  setTier: (t) => {
+    setTier(t, { silent: true });
+    return state.tier;
+  },
+  setLang: (lang) => {
+    applyLanguage(lang);
+    return state.lang;
+  },
+  setMood: (mood) => setSkyMood(mood, { silent: true }),
+  selectIsland1Act: (actIdx) => {
+    selectChapter(actIdx, { autoStart: true });
+    return window.__game.getSnapshot();
+  },
+  getHand: () => cabin.getHandSnapshot(),
+  playCard: (cardId, targetId) => cabin.playCard(cardId, targetId),
+  undoCard: () => cabin.undoCard(),
+  commitTurn: () => cabin.commitTurn(),
+  inspectCard: (cardId) => inspectCardById(cardId),
+  closeCardInspect: () => {
+    closeCardInspectModal();
+    return true;
+  },
+  selectBoss: (bossIdx) => {
+    if (state.destKey !== 'clinic' || state.phase !== 'cabin') {
+      navigateDestination('clinic', { caseIdx: bossIdx, skipOnboard: true, skipTokenize: true });
+      return cabin.getBossDuelState();
+    }
+    return cabin.selectBoss(bossIdx);
+  },
+  enterPhotoMode: () => {
+    photoStudio?.enterPhotoMode?.();
+    return window.__game.getSnapshot();
+  },
+  exitPhotoMode: () => {
+    photoStudio?.exitPhotoMode?.();
+    return window.__game.getSnapshot();
+  },
+  captureWallpaper: (opts = {}) => photoStudio?.captureWallpaperDataUrl?.(opts) || '',
+  renderTarotPoster: (spec = {}) => {
+    const mergedSpec = cabin.buildTarotPosterSpec({ destKey: state.destKey, ...(spec || {}) });
+    return photoStudio?.renderTarotPosterDataUrl?.(mergedSpec) || '';
+  },
+  getDioramaStage: (destKey) => {
+    const st = dioramas.getDioramaStage(destKey || state.destKey);
+    if (!st) return null;
+    return {
+      shipPose: st.shipPose,
+      camPreset: st.camPreset,
+      dropTargets: (st.dropTargets || []).map(t => ({
+        id: t.id,
+        labelZh: t.labelZh,
+        labelEn: t.labelEn,
+        worldPos: t.worldPos ? { x: +t.worldPos.x.toFixed(2), y: +t.worldPos.y.toFixed(2), z: +t.worldPos.z.toFixed(2) } : null,
+      })),
+    };
+  },
+};
+window.__TC_QA__ = window.__tcTest;

@@ -1,9 +1,9 @@
-// 教学机制控制：非阻塞微观小课堂浮条、真因果线索提示、第 1 岛残信切词仪式
+// 教学微循环控制器：非阻塞原理笔记浮条、真因果线索诊断、第 1 岛文字编号积木切词卡
 
 import { SLOT_IDS } from './data.js';
 import { getPack, getChapterPack, tokenChar } from './i18n.js';
 
-// 向后兼容纯函数：在 v4.0 真因果模式下不再拦截糊锅，仅用于向玩家解释某枚词片为何会把残差向量拉向别处
+// 向后兼容纯函数：在真因果模式下不阻断实验，用于向调查员解释某枚词块为何会拉偏预测方向
 export function diagnoseBurntBowl(chapter, layer, eatenIds, wrongId, lang = 'zh-CN') {
   const p = getPack(lang);
   const D = p.diagnostics;
@@ -42,7 +42,7 @@ export function createPedagogy({ els, getLang, getProMode, onOpenCodex, onTokeni
     const pro = getProMode();
     els.lessonTag.textContent = p.lessonToast.tag(item.station + 1);
     els.lessonTitle.textContent = pro ? (item.title + ' · ' + item.proTerm) : item.title;
-    els.lessonBody.textContent = item.body;
+    els.lessonBody.textContent = (pro && item.proBody) ? item.proBody : item.body;
     els.lessonOpenCodex.textContent = p.lessonToast.openCodex;
     els.lessonDismiss.textContent = p.lessonToast.dismiss;
   }
@@ -76,7 +76,7 @@ export function createPedagogy({ els, getLang, getProMode, onOpenCodex, onTokeni
     if (els.tokenizeTitle) els.tokenizeTitle.textContent = T.title;
     const rawStr = customRawText || cp.rawSentence;
     if (els.tokenizeRaw) els.tokenizeRaw.textContent = (lang === 'en' ? '"' : '「') + rawStr + (lang === 'en' ? '"' : '」');
-    if (els.tokenizeDesc) els.tokenizeDesc.textContent = T.desc;
+    if (els.tokenizeDesc) els.tokenizeDesc.textContent = (pro && T.proDesc) ? T.proDesc : T.desc;
     if (els.tokenizeGoBtn) els.tokenizeGoBtn.textContent = T.goBtn;
     if (els.tokenizeChips) {
       els.tokenizeChips.innerHTML = '';

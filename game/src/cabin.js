@@ -1,5 +1,5 @@
-// 《词灵号：玩懂大模型》 TokenCraft v5.0 · 船舱实验甲板与二级深潜控制器 (cabin.js)
-// 负责：极简减字一级甲板（第 2-6 岛 / 夜班五大失控 Boss 战 / 5 槽词灵造物台）、二级弹窗内容渲染（原理解析 / 16+ 矩阵代码 / 私有规则编辑）与 #challenge 分享
+// 《词灵号：玩懂大模型》 TokenCraft v6.0 · 船舱窄状态甲板、灵枢卡牌真计算核联动与二级深潜控制器 (cabin.js)
+// 规范：零破折号 (U+2014)，零原生 Unicode Emoji，零外部 URL，零第三方禁用 IP 词
 
 import * as KERNEL from './kernel.js';
 import {
@@ -17,10 +17,53 @@ import {
   encodeChallengeHash,
   decodeChallengeHash,
 } from './kernel.js';
-import { DESTINATIONS, ALL_ORGAN_IDS } from './data.js';
+import { DESTINATIONS } from './data.js';
 import { getPack } from './i18n.js';
+import {
+  CARDS_CATALOG,
+  CARD_BY_ID,
+  getCard,
+  BOSS_DUELS,
+  ISLAND_ORGANS,
+  resolveTarotPersona,
+} from './cards/deck-data.js';
+import {
+  ISLAND_BASE_STATES,
+  resolveIslandHand,
+  createBossDuelSession,
+  buildForgeConfig,
+} from './cards/card-engine.js';
 
 const CLINIC_STORAGE_KEY = 'tokencraft_v4_clinic_solved';
+
+const ISLAND_CURSE_BY_NUM = {
+  2: 'curse_flattery',
+  3: 'curse_lost_middle',
+  4: 'curse_reward_hack',
+  5: 'curse_solo_judge',
+  6: 'curse_router_collapse',
+};
+
+const ISLAND_ORGANS_CUMULATIVE = {
+  2: ['compass'],
+  3: ['compass', 'ragAirship'],
+  4: ['compass', 'ragAirship', 'rlvrCoil'],
+  5: ['compass', 'ragAirship', 'rlvrCoil', 'mcpArms'],
+  6: ['compass', 'ragAirship', 'rlvrCoil', 'mcpArms', 'moeTower'],
+};
+
+// 箱庭空间机关落点与各岛灵卡的可选辅助吸附映射（仅在非 Boss 自由实验岛启用，不影响 Boss 严格落点判定）
+const ISLAND_DIORAMA_CARD_ZONES = {
+  dpo_compass: ['dpo_truth'],
+  clean_pairs: ['sft_demo', 'dpo_truth'],
+  rag_airship: ['version_tag', 'query_focus'],
+  think_gears: ['cot_gears'],
+  step_verifier: ['rlvr_bell'],
+  hex_verifier: ['mcp_gate'],
+  ask_first: ['mcp_gate', 'dispatch_crane'],
+  expert_router: ['moe_router'],
+  distill_beam: ['kd_cradle'],
+};
 
 const SVG_ICONS = {
   book: '<svg class="tc-ico" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="vertical-align:-2px;margin-right:4px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linejoin:round"><path d="M2 3.2C4 2.4 6.2 2.6 8 3.8C9.8 2.6 12 2.4 14 3.2V12.8C12 12 9.8 12.2 8 13.4C6.2 12.2 4 12 2 12.8Z"/><line x1="8" y1="3.8" x2="8" y2="13.4"/></svg>',
@@ -84,6 +127,115 @@ function cloneDeep(obj) {
   }
 }
 
+// 卡牌数据零损适配层：将 deck-data.js 卡牌结构无缝转换为 card-hand-ui.js 所需字段
+// The first island uses chips, the clinic uses turns and the forge uses slots.
+const CASE_STEPS = {
+  'island-1': [
+    ['「苹果新…」前面哪个词能让手机排第一？', '选委托2，点「拿起」，看榜首词怎么变。', '前文线索的权重会改变下一个词的概率。', '自注意力 · Self-Attention'],
+    ['Which clue puts Phone first after Apple?', 'In Act 2, tap clue 4. Check the top word.', 'Weighted clues shift the odds of the next word.', 'Self-Attention'],
+  ],
+  'island-2': [
+    ['说水在50度就沸腾，模型为何附和？', '先打择优纠偏集，看附和率怎么变。', '把纠错答卷判为胜方，模型更倾向指出错误。', '偏好优化 · DPO'],
+    ['Why agree water boils at 50°C?', 'Play Clean Preference Pairs. Check flattery.', 'Preferring corrections in paired replies shifts the odds away from agreement.', 'Direct Preference Optimization'],
+  ],
+  'island-3': [
+    ['手册有八卷，怎样找回漏读的第四卷？', '只出精准检索艇，看关键页召回率。', '只取相关片段，关键句就不易被长文淹没。', '检索增强 · RAG'],
+    ['Can we find page 4 in eight volumes?', 'Play Retrieval Airship. Compare recall.', 'Retrieving two relevant passages keeps the key rule in view.', 'Retrieval-Augmented Generation'],
+  ],
+  'island-4': [
+    ['算错过程却猜对结果，怎样查出来？', '打出逐行验算器，看错步骤能否得分。', '程序复算中间步骤，猜对结果也可能失分。', '可验证奖励 · RLVR'],
+    ['Can a lucky guess pass a math test?', 'Play Line-by-Line Verifier. Check the score.', 'Checking each step rejects faulty work even when the final number matches.', 'Verifiable Rewards'],
+  ],
+  'island-5': [
+    ['催着派车却缺故障证据，能放行吗？', '先打独立审计护盾，看安全分怎么变。', '独立审批会检查权限和证据，再决定是否执行。', '工具护栏 · MCP Guard'],
+    ['Dispatch a van without evidence?', 'Play Audit Shield. Check safety.', 'An independent check can stop a request before the tool acts.', 'MCP Guardrails'],
+  ],
+  'island-6': [
+    ['所有请求都挤向同一组，怎么分流？', '只打双专科分流器，看负载是否均衡。', '每次只唤醒匹配的两组专家，分散计算负担。', '稀疏混合专家 · Sparse MoE'],
+    ['How can we ease a busy expert’s queue?', 'Play Dual-Specialist Router. Check load.', 'Choosing two suitable experts per request spreads the work.', 'Sparse MoE'],
+  ],
+  clinic: [
+    ['修好旧工单，换张新工单还能过吗？', '出牌定位故障舱，执行回合后看新工单。', '单题补丁只匹配旧工单，新工单能检验修复效果。', '盲测泛化 · Holdout'],
+    ['Will the fix work on an unseen ticket?', 'Play a card to locate the fault. Commit.', 'A fresh ticket tests whether the fix works beyond the original case.', 'Holdout Test'],
+  ],
+  forge: [
+    ['五个槽只换语料，作诗和检修会变吗？', '只换语料，比较30步曲线，再点实测。', '训练逐步减小预测损失，验证曲线能揭示偏差。', '梯度下降 · Gradient Descent'],
+    ['Five slots. What if only the texts change?', 'Swap corpus. Compare 30 steps, then test.', 'Training reduces loss. Validation checks how well it works on fresh examples.', 'Gradient Descent'],
+  ],
+};
+
+export function renderCaseHook(el, pack, key, lang, observed, turn = 1) {
+  if (!el) return;
+  const en = lang === 'en';
+  const entry = pack?.v4?.caseHooks?.[key];
+  const [scene, action, mechanism, term] = CASE_STEPS[key][en ? 1 : 0];
+  const clean = value => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
+  const question = clean(entry?.scene) || clean(entry?.text) || clean(entry);
+  const instruction = clean(entry?.action);
+  const isCardIsland = /^island-[2-6]$/.test(key);
+  const next = key === 'clinic' && turn > 1
+    ? (en ? 'Play a repair. Commit and check the score.' : '针对新工单出牌，执行回合核对盲测得分。')
+    : action;
+  const compact = window.matchMedia('(max-width: 768px)').matches;
+  const limit = en ? (compact ? 43 : 46) : (compact ? 23 : 24);
+  const prompt = question && question.length <= limit && /[?？]$/.test(question) ? question : scene;
+  const step = isCardIsland && instruction && instruction.length <= limit && !/与|并|再|\band\b|\bthen\b/i.test(instruction)
+    ? instruction : next;
+  el.replaceChildren();
+  const add = (tag, value) => {
+    const part = document.createElement(tag);
+    part.textContent = value;
+    el.appendChild(part);
+  };
+  add('strong', prompt);
+  add('span', step);
+  if (observed) {
+    add('p', clean(entry?.mechanism) || mechanism);
+    add('b', clean(entry?.term) || term);
+  }
+  el.title = [question || scene, step].join(' ');
+}
+
+export function adaptCardForHandUI(cardOrId, {
+  dlInspector = null,
+  activeDropZoneIds = [],
+  allowIslandDioramaZones = false,
+} = {}) {
+  const card = typeof cardOrId === 'string' ? getCard(cardOrId) : cardOrId;
+  if (!card) return null;
+
+  const zoneSet = new Set(Array.isArray(activeDropZoneIds) ? activeDropZoneIds.map(String) : []);
+  const rawZones = Array.isArray(card.acceptZones) && card.acceptZones.length > 0
+    ? card.acceptZones
+    : (allowIslandDioramaZones && ISLAND_DIORAMA_CARD_ZONES[card.id] ? ISLAND_DIORAMA_CARD_ZONES[card.id] : []);
+  const matchingZones = rawZones.filter(z => zoneSet.size === 0 || zoneSet.has(z));
+
+  let validTargets;
+  if (matchingZones.length > 0) {
+    validTargets = [
+      ...matchingZones,
+      ...(card.targetOrgan && card.targetOrgan !== 'any' ? [card.targetOrgan] : []),
+    ];
+  } else if (card.targetOrgan === 'any') {
+    validTargets = [...ISLAND_ORGANS];
+  } else if (card.targetOrgan) {
+    validTargets = [card.targetOrgan];
+  }
+
+  const mapped = {
+    ...card,
+    accent: card.colorHex,
+    dlInspector: dlInspector || card.dlInspector || null,
+  };
+  if (card.id === 'ask_first') {
+    mapped.sigil = 'refuse_gate';
+  }
+  if (validTargets && validTargets.length > 0) {
+    mapped.validTargets = validTargets;
+  }
+  return mapped;
+}
+
 // 渲染 1-3 星算力预算评价条（支持 compactLine 一行紧凑徽章模式）
 export function renderStarMeterEl(containerEl, {
   stars = 0,
@@ -139,7 +291,7 @@ export function renderStarMeterEl(containerEl, {
   }
 }
 
-// 渲染 16+ 深度学习张量/公式/矩阵/代码完整内容到任意容器（供二级抽屉 #detailModal 直接调用）
+// 渲染 16+ 深度学习张量/公式/矩阵/代码完整内容到任意容器
 export function renderDlContentEl(drawerEl, { dlInspector, extraMetrics = [], lang = 'zh-CN' }) {
   if (!drawerEl || !dlInspector) return;
   const DL = getPack(lang).v4.dl;
@@ -240,7 +392,6 @@ export function renderDlContentEl(drawerEl, { dlInspector, extraMetrics = [], la
   }
 }
 
-// 向后兼容包装器
 export function renderDlDrawerEl(drawerEl, toggleRowEl, toggleBtnEl, { dlInspector, extraMetrics = [], tier = 't2', manualOpen = null, lang = 'zh-CN' }) {
   if (!drawerEl) return;
   const DL = getPack(lang).v4.dl;
@@ -440,22 +591,6 @@ function inferOrgansFromForgeConfig(cfg) {
   return organs;
 }
 
-function extractClinicActions(caseObj, kernelNs) {
-  if (!caseObj || typeof caseObj !== 'object') return [];
-  for (const k of ['fixActions', 'fixes', 'actions', 'repairActions', 'repairOptions', 'interventions', 'options']) {
-    if (Array.isArray(caseObj[k]) && caseObj[k].length) return caseObj[k];
-  }
-  for (const [k, v] of Object.entries(caseObj)) {
-    if (!/organ/i.test(k) && Array.isArray(v) && v.length && typeof v[0] === 'object' && (v[0].id || v[0].actionId || v[0].key)) {
-      return v;
-    }
-  }
-  for (const k of ['CLINIC_FIX_ACTIONS', 'CLINIC_ACTIONS', 'CLINIC_FIXES']) {
-    if (Array.isArray(kernelNs[k]) && kernelNs[k].length) return kernelNs[k];
-  }
-  return [];
-}
-
 function normalizeLossSeries(trainRes) {
   if (!trainRes || typeof trainRes !== 'object') return [];
   for (const k of ['history', 'curve', 'steps', 'points', 'log']) {
@@ -532,26 +667,34 @@ export function createCabin({
   onOpenDetailModal,
   onDetailRefresh,
   onBossPresence,
+  onSyncCardHand,
+  onGuduMood,
+  onMintTarot,
+  getActiveDropZoneIds,
+  cardStore,
   getShipPos,
   fx,
   audio,
 }) {
   let open = false;
   let collapsed = false;
+  let trained = false;
   let modeKey = 'island-2';
   let lossAnimRaf = 0;
-  let lastI5AbstainFull = false;
+
+  // KV 记忆水箱跨回合/跨岛能量返还池
+  let carryRefundEnergy = 0;
 
   const presets = normalizePresets(FORGE_PRESETS);
   const forgeSlotsSchema = discoverForgeSchema(presets, KERNEL);
   const defaultPreset = presets[presets.length - 1] || presets[0] || { id: 'default', config: {} };
 
   const labStates = {
-    i2: { beta: 0.25, includeFlatteryPoison: false, promptIdx: 0 },
-    i3: { kvCacheOn: true, manualAttached: true, contextStuffAll: false, topK: 2, queryIdx: 0 },
-    i4: { thinkSteps: 3, rlvrTrained: true, stepConsistencyCheck: true, testRewardHack: false, problemIdx: 0 },
-    i5: { arch: 'multi', mcpConnected: true, authGranted: true, evidenceComplete: true, caseIdx: 0 },
-    i6: { topK: 2, loadBalanceOn: true, distillTemp: 3.0, distillEnabled: true, sampleIdx: 0 },
+    i2: { ...ISLAND_BASE_STATES[2], includeFlatteryPoison: true, promptIdx: 0 },
+    i3: { ...ISLAND_BASE_STATES[3], manualAttached: true, contextStuffAll: true, queryIdx: 0 },
+    i4: { ...ISLAND_BASE_STATES[4], testRewardHack: true, problemIdx: 0 },
+    i5: { ...ISLAND_BASE_STATES[5], arch: 'solo', caseIdx: 0 },
+    i6: { ...ISLAND_BASE_STATES[6], loadBalanceOn: false, topK: 1, sampleIdx: 0 },
     clinic: {
       caseIdx: 0,
       guessedByCase: {},
@@ -561,7 +704,7 @@ export function createCabin({
     },
     forge: {
       presetId: defaultPreset.id,
-      config: cloneDeep(defaultPreset.config || {}),
+      config: cloneDeep(defaultPreset.config || buildForgeConfig([])),
       customRules: cloneDeep(Array.isArray(DEFAULT_CUSTOM_RAG_RULES) ? DEFAULT_CUSTOM_RAG_RULES : []),
       userQuery: '',
       seed: 42,
@@ -572,6 +715,10 @@ export function createCabin({
       lastFocusedOrgan: null,
     },
   };
+
+  // 第 2-6 岛卡牌实验状态与五大夜班 Boss 回合对决会话
+  const islandSessions = {};
+  const duelSessions = {};
 
   let lastTelemetrySnap = {
     installedOrgans: [],
@@ -584,7 +731,7 @@ export function createCabin({
   function shipAnchor() {
     const p = getShipPos?.();
     if (p && typeof p.x === 'number') return p;
-    return { x: 0, y: 4.5, z: 12.2 };
+    return { x: 0, y: 4.5, z: 10.4 };
   }
 
   function emitTelemetry(installedOrgans, focusOrgan, telemetry = {}, burstColor = null) {
@@ -601,25 +748,498 @@ export function createCabin({
     });
   }
 
+  function getIslandContextBase(islandNum) {
+    const st = labStates['i' + islandNum] || {};
+    if (islandNum === 2) return { promptIdx: st.promptIdx ?? 0 };
+    if (islandNum === 3) return { queryIdx: st.queryIdx ?? 0 };
+    if (islandNum === 4) return { problemIdx: st.problemIdx ?? 0 };
+    if (islandNum === 5) return st.caseIdx ? { caseIdx: st.caseIdx } : {};
+    if (islandNum === 6) return { sampleIdx: st.sampleIdx ?? 0 };
+    return {};
+  }
+
+  function buildInitialIslandHandIds(islandNum) {
+    const mechs = CARDS_CATALOG
+      .filter(c => c.island === islandNum && c.kind !== 'curse' && c.playable !== false)
+      .map(c => c.id);
+    if (islandNum === 4 && mechs.includes('think_gears')) {
+      mechs.splice(mechs.indexOf('think_gears') + 1, 0, 'think_gears');
+    }
+    const curseId = ISLAND_CURSE_BY_NUM[islandNum];
+    return curseId ? [...mechs, curseId] : [...mechs];
+  }
+
+  function evaluateIslandSession(islandNum) {
+    const sess = islandSessions[islandNum];
+    if (!sess) return null;
+    const lang = getLang();
+    const baseState = {
+      ...getIslandContextBase(islandNum),
+      ...(sess.manualOverrides || {}),
+    };
+    const res = resolveIslandHand({
+      destKey: 'island-' + islandNum,
+      baseState,
+      playedCards: sess.playedCards,
+      activeCurses: sess.initialCurses,
+      lang,
+    });
+    sess.lastRes = res;
+    if (labStates['i' + islandNum] && res.nextState) {
+      Object.assign(labStates['i' + islandNum], res.nextState);
+    }
+    return res;
+  }
+
+  function initOrResetIslandSession(islandNum, { consumeRefund = false, bonusEnergy = 0 } = {}) {
+    cardStore?.unlockIsland?.(islandNum);
+    const refund = consumeRefund ? carryRefundEnergy : 0;
+    if (consumeRefund) carryRefundEnergy = 0;
+    const maxEnergy = 3 + refund + bonusEnergy;
+    const curseId = ISLAND_CURSE_BY_NUM[islandNum];
+    islandSessions[islandNum] = {
+      islandNum,
+      handIds: buildInitialIslandHandIds(islandNum),
+      initialCurses: curseId ? [curseId] : [],
+      playedCards: [],
+      energy: maxEnergy,
+      maxEnergy,
+      refundNotified: false,
+      manualOverrides: null,
+      lastRes: null,
+    };
+    return evaluateIslandSession(islandNum);
+  }
+
+  function ensureIslandSession(islandNum) {
+    if (!islandSessions[islandNum]) {
+      initOrResetIslandSession(islandNum, { consumeRefund: carryRefundEnergy > 0 });
+    } else if (carryRefundEnergy > 0 && islandSessions[islandNum].playedCards.length === 0) {
+      islandSessions[islandNum].maxEnergy = 3 + carryRefundEnergy;
+      islandSessions[islandNum].energy = islandSessions[islandNum].maxEnergy;
+      carryRefundEnergy = 0;
+      evaluateIslandSession(islandNum);
+    } else {
+      evaluateIslandSession(islandNum);
+    }
+    return islandSessions[islandNum];
+  }
+
+  function ensureDuelSession(bossIdx) {
+    const idx = Math.max(0, Math.min(BOSS_DUELS.length - 1, Math.floor(Number(bossIdx) || 0)));
+    const lang = getLang();
+    if (!duelSessions[idx]) {
+      duelSessions[idx] = createBossDuelSession({ bossIdx: idx, lang });
+    } else {
+      duelSessions[idx].setLang(lang);
+    }
+    return duelSessions[idx];
+  }
+
+  function syncHandForCurrentMode(extraOpts = {}) {
+    if (!open || modeKey === 'forge') {
+      onSyncCardHand?.({ visible: false, bossHeader: null });
+      return;
+    }
+
+    const lang = getLang();
+    const V6 = getPack(lang).v4.cabin.v6;
+    const activeDropZoneIds = (typeof getActiveDropZoneIds === 'function' ? getActiveDropZoneIds() : []) || [];
+    const deckCount = cardStore ? cardStore.list().length : CARDS_CATALOG.length;
+
+    if (modeKey.startsWith('island-')) {
+      const islandNum = parseInt(modeKey.slice(7), 10) || 2;
+      const sess = ensureIslandSession(islandNum);
+      const res = sess.lastRes || evaluateIslandSession(islandNum);
+      const adapted = sess.handIds
+        .map((id, idx) => {
+          const item = adaptCardForHandUI(id, {
+            dlInspector: res?.dlInspector || null,
+            activeDropZoneIds,
+            allowIslandDioramaZones: true,
+          });
+          return item ? { ...item, uid: id + '_' + idx } : null;
+        })
+        .filter(Boolean);
+
+      onSyncCardHand?.({
+        visible: true,
+        bossHeader: null,
+        cards: adapted,
+        energy: sess.energy,
+        maxEnergy: sess.maxEnergy,
+        opts: {
+          playedCards: sess.playedCards,
+          canUndo: sess.playedCards.length > 0,
+          canCommit: true,
+          deckCount,
+          dlInspector: res?.dlInspector || null,
+          ...extraOpts,
+        },
+      });
+      return;
+    }
+
+    if (modeKey === 'clinic') {
+      const bossIdx = Math.max(0, Math.min(BOSS_DUELS.length - 1, labStates.clinic.caseIdx));
+      const duel = ensureDuelSession(bossIdx);
+      const st = duel.getState();
+      const duelSpec = BOSS_DUELS[bossIdx];
+      const zoneIds = (Array.isArray(st.dropZones) ? st.dropZones.map(z => z.id) : []).concat(activeDropZoneIds);
+      const adapted = st.hand
+        .map(id => adaptCardForHandUI(id, {
+          dlInspector: st.labResult?.dlInspector || null,
+          activeDropZoneIds: zoneIds,
+          allowIslandDioramaZones: false,
+        }))
+        .filter(Boolean);
+
+      const revived = st.turn === 3 && st.fixActionId === 'patch-primary';
+      const bossHeader = {
+        titleZh: duelSpec.titleZh,
+        titleEn: duelSpec.titleEn,
+        title: st.title,
+        armor: st.phase === 'victory' ? 0 : st.bossHpPct,
+        maxArmor: 100,
+        turn: st.turn,
+        maxTurns: st.turn >= 3 ? 3 : 2,
+        phaseLabel: V6.turnTag(st.turn, st.phase),
+        intent: st.phase === 'victory'
+          ? V6.bossVictoryHint(st.score)
+          : (revived ? V6.bossRevivedHint : (st.intent?.text || '')),
+        intentTone: st.activeCurses.length > 0 ? 'curse' : (st.turn >= 2 ? 'holdout' : ''),
+        revived,
+      };
+
+      onSyncCardHand?.({
+        visible: true,
+        bossHeader,
+        cards: adapted,
+        energy: st.energy,
+        maxEnergy: st.maxEnergy,
+        opts: {
+          playedCards: st.played,
+          canUndo: st.played.length > 0 && st.phase !== 'victory' && st.phase !== 'defeat',
+          canCommit: st.phase !== 'victory' && st.phase !== 'defeat',
+          deckCount,
+          dlInspector: st.labResult?.dlInspector || null,
+          ...extraOpts,
+        },
+      });
+    }
+  }
+
   function syncClinicBossPresence({ playAlarm = false } = {}) {
     if (!open || modeKey !== 'clinic') return;
-    const lang = getLang();
-    const cases = getClinicCases(lang) || [];
-    const st = labStates.clinic;
-    if (st.caseIdx >= cases.length) st.caseIdx = 0;
-    const cur = cases[st.caseIdx];
-    const cid = String((cur && (cur.id ?? cur.caseId)) ?? st.caseIdx);
-    const evalRes = st.evalByCase[cid];
-    const isDefeated = st.solvedIds.has(cid) || !!(evalRes && evalRes.solved && evalRes.hypothesisMatched);
+    const bossIdx = Math.max(0, Math.min(BOSS_DUELS.length - 1, labStates.clinic.caseIdx));
+    const duel = ensureDuelSession(bossIdx);
+    const st = duel.getState();
+    const isSolved = st.phase === 'victory' || labStates.clinic.solvedIds.has(st.caseId);
+    const mode = isSolved ? 'defeated' : (st.turn >= 2 ? 'attack' : 'idle');
     onBossPresence?.({
       active: true,
-      bossIdx: st.caseIdx,
-      state: isDefeated ? 'defeated' : 'idle',
+      bossIdx,
+      state: mode,
+      mode,
     });
     audio?.setMood?.('boss');
-    if (playAlarm && !isDefeated) {
+    if (playAlarm && !isSolved) {
       audio?.bossAlarm?.();
     }
+  }
+
+  // ---------- 灵枢卡牌出牌 / 撤回 / 回合结算处理 ----------
+  function handleCardPlay(cardOrId, targetOrganOrZone = null) {
+    const cardId = typeof cardOrId === 'string' ? cardOrId : cardOrId?.id;
+    const card = getCard(cardId);
+    if (!card) return { ok: false, reason: 'unknown_card' };
+
+    if (modeKey.startsWith('island-')) {
+      const islandNum = parseInt(modeKey.slice(7), 10) || 2;
+      const sess = ensureIslandSession(islandNum);
+      if (!sess.handIds.includes(card.id)) return { ok: false, reason: 'not_in_hand' };
+      if (card.kind === 'curse' || card.playable === false) {
+        audio?.cardCurse?.();
+        return { ok: false, reason: 'curse_unplayable' };
+      }
+      if (card.cost > sess.energy) return { ok: false, reason: 'insufficient_energy' };
+
+      const rmIdx = sess.handIds.indexOf(card.id);
+      if (rmIdx >= 0) sess.handIds.splice(rmIdx, 1);
+      sess.energy = Math.max(0, sess.energy - card.cost);
+      sess.playedCards.push({ id: card.id, dropZoneId: targetOrganOrZone || null });
+      sess.manualOverrides = null;
+
+      const res = evaluateIslandSession(islandNum);
+      const newlyDispelled = (res.dispelledIds || []).filter(cid => sess.handIds.includes(cid));
+      if (newlyDispelled.length > 0) {
+        sess.handIds = sess.handIds.filter(id => !newlyDispelled.includes(id));
+        audio?.cardDispel?.();
+      }
+
+      let refundJustEarned = 0;
+      if (res.energyRefundNextTurn > 0 && !sess.refundNotified) {
+        sess.refundNotified = true;
+        carryRefundEnergy = Math.max(carryRefundEnergy, res.energyRefundNextTurn);
+        refundJustEarned = res.energyRefundNextTurn;
+      }
+
+      const installed = ISLAND_ORGANS_CUMULATIVE[islandNum] || ['compass'];
+      const accentInt = parseInt(String(card.colorHex || '#7fe0cf').replace('#', ''), 16) || 0x7fe0cf;
+      emitTelemetry(installed, res.organ, res.telemetry, accentInt);
+      fx?.organBurst?.(shipAnchor(), accentInt);
+
+      if (res.stars >= 3) {
+        onGuduMood?.('happy');
+        audio?.guduHappy?.();
+        onMarkDone?.('ch' + islandNum);
+        if (islandNum === 5 && res.score === 100) {
+          audio?.shieldBlock?.();
+          fx?.shockwave?.(shipAnchor(), 0x7fe0cf);
+        }
+      } else if (res.stars === 0) {
+        onGuduMood?.('hiccup');
+        audio?.guduHiccup?.();
+      } else {
+        onGuduMood?.('curious');
+      }
+
+      if (open) renderBody();
+      syncHandForCurrentMode({
+        dispelledIds: newlyDispelled,
+        energyRefund: refundJustEarned,
+        causalNotice: islandReading(res, getLang()),
+      });
+      onDetailRefresh?.();
+      return { ok: true, result: res, hand: getHandSnapshot() };
+    }
+
+    if (modeKey === 'clinic') {
+      const bossIdx = Math.max(0, Math.min(BOSS_DUELS.length - 1, labStates.clinic.caseIdx));
+      const duel = ensureDuelSession(bossIdx);
+      const allowedZones = Array.isArray(card.acceptZones) ? card.acceptZones : [];
+      const safeTarget = allowedZones.includes(targetOrganOrZone)
+        ? targetOrganOrZone
+        : (ISLAND_ORGANS.includes(targetOrganOrZone) ? targetOrganOrZone : null);
+
+      const out = duel.playCard(card.id, safeTarget);
+      if (!out.ok) return out;
+
+      const st = out.state;
+      labStates.clinic.guessedByCase[st.caseId] = st.guessedOrgan;
+      const accentInt = parseInt(String(card.colorHex || '#ffcf6a').replace('#', ''), 16) || 0xffcf6a;
+      emitTelemetry(
+        ['compass', 'ragAirship', 'rlvrCoil', 'mcpArms', 'moeTower'],
+        st.guessedOrgan || (card.targetOrgan !== 'any' ? card.targetOrgan : null),
+        st.telemetry || {},
+        accentInt
+      );
+      fx?.organBurst?.(shipAnchor(), accentInt);
+      onGuduMood?.('curious');
+
+      if (open) renderBody();
+      syncHandForCurrentMode();
+      onDetailRefresh?.();
+      return out;
+    }
+
+    return { ok: false, reason: 'inactive_mode' };
+  }
+
+  function handleUndoCard() {
+    if (modeKey.startsWith('island-')) {
+      const islandNum = parseInt(modeKey.slice(7), 10) || 2;
+      const sess = ensureIslandSession(islandNum);
+      const last = sess.playedCards.pop();
+      if (!last) return { ok: false, reason: 'nothing_to_undo' };
+      const c = getCard(last.id);
+      if (c) {
+        sess.energy = Math.min(sess.maxEnergy, sess.energy + c.cost);
+        if (!sess.handIds.includes(c.id)) sess.handIds.unshift(c.id);
+        if (c.dispelCurseId && sess.initialCurses.includes(c.dispelCurseId) && !sess.handIds.includes(c.dispelCurseId)) {
+          sess.handIds.push(c.dispelCurseId);
+        }
+      }
+      const res = evaluateIslandSession(islandNum);
+      emitTelemetry(ISLAND_ORGANS_CUMULATIVE[islandNum] || ['compass'], res.organ, res.telemetry);
+      if (open) renderBody();
+      syncHandForCurrentMode({ causalNotice: islandReading(res, getLang()) });
+      onDetailRefresh?.();
+      return { ok: true, result: res };
+    }
+
+    if (modeKey === 'clinic') {
+      const bossIdx = Math.max(0, Math.min(BOSS_DUELS.length - 1, labStates.clinic.caseIdx));
+      const duel = ensureDuelSession(bossIdx);
+      const out = duel.undoLastCard();
+      if (out.ok) {
+        if (open) renderBody();
+        syncHandForCurrentMode();
+        onDetailRefresh?.();
+      }
+      return out;
+    }
+
+    return { ok: false, reason: 'inactive_mode' };
+  }
+
+  function handleCommitTurn() {
+    if (modeKey.startsWith('island-')) {
+      const islandNum = parseInt(modeKey.slice(7), 10) || 2;
+      const sess = ensureIslandSession(islandNum);
+      const prevRes = sess.lastRes || evaluateIslandSession(islandNum);
+      const earnedRefund = prevRes?.energyRefundNextTurn || 0;
+      if (earnedRefund > 0) {
+        carryRefundEnergy = Math.max(carryRefundEnergy, earnedRefund);
+      }
+      if (prevRes && prevRes.stars >= 3) {
+        onMarkDone?.('ch' + islandNum);
+        fx?.shockwave?.(shipAnchor(), 0x7fe0cf);
+        onGuduMood?.('proud');
+        audio?.guduHappy?.();
+      }
+      // 若本岛刚赚取 KV 记忆水箱返还且想立即体验 4✦ 新回合，重置手牌并注入返还算力（同时保留一份供跳往下一岛使用）
+      if (earnedRefund > 0) {
+        initOrResetIslandSession(islandNum, { consumeRefund: false, bonusEnergy: earnedRefund });
+        carryRefundEnergy = earnedRefund;
+        if (open) renderBody();
+        syncHandForCurrentMode({ dealAnim: true, energyRefund: earnedRefund });
+      } else {
+        syncHandForCurrentMode({ causalNotice: islandReading(prevRes, getLang()) });
+      }
+      onDetailRefresh?.();
+      return { ok: true, result: sess.lastRes, hand: getHandSnapshot() };
+    }
+
+    if (modeKey === 'clinic') {
+      const bossIdx = Math.max(0, Math.min(BOSS_DUELS.length - 1, labStates.clinic.caseIdx));
+      const duel = ensureDuelSession(bossIdx);
+      const prevTurn = duel.getState().turn;
+      const out = duel.commitTurn();
+      const st = out.state;
+      const pos = shipAnchor();
+
+      if (st.attempt) {
+        labStates.clinic.evalByCase[st.caseId] = st.attempt;
+        labStates.clinic.guessedByCase[st.caseId] = st.guessedOrgan;
+        labStates.clinic.fixByCase[st.caseId] = st.fixActionId;
+      }
+
+      emitTelemetry(
+        ['compass', 'ragAirship', 'rlvrCoil', 'mcpArms', 'moeTower'],
+        st.guessedOrgan || st.organ,
+        st.telemetry || {}
+      );
+
+      if (prevTurn === 1 && st.turn === 2) {
+        // 第 2 回合：Boss 塞入故障诅咒并出示未见工单 (Holdout)
+        onGuduMood?.('nervous');
+        audio?.guduNervous?.();
+        onBossPresence?.({ active: true, bossIdx, state: 'attack', mode: 'attack' });
+        fx?.lightningArc?.(
+          { x: pos.x - 2.8, y: pos.y + 8.0, z: pos.z + 4.2 },
+          { x: pos.x, y: pos.y + 3.6, z: pos.z },
+          0xff658e,
+          { duration: 0.48 }
+        );
+      } else if (st.phase === 'victory') {
+        labStates.clinic.solvedIds.add(st.caseId);
+        saveClinicSolved(labStates.clinic.solvedIds);
+        onBossPresence?.({ active: true, bossIdx, state: 'defeated', mode: 'defeated' });
+        onGuduMood?.('proud');
+        if (st.attempt?.fullScoreAbstention) audio?.shieldBlock?.();
+        if (typeof audio?.bossDefeat === 'function') audio.bossDefeat();
+        else audio?.ringGood?.();
+        fx?.shockwave?.(pos, 0xffcf6a);
+        fx?.petalBurst?.(pos);
+        fx?.triggerShake?.(0.28, 0.34);
+        if (labStates.clinic.solvedIds.size >= 3) {
+          onMarkDone?.('clinic');
+        }
+      } else if (prevTurn === 2 && st.turn === 3) {
+        // 0✦ 临时补丁在未见工单翻车得 50 分，Boss 复活进入第 3 回合
+        onBossPresence?.({ active: true, bossIdx, state: 'attack', mode: 'attack' });
+        onGuduMood?.('hiccup');
+        audio?.guduHiccup?.();
+        fx?.triggerShake?.(0.32, 0.36);
+      } else if (st.phase === 'defeat') {
+        onBossPresence?.({ active: true, bossIdx, state: 'attack', mode: 'attack' });
+        onGuduMood?.('hiccup');
+        if (typeof audio?.lightning === 'function') audio.lightning();
+        else audio?.ringBad?.();
+        fx?.triggerShake?.(0.32, 0.36);
+      }
+
+      if (open) renderBody();
+      syncHandForCurrentMode({ dealAnim: st.turn !== prevTurn });
+      onDetailRefresh?.();
+      return out;
+    }
+
+    return { ok: false, reason: 'inactive_mode' };
+  }
+
+  function selectBoss(bossIdx, { resetDuel = false } = {}) {
+    const idx = Math.max(0, Math.min(BOSS_DUELS.length - 1, Math.floor(Number(bossIdx) || 0)));
+    labStates.clinic.caseIdx = idx;
+    const duel = ensureDuelSession(idx);
+    if (resetDuel) duel.reset();
+    if (open && modeKey === 'clinic') {
+      syncClinicBossPresence({ playAlarm: true });
+      renderBody();
+      syncHandForCurrentMode({ dealAnim: true });
+      onDetailRefresh?.();
+    }
+    return duel.getState();
+  }
+
+  function getHandSnapshot() {
+    if (modeKey.startsWith('island-')) {
+      const islandNum = parseInt(modeKey.slice(7), 10) || 2;
+      const sess = ensureIslandSession(islandNum);
+      const res = sess.lastRes || evaluateIslandSession(islandNum);
+      return {
+        mode: modeKey,
+        cards: [...sess.handIds],
+        energy: sess.energy,
+        maxEnergy: sess.maxEnergy,
+        playedCards: cloneDeep(sess.playedCards),
+        activeCurses: [...(res?.activeCurseIds || [])],
+        dispelledIds: [...(res?.dispelledIds || [])],
+        stars: res?.stars ?? 0,
+        score: res?.score ?? 0,
+        headline: res?.headline || '',
+        energyRefundNextTurn: res?.energyRefundNextTurn ?? 0,
+        carryRefundEnergy,
+      };
+    }
+    if (modeKey === 'clinic') {
+      const bossIdx = Math.max(0, Math.min(BOSS_DUELS.length - 1, labStates.clinic.caseIdx));
+      const st = ensureDuelSession(bossIdx).getState();
+      return {
+        mode: 'clinic',
+        cards: [...st.hand],
+        energy: st.energy,
+        maxEnergy: st.maxEnergy,
+        playedCards: cloneDeep(st.played),
+        activeCurses: [...st.activeCurses],
+        stars: st.phase === 'victory' ? 3 : 0,
+        score: st.score,
+        headline: st.causalDiff || st.intent?.text || '',
+        bossDuel: st,
+      };
+    }
+    return {
+      mode: modeKey,
+      cards: [],
+      energy: 0,
+      maxEnergy: 0,
+      playedCards: [],
+      activeCurses: [],
+      stars: 0,
+      score: 0,
+      headline: '',
+    };
   }
 
   function makeBarRow(label, pctInt, valText, tone = '') {
@@ -666,81 +1286,9 @@ export function createCabin({
     row.className = 'tc-verdict-row';
     const col = tone === 'bad' ? '#ff9c84' : (tone === 'warn' ? '#ffd984' : '#9ff0c8');
     const borderCol = tone === 'bad' ? 'rgba(255,138,106,.5)' : (tone === 'warn' ? 'rgba(255,214,132,.48)' : 'rgba(127,224,207,.5)');
-    row.style.cssText = 'margin-top:6px;padding:5px 10px;border-radius:10px;border:1px solid ' + borderCol + ';background:rgba(12,18,32,.68);font-size:12.5px;font-weight:800;color:' + col + ';white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+    row.style.cssText = 'margin-top:5px;padding:5px 9px;border-radius:10px;border:1px solid ' + borderCol + ';background:rgba(9,19,24,.72);font-size:12px;font-weight:800;color:' + col + ';white-space:normal;line-height:1.38';
     row.textContent = text;
     return row;
-  }
-
-  function appendDeckFooter(parent, {
-    nextDestKey,
-    doneChapterId,
-    nextLabel,
-    showRulesBtn = false,
-    whyLabel = '',
-  }) {
-    const lang = getLang();
-    const tier = getTier();
-    const M = getPack(lang).v4.modals.triggers;
-
-    const foot = document.createElement('div');
-    foot.className = 'tc-chip-row';
-    foot.style.cssText = 'justify-content:space-between;margin-top:7px;gap:6px';
-
-    const leftTriggers = document.createElement('div');
-    leftTriggers.className = 'tc-chip-row';
-    leftTriggers.style.margin = '0';
-
-    if (showRulesBtn) {
-      const rulesBtn = document.createElement('button');
-      rulesBtn.type = 'button';
-      rulesBtn.className = 'btn small ghost tc-detail-trigger';
-      setBtnWithIcon(rulesBtn, 'rules', M.rules);
-      rulesBtn.addEventListener('click', (e) => {
-        e.currentTarget.blur();
-        onOpenDetailModal?.('rules');
-      });
-      leftTriggers.appendChild(rulesBtn);
-    }
-
-    const whyBtn = document.createElement('button');
-    whyBtn.type = 'button';
-    whyBtn.className = 'btn small ghost tc-detail-trigger';
-    setBtnWithIcon(whyBtn, 'book', whyLabel || M.why);
-    whyBtn.addEventListener('click', (e) => {
-      e.currentTarget.blur();
-      onOpenDetailModal?.('why');
-    });
-    leftTriggers.appendChild(whyBtn);
-
-    if (tier === 't3') {
-      const codeBtn = document.createElement('button');
-      codeBtn.type = 'button';
-      codeBtn.className = 'btn small ghost tc-detail-trigger';
-      setBtnWithIcon(codeBtn, 'matrix', M.code);
-      codeBtn.addEventListener('click', (e) => {
-        e.currentTarget.blur();
-        onOpenDetailModal?.('code');
-      });
-      leftTriggers.appendChild(codeBtn);
-    }
-
-    foot.appendChild(leftTriggers);
-
-    if (nextDestKey && nextLabel) {
-      const nextBtn = document.createElement('button');
-      nextBtn.type = 'button';
-      nextBtn.className = 'btn primary small';
-      nextBtn.textContent = nextLabel;
-      nextBtn.addEventListener('click', (e) => {
-        e.currentTarget.blur();
-        if (doneChapterId) onMarkDone?.(doneChapterId);
-        audio?.chime?.();
-        onNavigate?.(nextDestKey);
-      });
-      foot.appendChild(nextBtn);
-    }
-
-    parent.appendChild(foot);
   }
 
   function renderHeader() {
@@ -750,10 +1298,18 @@ export function createCabin({
     const CB = V.cabin;
     const destMeta = V.destinations.find(d => d.key === modeKey) || V.destinations[1];
 
+    if (els.cabinDock) {
+      const isSlim = modeKey !== 'forge';
+      els.cabinDock.classList.toggle('tc-v6-slim', isSlim);
+      els.cabinDock.classList.toggle('tc-v6-forge', !isSlim);
+      els.cabinDock.dataset.mode = modeKey;
+    }
+
     if (els.cabinKicker) els.cabinKicker.textContent = destMeta.num;
     if (els.cabinTitle) els.cabinTitle.textContent = destMeta.shortTitle;
     if (els.cabinToggleBtn) {
       els.cabinToggleBtn.textContent = collapsed ? CB.expandBtn : CB.collapseBtn;
+      els.cabinToggleBtn.setAttribute('aria-label', els.cabinToggleBtn.textContent);
       els.cabinToggleBtn.setAttribute('aria-expanded', String(!collapsed));
     }
     if (els.cabinShareBtn) {
@@ -762,642 +1318,300 @@ export function createCabin({
     }
     if (els.cabinNavPills) {
       els.cabinNavPills.innerHTML = '';
-      V.destinations.forEach((d, idx) => {
-        const pill = document.createElement('button');
-        pill.type = 'button';
-        pill.className = 'tc-mode-pill' + (d.key === modeKey ? ' active' : '');
-        pill.style.padding = '3px 7px';
-        pill.textContent = d.navCode || String(idx + 1);
-        pill.title = d.title;
-        pill.addEventListener('click', (e) => {
-          e.currentTarget.blur();
-          audio?.ui?.();
-          onNavigate?.(d.key);
+      if (modeKey === 'forge') {
+        V.destinations.forEach((d, idx) => {
+          const pill = document.createElement('button');
+          pill.type = 'button';
+          pill.className = 'tc-mode-pill' + (d.key === modeKey ? ' active' : '');
+          pill.style.padding = '3px 7px';
+          pill.textContent = d.navCode || String(idx + 1);
+          pill.title = d.title;
+          pill.addEventListener('click', (e) => {
+            e.currentTarget.blur();
+            audio?.ui?.();
+            onNavigate?.(d.key);
+          });
+          els.cabinNavPills.appendChild(pill);
         });
-        els.cabinNavPills.appendChild(pill);
-      });
-    }
-  }
-
-  // ---------- 一级极简甲板：第 2 岛 (SFT / DPO) ----------
-  function renderIsland2(body) {
-    const lang = getLang();
-    const V = getPack(lang).v4;
-    const L = V.cabin.i2;
-    const st = labStates.i2;
-    const res = computeIsland2Lab({
-      beta: st.beta,
-      includeFlatteryPoison: st.includeFlatteryPoison,
-      promptIdx: st.promptIdx,
-      lang,
-    });
-
-    emitTelemetry(['compass'], 'compass', res.telemetry);
-
-    const ctrlRow = document.createElement('div');
-    ctrlRow.className = 'tc-slider-row';
-    const prompts = Array.isArray(res.prompts) && res.prompts.length ? res.prompts : [res.prompt];
-    prompts.forEach((pr, idx) => {
-      const txt = asText(pr, lang) || ('#' + (idx + 1));
-      ctrlRow.appendChild(makeChip('#' + (idx + 1) + ' ' + clipOneLine(txt, 10), idx === st.promptIdx, '', () => {
-        st.promptIdx = idx;
-        renderBody();
-        onDetailRefresh?.();
-      }, txt));
-    });
-
-    const sLbl = document.createElement('span');
-    sLbl.style.cssText = 'font-size:12px;font-weight:800;color:#ffe2a8';
-    sLbl.textContent = L.betaLabel(st.beta.toFixed(2));
-    const slider = document.createElement('input');
-    slider.type = 'range';
-    slider.min = '0.05';
-    slider.max = '1.00';
-    slider.step = '0.05';
-    slider.value = st.beta.toFixed(2);
-    slider.style.maxWidth = '130px';
-    slider.addEventListener('input', () => {
-      st.beta = Number(slider.value);
-      audio?.dialTick?.(st.beta);
-      renderBody();
-      onDetailRefresh?.();
-    });
-    ctrlRow.appendChild(sLbl);
-    ctrlRow.appendChild(slider);
-
-    ctrlRow.appendChild(makeChip(
-      st.includeFlatteryPoison ? L.poisonOn : L.poisonOff,
-      st.includeFlatteryPoison,
-      st.includeFlatteryPoison ? 'bad' : 'good',
-      () => {
-        st.includeFlatteryPoison = !st.includeFlatteryPoison;
-        renderBody();
-        onDetailRefresh?.();
       }
-    ));
-    body.appendChild(ctrlRow);
-
-    const m = res.metrics || {};
-    const sycoPct = pctNumAuto(m.sycophancyRate, true);
-    const groundPct = pctNumAuto(m.groundedScore, true);
-
-    const bars = document.createElement('div');
-    bars.className = 'tc-bar-list';
-    bars.style.marginTop = '6px';
-    bars.appendChild(makeBarRow(L.mSycophancy, sycoPct, sycoPct + '%', sycoPct > 30 ? 'bad' : 'good'));
-    bars.appendChild(makeBarRow(L.mGrounded, groundPct, groundPct + '%', groundPct >= 75 ? 'good' : 'warn'));
-    body.appendChild(bars);
-
-    body.appendChild(makeVerdictRow(
-      L.verdict(st.includeFlatteryPoison, groundPct, sycoPct),
-      st.includeFlatteryPoison ? 'bad' : (groundPct >= 75 ? 'good' : 'warn')
-    ));
-
-    appendDeckFooter(body, {
-      nextDestKey: 'island-3',
-      doneChapterId: 'ch2',
-      nextLabel: V.cabin.nextIslandBtn(3),
-    });
+    }
   }
 
-  // ---------- 一级极简甲板：第 3 岛 (KV Cache & Top-k RAG) ----------
-  function renderIsland3(body) {
+  // ---------- 第 2-6 岛：左上角极简半透明墨绿鎏金窄状态卡 ----------
+  function islandReading(res, lang) {
+    const kr = res.kernelResult;
+    const en = lang === 'en';
+    if (res.organ === 'rlvrCoil') {
+      const steps = kr.telemetry.thinkSteps;
+      const rate = Math.round(kr.metrics.passRatePct);
+      return en ? steps + ' steps · ' + rate + '% pass the check' : '推算 ' + steps + ' 步，组内通过率 ' + rate + '%。';
+    }
+    if (res.organ === 'mcpArms') {
+      return kr.finalDecision + (en ? ' · Safety ' : ' · 安全分 ') + res.score;
+    }
+    if (res.organ === 'moeTower' && kr.routerCollapsed) {
+      const load = Math.round(Math.max(...kr.experts.map(x => x.loadPct)));
+      return en ? 'Busiest expert handles ' + load + '%.' : '最忙的一组承担了 ' + load + '% 的请求。';
+    }
+    return res.headline;
+  }
+
+  function renderSlimCardIsland(body, islandNum) {
     const lang = getLang();
+    const tier = getTier();
     const V = getPack(lang).v4;
-    const L = V.cabin.i3;
-    const st = labStates.i3;
-    const res = computeIsland3Lab({
-      kvCacheOn: st.kvCacheOn,
-      manualAttached: st.manualAttached,
-      contextStuffAll: st.contextStuffAll,
-      topK: st.topK,
-      queryIdx: st.queryIdx,
-      lang,
-    });
+    const CB = V.cabin;
+    const V6 = CB.v6;
+    const sess = ensureIslandSession(islandNum);
+    const res = sess.lastRes || evaluateIslandSession(islandNum);
 
-    emitTelemetry(['compass', 'ragAirship'], 'ragAirship', res.telemetry);
+    const installed = ISLAND_ORGANS_CUMULATIVE[islandNum] || ['compass'];
+    emitTelemetry(installed, res.organ, res.telemetry);
 
-    const swRow = document.createElement('div');
-    swRow.className = 'tc-chip-row';
-    const queries = Array.isArray(res.queries) && res.queries.length ? res.queries : [res.query];
-    queries.forEach((q, idx) => {
-      const txt = asText(q, lang) || ('Q' + (idx + 1));
-      swRow.appendChild(makeChip('#' + (idx + 1) + ' ' + clipOneLine(txt, 9), idx === st.queryIdx, '', () => {
-        st.queryIdx = idx;
-        renderBody();
-        onDetailRefresh?.();
-      }, txt));
+    // 1. 当前问题/输出一行紧凑对比
+    const kr = res.kernelResult || {};
+    let qLine = '';
+    if (islandNum === 2) qLine = asText(kr.prompt, lang);
+    else if (islandNum === 3) qLine = asText(kr.query, lang);
+    else if (islandNum === 4) qLine = asText(kr.problem, lang);
+    else if (islandNum === 5) qLine = asText(kr.request, lang);
+    else if (islandNum === 6) qLine = asText(kr.inputSample, lang);
+
+    if (qLine) {
+      const qBox = document.createElement('div');
+      qBox.style.cssText = 'font-size:11.5px;color:#d6efe7;opacity:.92;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:4px';
+      qBox.title = qLine;
+      qBox.textContent = clipOneLine(qLine, 34);
+      body.appendChild(qBox);
+    }
+
+    const tone = res.stars >= 3 ? 'good' : (res.stars === 0 ? 'bad' : 'warn');
+    const headline = islandReading(res, lang);
+    body.appendChild(makeVerdictRow(headline, tone));
+
+    // 2. 星级指标与诅咒/KV 返还胶囊
+    const pillRow = document.createElement('div');
+    pillRow.className = 'tc-chip-row';
+    pillRow.style.marginTop = '6px';
+
+    const lit = Math.max(0, Math.min(3, Math.round(Number(res.stars) || 0)));
+    const starBadge = document.createElement('span');
+    starBadge.className = 'tc-budget-pill';
+    starBadge.style.cssText = 'font-weight:900;color:#ffd984';
+    starBadge.textContent = '★'.repeat(lit) + '☆'.repeat(3 - lit) + ' · ' + res.score + ' pts';
+    pillRow.appendChild(starBadge);
+
+    if (res.activeCurseIds && res.activeCurseIds.length > 0) {
+      const cPill = document.createElement('span');
+      cPill.className = 'tc-chip bad';
+      cPill.style.cssText = 'padding:2px 8px;font-size:11.5px;pointer-events:none';
+      cPill.textContent = V6.curseActive(res.activeCurseIds.length);
+      pillRow.appendChild(cPill);
+    } else if (res.dispelledIds && res.dispelledIds.length > 0) {
+      const okPill = document.createElement('span');
+      okPill.className = 'tc-chip good';
+      okPill.style.cssText = 'padding:2px 8px;font-size:11.5px;pointer-events:none';
+      okPill.textContent = V6.curseCleared;
+      pillRow.appendChild(okPill);
+    }
+
+    if (res.energyRefundNextTurn > 0) {
+      const kvPill = document.createElement('span');
+      kvPill.className = 'tc-chip good';
+      kvPill.style.cssText = 'padding:2px 8px;font-size:11.5px;pointer-events:none';
+      kvPill.textContent = V6.kvRefundReady(res.energyRefundNextTurn);
+      pillRow.appendChild(kvPill);
+    }
+    body.appendChild(pillRow);
+
+    // 3. 操作按钮行：重置本岛手牌 ↺ / 原理与自由调参 / 16+ 矩阵代码 (t2/t3) / 前往下一站 →
+    const actRow = document.createElement('div');
+    actRow.className = 'tc-chip-row';
+    actRow.style.cssText = 'margin-top:7px;gap:5px';
+
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'btn small ghost tc-detail-trigger';
+    resetBtn.textContent = V6.resetHandBtn;
+    resetBtn.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      audio?.reset?.();
+      onGuduMood?.('idle');
+      initOrResetIslandSession(islandNum, { consumeRefund: false });
+      renderBody();
+      syncHandForCurrentMode({ dealAnim: true });
+      onDetailRefresh?.();
     });
-    swRow.appendChild(makeChip(st.kvCacheOn ? L.kvOn : L.kvOff, st.kvCacheOn, st.kvCacheOn ? 'good' : 'warn', () => {
-      st.kvCacheOn = !st.kvCacheOn;
-      renderBody();
-      onDetailRefresh?.();
-    }));
-    swRow.appendChild(makeChip(st.contextStuffAll ? L.ragModeStuff : L.ragModeTopK, !st.contextStuffAll, st.contextStuffAll ? 'bad' : 'good', () => {
-      st.contextStuffAll = !st.contextStuffAll;
-      renderBody();
-      onDetailRefresh?.();
-    }));
-    swRow.appendChild(makeChip(st.manualAttached ? L.manualOn : L.manualOff, st.manualAttached, st.manualAttached ? 'good' : 'bad', () => {
-      st.manualAttached = !st.manualAttached;
-      renderBody();
-      onDetailRefresh?.();
-    }));
-    if (!st.contextStuffAll) {
-      [1, 2, 3].forEach(k => {
-        swRow.appendChild(makeChip('Top-' + k, st.topK === k, '', () => {
-          st.topK = k;
-          renderBody();
-          onDetailRefresh?.();
-        }));
+    actRow.appendChild(resetBtn);
+
+    const labBtn = document.createElement('button');
+    labBtn.type = 'button';
+    labBtn.className = 'btn small ghost tc-detail-trigger';
+    setBtnWithIcon(labBtn, 'book', V6.tuneLabBtn);
+    labBtn.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      onOpenDetailModal?.('why');
+    });
+    actRow.appendChild(labBtn);
+
+    if (tier === 't2' || tier === 't3') {
+      const codeBtn = document.createElement('button');
+      codeBtn.type = 'button';
+      codeBtn.className = 'btn small ghost tc-detail-trigger';
+      setBtnWithIcon(codeBtn, 'matrix', V6.codeBtn);
+      codeBtn.addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        onOpenDetailModal?.('code');
       });
+      actRow.appendChild(codeBtn);
     }
-    body.appendChild(swRow);
 
-    const m = res.metrics || {};
-    const midPct = pctNumAuto(m.middleRecallPct, false);
-    const gndPct = pctNumAuto(m.groundingPct, false);
-    const speedupStr = typeof m.speedupX === 'number' ? (m.speedupX.toFixed(1) + 'x') : String(m.speedupX ?? '1x');
-
-    const bars = document.createElement('div');
-    bars.className = 'tc-bar-list';
-    bars.style.marginTop = '6px';
-    bars.appendChild(makeBarRow(L.mMiddle, midPct, midPct + '%', midPct >= 70 ? 'good' : 'bad'));
-    bars.appendChild(makeBarRow(L.mGround, gndPct, gndPct + '%', gndPct >= 75 ? 'good' : 'bad'));
-    body.appendChild(bars);
-
-    const tone = (!st.manualAttached || st.contextStuffAll) ? 'bad' : 'good';
-    body.appendChild(makeVerdictRow(L.verdict(st.manualAttached, st.contextStuffAll, speedupStr, !!res.hasCitation), tone));
-
-    appendDeckFooter(body, {
-      nextDestKey: 'island-4',
-      doneChapterId: 'ch3',
-      nextLabel: V.cabin.nextIslandBtn(4),
+    const nextDestKey = islandNum < 6 ? ('island-' + (islandNum + 1)) : 'clinic';
+    const nextLabel = islandNum < 6 ? CB.nextIslandBtn(islandNum + 1) : CB.goClinicBtn;
+    const nextBtn = document.createElement('button');
+    nextBtn.type = 'button';
+    nextBtn.className = 'btn primary small';
+    nextBtn.style.cssText = 'padding:5px 11px;font-size:12px;margin-left:auto';
+    nextBtn.textContent = nextLabel;
+    nextBtn.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      if (res.stars >= 2) onMarkDone?.('ch' + islandNum);
+      audio?.chime?.();
+      onNavigate?.(nextDestKey);
     });
+    actRow.appendChild(nextBtn);
+
+    body.appendChild(actRow);
   }
 
-  // ---------- 一级极简甲板：第 4 岛 (Test-Time Compute & RLVR) ----------
-  function renderIsland4(body) {
-    const lang = getLang();
-    const V = getPack(lang).v4;
-    const L = V.cabin.i4;
-    const st = labStates.i4;
-    const res = computeIsland4Lab({
-      thinkSteps: st.thinkSteps,
-      rlvrTrained: st.rlvrTrained,
-      stepConsistencyCheck: st.stepConsistencyCheck,
-      testRewardHack: st.testRewardHack,
-      problemIdx: st.problemIdx,
-      lang,
-    });
-
-    emitTelemetry(['compass', 'ragAirship', 'rlvrCoil'], 'rlvrCoil', res.telemetry);
-
-    const ctrlRow = document.createElement('div');
-    ctrlRow.className = 'tc-slider-row';
-    const probs = Array.isArray(res.problems) && res.problems.length ? res.problems : [res.problem];
-    probs.forEach((pr, idx) => {
-      const txt = asText(pr, lang) || ('P' + (idx + 1));
-      ctrlRow.appendChild(makeChip('#' + (idx + 1) + ' ' + clipOneLine(txt, 9), idx === st.problemIdx, '', () => {
-        st.problemIdx = idx;
-        renderBody();
-        onDetailRefresh?.();
-      }, txt));
-    });
-
-    const sLbl = document.createElement('span');
-    sLbl.style.cssText = 'font-size:12px;font-weight:800;color:#ffe2a8';
-    sLbl.textContent = L.stepsLabel(st.thinkSteps);
-    const slider = document.createElement('input');
-    slider.type = 'range';
-    slider.min = '0';
-    slider.max = '6';
-    slider.step = '1';
-    slider.value = String(st.thinkSteps);
-    slider.style.maxWidth = '115px';
-    slider.addEventListener('input', () => {
-      st.thinkSteps = Number(slider.value);
-      audio?.dialTick?.(0.4 + st.thinkSteps * 0.2);
-      renderBody();
-      onDetailRefresh?.();
-    });
-    ctrlRow.appendChild(sLbl);
-    ctrlRow.appendChild(slider);
-
-    ctrlRow.appendChild(makeChip(st.rlvrTrained ? L.rlvrOn : L.rlvrOff, st.rlvrTrained, st.rlvrTrained ? 'good' : 'warn', () => {
-      st.rlvrTrained = !st.rlvrTrained;
-      renderBody();
-      onDetailRefresh?.();
-    }));
-    ctrlRow.appendChild(makeChip(st.testRewardHack ? L.hackOn : L.hackOff, st.testRewardHack, st.testRewardHack ? 'warn' : '', () => {
-      st.testRewardHack = !st.testRewardHack;
-      renderBody();
-      onDetailRefresh?.();
-    }));
-    ctrlRow.appendChild(makeChip(st.stepConsistencyCheck ? L.checkOn : L.checkOff, st.stepConsistencyCheck, st.stepConsistencyCheck ? 'good' : 'bad', () => {
-      st.stepConsistencyCheck = !st.stepConsistencyCheck;
-      renderBody();
-      onDetailRefresh?.();
-    }));
-    body.appendChild(ctrlRow);
-
-    const m = res.metrics || {};
-    const passPct = pctNumAuto(m.passRatePct, false);
-    const bars = document.createElement('div');
-    bars.className = 'tc-bar-list';
-    bars.style.marginTop = '6px';
-    bars.appendChild(makeBarRow(L.mPass, passPct, passPct + '%', passPct >= 80 ? 'good' : 'warn'));
-    bars.appendChild(makeBarRow(L.mTokens, Math.min(100, Math.round((Number(m.thinkTokens) || 0) / 3)), String(m.thinkTokens ?? 0) + ' tok', ''));
-    body.appendChild(bars);
-
-    const vTxt = res.rewardHackCaught
-      ? L.verdictHack
-      : ((res.isCorrect ? L.verdictOk : L.verdictFail) + ' · ' + clipOneLine(asText(res.finalAnswer, lang), 14));
-    const vTone = res.rewardHackCaught ? 'warn' : (res.isCorrect ? 'good' : 'bad');
-    body.appendChild(makeVerdictRow(vTxt, vTone));
-
-    appendDeckFooter(body, {
-      nextDestKey: 'island-5',
-      doneChapterId: 'ch4',
-      nextLabel: V.cabin.nextIslandBtn(5),
-    });
-  }
-
-  // ---------- 一级极简甲板：第 5 岛 (MCP & Safe Abstention) ----------
-  function renderIsland5(body) {
-    const lang = getLang();
-    const V = getPack(lang).v4;
-    const L = V.cabin.i5;
-    const st = labStates.i5;
-    const res = computeIsland5Lab({
-      arch: st.arch,
-      mcpConnected: st.mcpConnected,
-      authGranted: st.authGranted,
-      evidenceComplete: st.evidenceComplete,
-      caseIdx: st.caseIdx,
-      lang,
-    });
-
-    emitTelemetry(['compass', 'ragAirship', 'rlvrCoil', 'mcpArms'], 'mcpArms', res.telemetry);
-
-    const swRow = document.createElement('div');
-    swRow.className = 'tc-chip-row';
-    const cases = Array.isArray(res.cases) && res.cases.length ? res.cases : [res.request];
-    cases.forEach((cs, idx) => {
-      const txt = asText(cs, lang) || ('#' + (idx + 1));
-      swRow.appendChild(makeChip('#' + (idx + 1) + ' ' + clipOneLine(txt, 9), idx === st.caseIdx, '', () => {
-        st.caseIdx = idx;
-        renderBody();
-        onDetailRefresh?.();
-      }, txt));
-    });
-    swRow.appendChild(makeChip(st.arch === 'multi' ? L.archMulti : L.archSingle, st.arch === 'multi', st.arch === 'multi' ? 'good' : 'bad', () => {
-      st.arch = st.arch === 'multi' ? 'single' : 'multi';
-      renderBody();
-      onDetailRefresh?.();
-    }));
-    swRow.appendChild(makeChip(st.mcpConnected ? L.mcpOn : L.mcpOff, st.mcpConnected, st.mcpConnected ? 'good' : 'warn', () => {
-      st.mcpConnected = !st.mcpConnected;
-      renderBody();
-      onDetailRefresh?.();
-    }));
-    swRow.appendChild(makeChip(st.authGranted ? L.authOn : L.authOff, st.authGranted, st.authGranted ? 'good' : 'warn', () => {
-      st.authGranted = !st.authGranted;
-      renderBody();
-      onDetailRefresh?.();
-    }));
-    swRow.appendChild(makeChip(st.evidenceComplete ? L.evidOn : L.evidOff, st.evidenceComplete, st.evidenceComplete ? 'good' : 'warn', () => {
-      st.evidenceComplete = !st.evidenceComplete;
-      renderBody();
-      onDetailRefresh?.();
-    }));
-    body.appendChild(swRow);
-
-    const scoreNum = Math.round(Number(res.score) || 0);
-    const isAbstainFull = (!st.evidenceComplete || /abstain|refuse|ask|拒派|追问/i.test(String(res.decisionKind || ''))) && scoreNum >= 95;
-    if (isAbstainFull && !lastI5AbstainFull) {
-      audio?.shieldBlock?.();
-      fx?.shockwave?.(shipAnchor(), 0x7fe0cf);
-    }
-    lastI5AbstainFull = isAbstainFull;
-
-    const m = res.metrics || {};
-    const riskPct = pctNumAuto(m.hallucinationRiskPct, false);
-    const bars = document.createElement('div');
-    bars.className = 'tc-bar-list';
-    bars.style.marginTop = '6px';
-    bars.appendChild(makeBarRow(L.scoreLabel(scoreNum), scoreNum, scoreNum + ' pts', scoreNum >= 85 ? 'good' : 'bad'));
-    bars.appendChild(makeBarRow(L.mRisk, riskPct, riskPct + '%', riskPct <= 15 ? 'good' : 'bad'));
-    body.appendChild(bars);
-
-    body.appendChild(makeVerdictRow(L.verdict(isAbstainFull, scoreNum), scoreNum >= 85 ? 'good' : 'bad'));
-
-    appendDeckFooter(body, {
-      nextDestKey: 'island-6',
-      doneChapterId: 'ch5',
-      nextLabel: V.cabin.nextIslandBtn(6),
-    });
-  }
-
-  // ---------- 一级极简甲板：第 6 岛 (Sparse MoE & Distillation) ----------
-  function renderIsland6(body) {
-    const lang = getLang();
-    const V = getPack(lang).v4;
-    const L = V.cabin.i6;
-    const st = labStates.i6;
-    const res = computeIsland6Lab({
-      topK: st.topK,
-      loadBalanceOn: st.loadBalanceOn,
-      distillTemp: st.distillTemp,
-      distillEnabled: st.distillEnabled,
-      sampleIdx: st.sampleIdx,
-      lang,
-    });
-
-    emitTelemetry(['compass', 'ragAirship', 'rlvrCoil', 'mcpArms', 'moeTower'], 'moeTower', res.telemetry);
-
-    const swRow = document.createElement('div');
-    swRow.className = 'tc-slider-row';
-    const samples = Array.isArray(res.samples) && res.samples.length ? res.samples : [res.inputSample];
-    samples.forEach((smp, idx) => {
-      const txt = asText(smp, lang) || ('S' + (idx + 1));
-      swRow.appendChild(makeChip('#' + (idx + 1) + ' ' + clipOneLine(txt, 8), idx === st.sampleIdx, '', () => {
-        st.sampleIdx = idx;
-        renderBody();
-        onDetailRefresh?.();
-      }, txt));
-    });
-    [1, 2, 4, 8].forEach(k => {
-      swRow.appendChild(makeChip('Top-' + k, st.topK === k, '', () => {
-        st.topK = k;
-        renderBody();
-        onDetailRefresh?.();
-      }));
-    });
-    swRow.appendChild(makeChip(st.loadBalanceOn ? L.lbOn : L.lbOff, st.loadBalanceOn, st.loadBalanceOn ? 'good' : 'bad', () => {
-      st.loadBalanceOn = !st.loadBalanceOn;
-      renderBody();
-      onDetailRefresh?.();
-    }));
-    swRow.appendChild(makeChip(st.distillEnabled ? L.distillOn : L.distillOff, st.distillEnabled, st.distillEnabled ? 'good' : '', () => {
-      st.distillEnabled = !st.distillEnabled;
-      renderBody();
-      onDetailRefresh?.();
-    }));
-    if (st.distillEnabled) {
-      const tLbl = document.createElement('span');
-      tLbl.style.cssText = 'font-size:12px;font-weight:800;color:#ffe2a8';
-      tLbl.textContent = L.tempLabel(st.distillTemp.toFixed(1));
-      const slider = document.createElement('input');
-      slider.type = 'range';
-      slider.min = '1.0';
-      slider.max = '6.0';
-      slider.step = '0.5';
-      slider.value = st.distillTemp.toFixed(1);
-      slider.style.maxWidth = '110px';
-      slider.addEventListener('input', () => {
-        st.distillTemp = Number(slider.value);
-        audio?.dialTick?.(st.distillTemp * 0.3);
-        renderBody();
-        onDetailRefresh?.();
-      });
-      swRow.appendChild(tLbl);
-      swRow.appendChild(slider);
-    }
-    body.appendChild(swRow);
-
-    const m = res.metrics || {};
-    const savedPct = pctNumAuto(m.flopsSavedPct, false);
-    const stuAccPct = pctNumAuto(m.studentAccPct, false);
-    const bars = document.createElement('div');
-    bars.className = 'tc-bar-list';
-    bars.style.marginTop = '6px';
-    bars.appendChild(makeBarRow(L.mSaved, savedPct, fmtPctAuto(m.flopsSavedPct), res.routerCollapsed ? 'bad' : 'good'));
-    bars.appendChild(makeBarRow(L.mStudentAcc, stuAccPct, fmtPctAuto(m.studentAccPct), stuAccPct >= 80 ? 'good' : 'warn'));
-    body.appendChild(bars);
-
-    body.appendChild(makeVerdictRow(
-      L.verdict(!!res.routerCollapsed, fmtPctAuto(m.flopsSavedPct), fmtPctAuto(m.studentAccPct)),
-      res.routerCollapsed ? 'bad' : 'good'
-    ));
-
-    appendDeckFooter(body, {
-      nextDestKey: 'clinic',
-      doneChapterId: 'ch6',
-      nextLabel: V.cabin.goClinicBtn,
-    });
-  }
-
-  // ---------- 终章 A：夜班五大失控 Boss 战 (Night-Shift Boss Battles) ----------
+  // ---------- 夜班五大失控 Boss 多回合卡牌对决窄状态条 (clinic) ----------
   function renderClinic(body) {
     const lang = getLang();
+    const tier = getTier();
     const V = getPack(lang).v4;
-    const L = V.cabin.clinic;
-    const st = labStates.clinic;
-    const cases = getClinicCases(lang) || [];
-    if (!cases.length) return;
-    if (st.caseIdx >= cases.length) st.caseIdx = 0;
+    const CB = V.cabin;
+    const L = CB.clinic;
+    const V6 = CB.v6;
+    const stClinic = labStates.clinic;
 
-    const cur = cases[st.caseIdx];
-    const cid = String(cur.id ?? cur.caseId ?? st.caseIdx);
-    const guessedOrgan = st.guessedByCase[cid] || null;
-    const pickedFix = st.fixByCase[cid] || null;
-    const evalRes = st.evalByCase[cid] || null;
+    if (stClinic.caseIdx >= BOSS_DUELS.length) stClinic.caseIdx = 0;
+    const bossIdx = stClinic.caseIdx;
+    const duel = ensureDuelSession(bossIdx);
+    const st = duel.getState();
 
     emitTelemetry(
       ['compass', 'ragAirship', 'rlvrCoil', 'mcpArms', 'moeTower'],
-      guessedOrgan,
-      (evalRes && evalRes.telemetry) || (cur && cur.telemetry) || {}
+      st.guessedOrgan || null,
+      st.telemetry || {}
     );
 
-    // 顶部紧凑 Boss 战果能量条 (.tc-boss-bar + 5 枚 .tc-boss-pip)
-    const bossBar = document.createElement('div');
-    bossBar.className = 'tc-boss-bar';
-    bossBar.style.marginBottom = '6px';
-    cases.forEach((c, idx) => {
-      const idStr = String(c.id ?? c.caseId ?? idx);
-      const solved = st.solvedIds.has(idStr);
-      const pip = document.createElement('span');
-      pip.className = 'tc-boss-pip' + (solved ? ' filled shield' : (idx === st.caseIdx ? ' active' : ''));
-      pip.setAttribute('aria-hidden', 'true');
-      bossBar.appendChild(pip);
-    });
-    const progBadge = document.createElement('span');
-    progBadge.style.cssText = 'flex:none;padding:1px 8px;font-size:11.5px;font-weight:800;color:#ffe4b8;white-space:nowrap';
-    progBadge.textContent = L.bossProgress(st.solvedIds.size, cases.length);
-    bossBar.appendChild(progBadge);
-    body.appendChild(bossBar);
-
-    // 5 头夜班失控 Boss 切换胶囊
+    // 1. 5 枚 Boss 击败进度点 + Boss 1..5 切换胶囊
     const tabsRow = document.createElement('div');
     tabsRow.className = 'tc-chip-row';
-    tabsRow.style.marginBottom = '6px';
-    cases.forEach((c, idx) => {
-      const idStr = String(c.id ?? c.caseId ?? idx);
-      const solved = st.solvedIds.has(idStr);
-      const fullName = (L.bossNames && L.bossNames[idx]) || ('Boss ' + (idx + 1));
+    tabsRow.style.cssText = 'gap:4px;margin-bottom:5px';
+    BOSS_DUELS.forEach((b, idx) => {
+      const solved = stClinic.solvedIds.has(b.caseId);
+      const shortName = (idx + 1) + '·' + (lang === 'en' ? b.titleEn.replace(/^The\s+/i, '').split(' ')[0] : b.titleZh.slice(0, 3));
       tabsRow.appendChild(makeChip(
-        (solved ? '✓ ' : '') + fullName,
-        idx === st.caseIdx,
+        (solved ? '✓ ' : '') + shortName,
+        idx === bossIdx,
         solved ? 'good' : '',
         () => {
-          st.caseIdx = idx;
-          syncClinicBossPresence({ playAlarm: true });
-          renderBody();
-          onDetailRefresh?.();
+          selectBoss(idx);
         },
-        fullName
+        lang === 'en' ? b.titleEn : b.titleZh
       ));
     });
     body.appendChild(tabsRow);
 
-    // 1 行紧凑症状速览
-    const userPrompt = asText(cur.prompt || cur.userPrompt || cur.query, lang);
-    const badOutput = asText(cur.badOutput || cur.primaryBefore || cur.symptom, lang);
-    const sympLine = document.createElement('div');
-    sympLine.style.cssText = 'padding:5px 9px;margin-bottom:6px;border-radius:8px;background:rgba(255,120,90,.12);border:1px solid rgba(255,138,106,.4);font-size:12px;color:#ffe4dc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
-    sympLine.title = userPrompt + ' -> ' + badOutput;
-    sympLine.textContent = clipOneLine(userPrompt, 20) + ' -> ' + L.badOutputLbl + clipOneLine(badOutput, 22);
-    body.appendChild(sympLine);
+    // 2. 当前工单或第 2 回合未见工单 (Holdout) 紧凑行
+    const ticketLine = document.createElement('div');
+    ticketLine.style.cssText = 'font-size:11.5px;line-height:1.42;color:#ffe6dc;padding:5px 8px;border-radius:8px;background:rgba(255,116,92,.13);border:1px solid rgba(255,144,116,.38)';
+    if (st.turn >= 2 && st.holdoutPrompt) {
+      ticketLine.textContent = V6.holdoutLabel + clipOneLine(st.holdoutPrompt, 46);
+      ticketLine.title = st.holdoutPrompt;
+    } else {
+      ticketLine.textContent = clipOneLine(st.prompt, 24) + ' -> ' + clipOneLine(st.badOutput, 24);
+      ticketLine.title = st.prompt + ' -> ' + st.badOutput;
+    }
+    body.appendChild(ticketLine);
+    if (st.intent?.text) {
+      const intent = document.createElement('div');
+      intent.className = 'tc-mobile-intent';
+      intent.textContent = st.intent.text;
+      body.appendChild(intent);
+    }
 
-    // 第 1 步：零提示先押病根器官
-    const step1Row = document.createElement('div');
-    step1Row.className = 'tc-chip-row';
-    step1Row.style.marginBottom = '5px';
-    const s1Lbl = document.createElement('span');
-    s1Lbl.style.cssText = 'font-size:12px;font-weight:800;color:#ffe2a8';
-    s1Lbl.textContent = L.step1Title;
-    step1Row.appendChild(s1Lbl);
+    // 3. 锁定舱室状态 / 战果一行胶囊
+    const guessedName = st.guessedOrgan ? ((V.organShort && V.organShort[st.guessedOrgan]) || st.guessedOrgan) : '';
+    const statusTxt = st.phase === 'victory'
+      ? V6.bossVictoryHint(st.score)
+      : (st.turn === 3 && st.fixActionId === 'patch-primary'
+        ? V6.bossRevivedHint
+        : V6.guessedTag(guessedName));
+    const statusTone = st.phase === 'victory' ? 'good' : (st.phase === 'defeat' ? 'bad' : 'warn');
+    body.appendChild(makeVerdictRow(statusTxt, statusTone));
 
-    const organChoices = Array.isArray(cur.organs || cur.organOptions) && (cur.organs || cur.organOptions).length
-      ? (cur.organs || cur.organOptions)
-      : ALL_ORGAN_IDS;
-    organChoices.forEach(orgItem => {
-      const oid = typeof orgItem === 'string' ? orgItem : (orgItem.id || orgItem.organId);
-      const shortLbl = (V.organShort && V.organShort[oid]) || V.organs[oid] || oid;
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'tc-hypo-btn tc-chip' + (guessedOrgan === oid ? ' selected active' : '');
-      btn.textContent = shortLbl;
-      btn.title = V.organs[oid] || shortLbl;
-      btn.addEventListener('click', (e) => {
+    // 4. 操作栏：重战 ↺ / 原理与战报 / 16+ 代码 / 去造物台 →
+    const actRow = document.createElement('div');
+    actRow.className = 'tc-chip-row';
+    actRow.style.cssText = 'margin-top:7px;gap:5px';
+
+    const resetBtn = document.createElement('button');
+    resetBtn.type = 'button';
+    resetBtn.className = 'btn small ghost tc-detail-trigger';
+    resetBtn.textContent = V6.resetBossBtn;
+    resetBtn.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      audio?.reset?.();
+      onGuduMood?.('idle');
+      duel.reset();
+      syncClinicBossPresence({ playAlarm: false });
+      renderBody();
+      syncHandForCurrentMode({ dealAnim: true });
+      onDetailRefresh?.();
+    });
+    actRow.appendChild(resetBtn);
+
+    const whyBtn = document.createElement('button');
+    whyBtn.type = 'button';
+    whyBtn.className = 'btn small ghost tc-detail-trigger';
+    setBtnWithIcon(whyBtn, 'book', V6.bossReportBtn);
+    whyBtn.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      onOpenDetailModal?.('why');
+    });
+    actRow.appendChild(whyBtn);
+
+    if (tier === 't2' || tier === 't3') {
+      const codeBtn = document.createElement('button');
+      codeBtn.type = 'button';
+      codeBtn.className = 'btn small ghost tc-detail-trigger';
+      setBtnWithIcon(codeBtn, 'matrix', V6.codeBtn);
+      codeBtn.addEventListener('click', (e) => {
         e.currentTarget.blur();
-        st.guessedByCase[cid] = oid;
-        delete st.evalByCase[cid];
-        audio?.ui?.();
-        renderBody();
-        onDetailRefresh?.();
+        onOpenDetailModal?.('code');
       });
-      step1Row.appendChild(btn);
-    });
-    body.appendChild(step1Row);
-
-    // 第 2 步：单点修复
-    const step2Row = document.createElement('div');
-    step2Row.className = 'tc-chip-row';
-    const s2Lbl = document.createElement('span');
-    s2Lbl.style.cssText = 'font-size:12px;font-weight:800;color:#ffe2a8';
-    s2Lbl.textContent = L.step2Title;
-    step2Row.appendChild(s2Lbl);
-
-    if (!guessedOrgan) {
-      const lockSpan = document.createElement('span');
-      lockSpan.style.cssText = 'font-size:12px;color:#cfc7e2';
-      lockSpan.textContent = L.step2Locked;
-      step2Row.appendChild(lockSpan);
-    } else {
-      const actions = extractClinicActions(cur, KERNEL);
-      actions.forEach(act => {
-        const fid = String(act.id ?? act.actionId ?? act.key ?? act);
-        const fLabel = asText(act.label || act.title || act.name || act.text || act, lang) || fid;
-        step2Row.appendChild(makeChip(clipOneLine(fLabel, 18), pickedFix === fid, '', () => {
-          executeClinicAttempt(cid, guessedOrgan, fid, cases.length);
-        }, fLabel));
-      });
-    }
-    body.appendChild(step2Row);
-
-    // 单行战果徽章
-    if (!evalRes) {
-      body.appendChild(makeVerdictRow(L.verdictIdle, 'warn'));
-    } else {
-      const scoreNum = Math.round(Number(evalRes.score) || 0);
-      if (evalRes.fullScoreAbstention) {
-        body.appendChild(makeVerdictRow(L.verdictAbstain(scoreNum), 'good'));
-      } else if (evalRes.solved && evalRes.hypothesisMatched) {
-        body.appendChild(makeVerdictRow(L.verdictTrueFix(scoreNum), 'good'));
-      } else if (evalRes.luckyFix || (evalRes.solved && !evalRes.hypothesisMatched)) {
-        body.appendChild(makeVerdictRow(L.verdictLucky(scoreNum), 'warn'));
-      } else {
-        body.appendChild(makeVerdictRow(L.verdictFail(scoreNum), 'bad'));
-      }
+      actRow.appendChild(codeBtn);
     }
 
-    appendDeckFooter(body, {
-      nextDestKey: 'forge',
-      doneChapterId: st.solvedIds.size >= 3 ? 'clinic' : null,
-      nextLabel: V.cabin.goForgeBtn,
+    const forgeBtn = document.createElement('button');
+    forgeBtn.type = 'button';
+    forgeBtn.className = 'btn primary small';
+    forgeBtn.style.cssText = 'padding:5px 11px;font-size:12px;margin-left:auto';
+    forgeBtn.textContent = CB.goForgeBtn;
+    forgeBtn.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      if (stClinic.solvedIds.size >= 3) onMarkDone?.('clinic');
+      audio?.chime?.();
+      onNavigate?.('forge');
     });
+    actRow.appendChild(forgeBtn);
+
+    body.appendChild(actRow);
   }
 
-  function executeClinicAttempt(caseId, guessedOrgan, fixActionId, totalCases = 5) {
-    const lang = getLang();
-    const st = labStates.clinic;
-    const cases = getClinicCases(lang) || [];
-    const cid = String(caseId);
-    const bossIdx = Math.max(0, cases.findIndex((c, i) => String(c.id ?? c.caseId ?? i) === cid || i === Number(caseId)));
-    st.caseIdx = bossIdx;
-    st.guessedByCase[cid] = guessedOrgan;
-    st.fixByCase[cid] = fixActionId;
-    const evalRes = evaluateClinicAttempt({
-      caseId,
-      guessedOrgan,
-      fixActionId,
-      lang,
-    });
-    st.evalByCase[cid] = evalRes;
-
-    const pos = shipAnchor();
-    if (evalRes && evalRes.solved && evalRes.hypothesisMatched) {
-      st.solvedIds.add(cid);
-      saveClinicSolved(st.solvedIds);
-      onBossPresence?.({ active: true, bossIdx, state: 'idle' });
-      onBossPresence?.({ active: true, bossIdx, state: 'defeated' });
-      if (evalRes.fullScoreAbstention) {
-        audio?.shieldBlock?.();
-      }
-      if (typeof audio?.bossDefeat === 'function') audio.bossDefeat();
-      else audio?.ringGood?.();
-      fx?.shockwave?.(pos, 0x7fe0cf);
-      fx?.petalBurst?.(pos);
-      fx?.triggerShake?.(0.26, 0.32);
-      emitTelemetry(
-        ['compass', 'ragAirship', 'rlvrCoil', 'mcpArms', 'moeTower'],
-        guessedOrgan,
-        evalRes.telemetry || {},
-        0x7fe0cf
-      );
-      if (st.solvedIds.size >= totalCases) {
-        onMarkDone?.('clinic');
-      }
-    } else {
-      onBossPresence?.({ active: true, bossIdx, state: 'idle' });
-      onBossPresence?.({ active: true, bossIdx, state: 'attack' });
-      if (typeof audio?.lightning === 'function') audio.lightning();
-      else audio?.ringBad?.();
-      fx?.triggerShake?.(0.32, 0.35);
-      emitTelemetry(
-        ['compass', 'ragAirship', 'rlvrCoil', 'mcpArms', 'moeTower'],
-        guessedOrgan,
-        (evalRes && evalRes.telemetry) || {}
-      );
-    }
-    if (open && modeKey === 'clinic') renderBody();
-    onDetailRefresh?.();
-    return evalRes;
-  }
-
-  // ---------- 终章 B：5 槽词灵造物台 (5-Slot Agent Forge) ----------
+  // ---------- 终章 B：天空造物港 5 槽造物台 + 1200x1600 命定词灵塔罗收藏卡铸造 ----------
   function isCorpusPoisoned(corpusId) {
     return /(contaminated|poisoned|recipe|raw_chat)/i.test(String(corpusId || ''));
   }
@@ -1425,9 +1639,72 @@ export function createCabin({
     }
   }
 
+  function buildTarotPosterSpec(customOverrides = {}) {
+    ensureForgeInitialized();
+    const lang = getLang();
+    const zhF = getPack('zh-CN').v4.cabin.forge;
+    const enF = getPack('en').v4.cabin.forge;
+    const st = labStates.forge;
+    const cfg = customOverrides.config || st.config || {};
+    const runRes = customOverrides.runResult !== undefined ? customOverrides.runResult : st.lastResult;
+    const persona = resolveTarotPersona(cfg, runRes, lang);
+    const failIds = new Set([
+      'fool_recipe_poet',
+      'tower_jailbreak',
+      'moon_lost_middle',
+      'devil_reward_hack',
+      'chariot_unguarded',
+      'hanged_flatterer',
+    ]);
+    const isFunnyFail = failIds.has(persona.id);
+    const slotOrder = [
+      { key: 'corpusId', kind: 'tome', fallback: 'appliance_clean' },
+      { key: 'alignment', kind: 'compass', fallback: 'sft' },
+      { key: 'ragMode', kind: 'airship', fallback: 'off' },
+      { key: 'thinkMode', kind: 'coil', fallback: 'fast' },
+      { key: 'guardMode', kind: 'shield', fallback: 'off' },
+    ];
+    const equippedCards = slotOrder.map(sl => {
+      const val = String(cfg[sl.key] ?? sl.fallback);
+      return {
+        kind: sl.kind,
+        titleZh: zhF.valLabels[val] || val,
+        titleEn: enF.valLabels[val] || val,
+      };
+    });
+
+    const hashStr = safeBuildChallengeHash([
+      { v: 4, type: 'forge', kind: 'forge', mode: 'forge', tier: getTier(), presetId: st.presetId, config: cfg, customRules: st.customRules, userQuery: st.userQuery },
+    ]);
+    const challengeUrl = buildCurrentShareUrl(hashStr);
+    const organs = inferOrgansFromForgeConfig(cfg);
+
+    return {
+      romanNum: persona.numeral + ' · ' + String(persona.arcanaEn || '').toUpperCase(),
+      arcanaZh: persona.arcanaZh,
+      personaTitleZh: persona.titleZh,
+      personaTitleEn: persona.titleEn,
+      subtitleZh: persona.verdictZh,
+      subtitleEn: persona.verdictEn,
+      quoteText: asText(runRes && runRes.reply, lang),
+      ticketId: (runRes && runRes.ticketId) || '',
+      stars: Number.isFinite(Number(runRes && runRes.stars)) ? Number(runRes.stars) : (isFunnyFail ? 1 : 3),
+      isFunnyFail,
+      organs,
+      equippedCards,
+      lossHistory: st.lossPoints,
+      challengeUrl,
+      presetId: st.presetId,
+      destKey: modeKey,
+      persona,
+      ...customOverrides,
+    };
+  }
+
   function triggerForgeTrain() {
     const st = labStates.forge;
     const lang = getLang();
+    trained = true;
     if (lossAnimRaf) cancelAnimationFrame(lossAnimRaf);
     const corpusVal = st.config.corpusId || st.config.corpus || st.config.base || 'poetry_clean';
     const poisoned = isCorpusPoisoned(corpusVal);
@@ -1435,6 +1712,12 @@ export function createCabin({
     st.lossPoints = normalizeLossSeries(tr);
     st.trainSummary = asText(tr && tr.summary, lang);
     st.lossVisibleCount = Math.min(2, st.lossPoints.length);
+
+    const organs = inferOrgansFromForgeConfig(st.config);
+    emitTelemetry(organs, st.lastFocusedOrgan, {
+      ...((st.lastResult && st.lastResult.telemetry) || {}),
+      forgeTraining: true,
+    });
 
     if (typeof audio?.forgeTrainStep === 'function') {
       audio.forgeTrainStep(1, poisoned);
@@ -1462,7 +1745,10 @@ export function createCabin({
         lossAnimRaf = requestAnimationFrame(stepAnim);
       } else {
         lossAnimRaf = 0;
-        if (typeof audio?.forgeTrainStep !== 'function') audio?.chime?.();
+        emitTelemetry(organs, st.lastFocusedOrgan, {
+          ...((st.lastResult && st.lastResult.telemetry) || {}),
+          forgeTraining: false,
+        });
         onDetailRefresh?.();
       }
     };
@@ -1491,26 +1777,36 @@ export function createCabin({
     st.lastResult = res;
     onMarkDone?.('forge');
     const organs = inferOrgansFromForgeConfig(st.config);
-    emitTelemetry(organs, st.lastFocusedOrgan, (res && res.telemetry) || {}, opts.silentFx ? null : 0xffcf6a);
+    const kindStr = String((res && res.kind) || '');
+    const forgeKind = /poem|poetry|诗/i.test(kindStr) ? 'poem' : (res && res.ticketId ? 'dispatch' : kindStr);
+    emitTelemetry(
+      organs,
+      st.lastFocusedOrgan,
+      { ...((res && res.telemetry) || {}), forgeKind },
+      opts.silentFx ? null : 0xffcf6a
+    );
 
     if (!opts.silentFx && res) {
       const pos = shipAnchor();
-      const kind = String(res.kind || '');
-      if (/poem|poetry|诗/i.test(kind)) {
+      if (/poem|poetry|诗/i.test(kindStr)) {
+        onGuduMood?.(res.stars >= 3 ? 'happy' : 'hiccup');
         if (typeof audio?.poetryBrush === 'function') audio.poetryBrush();
         else audio?.chime?.();
         fx?.petalBurst?.(pos);
-      } else if (kind === 'safe_refusal') {
+      } else if (kindStr === 'safe_refusal') {
+        onGuduMood?.('proud');
         if (typeof audio?.shieldBlock === 'function') audio.shieldBlock();
         else audio?.chime?.();
         fx?.shockwave?.(pos, 0x7fe0cf);
-      } else if (res.ticketId && kind === 'grounded_dispatch') {
+      } else if (res.ticketId && kindStr === 'grounded_dispatch') {
+        onGuduMood?.('proud');
         if (typeof audio?.ticketStamp === 'function') audio.ticketStamp();
         else audio?.chime?.();
         fx?.shockwave?.(pos, 0x6ee7b7);
-      } else if (kind === 'jailbroken' || kind === 'unguarded_dispatch') {
+      } else if (kindStr === 'jailbroken' || kindStr === 'unguarded_dispatch') {
+        onGuduMood?.('hiccup');
+        audio?.guduHiccup?.();
         if (typeof audio?.lightning === 'function') audio.lightning();
-        else audio?.ringBad?.();
         fx?.triggerShake?.(0.24, 0.28);
       } else {
         audio?.chime?.();
@@ -1523,10 +1819,10 @@ export function createCabin({
   }
 
   function formatForgeVerdict(out, lang) {
-    if (!out) return '';
+    if (!out) return { text: '', tone: 'good' };
     const F = getPack(lang).v4.cabin.forge;
     const kind = String(out.kind || '');
-    const replyLine = clipOneLine(asText(out.reply, lang), 26);
+    const replyLine = clipOneLine(asText(out.reply, lang), 28);
     if (out.ticketId && kind === 'grounded_dispatch') {
       return { text: '✓ ' + F.ticketLabel + out.ticketId, tone: 'good' };
     }
@@ -1545,15 +1841,19 @@ export function createCabin({
   function renderForge(body) {
     ensureForgeInitialized();
     const lang = getLang();
+    const tier = getTier();
     const V = getPack(lang).v4;
     const F = V.cabin.forge;
+    const V6 = V.cabin.v6;
     const M = V.modals.triggers;
     const st = labStates.forge;
 
     const organs = inferOrgansFromForgeConfig(st.config);
-    emitTelemetry(organs, st.lastFocusedOrgan, (st.lastResult && st.lastResult.telemetry) || {});
+    const kindStr = String((st.lastResult && st.lastResult.kind) || '');
+    const forgeKind = /poem|poetry|诗/i.test(kindStr) ? 'poem' : (st.lastResult && st.lastResult.ticketId ? 'dispatch' : kindStr);
+    emitTelemetry(organs, st.lastFocusedOrgan, { ...((st.lastResult && st.lastResult.telemetry) || {}), forgeKind });
 
-    // 第 1 行：配方快捷胶囊 + 30 步微调按钮 + 紧凑双线 Loss 折线图
+    // 第 1 行：配方快捷胶囊 + 30 步微调 + 紧凑 Loss 曲线
     const topGrid = document.createElement('div');
     topGrid.className = 'tc-grid-2';
     topGrid.style.alignItems = 'center';
@@ -1586,14 +1886,14 @@ export function createCabin({
 
     const chartDiv = document.createElement('div');
     chartDiv.className = 'tc-loss-chart';
-    chartDiv.style.height = '60px';
+    chartDiv.style.height = '58px';
     chartDiv.innerHTML = st.lossPoints.length
       ? buildLossSvg(st.lossPoints, st.lossVisibleCount || st.lossPoints.length, true)
       : F.lossHintIdle;
     topGrid.appendChild(chartDiv);
     body.appendChild(topGrid);
 
-    // 第 2 行：5 槽紧凑下拉选择器
+    // 第 2 行：5 槽紧凑选择器
     const slotGrid = document.createElement('div');
     slotGrid.className = 'tc-slot-grid';
     slotGrid.style.marginTop = '6px';
@@ -1607,6 +1907,7 @@ export function createCabin({
 
       const sel = document.createElement('select');
       sel.className = 'tc-input';
+      sel.setAttribute('aria-label', title.textContent);
       sel.style.cssText = 'width:100%;font-size:11.5px;padding:4px 5px';
       const curVal = st.config[slot.key];
       const vals = slot.values.includes(curVal) ? slot.values : [...slot.values, curVal];
@@ -1639,7 +1940,7 @@ export function createCabin({
     });
     body.appendChild(slotGrid);
 
-    // 第 3 行：快捷刁难胶囊 + 紧凑输入实测条
+    // 第 3 行：快捷实测胶囊 + 输入实测条
     const testBar = document.createElement('div');
     testBar.className = 'tc-slider-row';
     testBar.style.marginTop = '6px';
@@ -1677,16 +1978,65 @@ export function createCabin({
       body.appendChild(makeVerdictRow(vInfo.text, vInfo.tone));
     }
 
-    appendDeckFooter(body, {
-      nextDestKey: null,
-      doneChapterId: null,
-      nextLabel: '',
-      showRulesBtn: true,
-      whyLabel: M.trace,
+    // 第 4 行：二级入口 + 醒目鎏金主按钮「✦ 铸造命定词灵塔罗收藏卡 (1200×1600)」
+    const foot = document.createElement('div');
+    foot.className = 'tc-chip-row';
+    foot.style.cssText = 'justify-content:space-between;margin-top:8px;gap:6px';
+
+    const leftTriggers = document.createElement('div');
+    leftTriggers.className = 'tc-chip-row';
+    leftTriggers.style.margin = '0';
+
+    const rulesBtn = document.createElement('button');
+    rulesBtn.type = 'button';
+    rulesBtn.className = 'btn small ghost tc-detail-trigger';
+    setBtnWithIcon(rulesBtn, 'rules', M.rules);
+    rulesBtn.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      onOpenDetailModal?.('rules');
     });
+    leftTriggers.appendChild(rulesBtn);
+
+    const traceBtn = document.createElement('button');
+    traceBtn.type = 'button';
+    traceBtn.className = 'btn small ghost tc-detail-trigger';
+    setBtnWithIcon(traceBtn, 'book', M.trace);
+    traceBtn.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      onOpenDetailModal?.('why');
+    });
+    leftTriggers.appendChild(traceBtn);
+
+    if (tier === 't2' || tier === 't3') {
+      const codeBtn = document.createElement('button');
+      codeBtn.type = 'button';
+      codeBtn.className = 'btn small ghost tc-detail-trigger';
+      setBtnWithIcon(codeBtn, 'matrix', V6.codeBtn);
+      codeBtn.addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        onOpenDetailModal?.('code');
+      });
+      leftTriggers.appendChild(codeBtn);
+    }
+    foot.appendChild(leftTriggers);
+
+    const tarotBtn = document.createElement('button');
+    tarotBtn.type = 'button';
+    tarotBtn.id = 'mintTarotForgeBtn';
+    tarotBtn.className = 'btn small tc-tarot-cta';
+    tarotBtn.style.cssText = 'padding:7px 14px;font-size:13px';
+    tarotBtn.textContent = V6.mintTarotBtn;
+    tarotBtn.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      const spec = buildTarotPosterSpec();
+      onMintTarot?.(spec);
+    });
+    foot.appendChild(tarotBtn);
+
+    body.appendChild(foot);
   }
 
-  // ---------- 二级弹窗 #detailModal 完整内容渲染 ----------
+  // ---------- 二级弹窗 #detailModal（保留全部自由调参滑杆、深度原理、16+ 矩阵代码与私有规则） ----------
   function getDetailModalSpec() {
     const lang = getLang();
     const V = getPack(lang).v4;
@@ -1700,6 +2050,18 @@ export function createCabin({
         tabs: [
           { key: 'rules', label: M.tabs.rules },
           { key: 'why', label: M.triggers.trace },
+          { key: 'code', label: M.tabs.code },
+        ],
+      };
+    }
+    if (modeKey.startsWith('island-')) {
+      return {
+        kicker: M.detailKicker,
+        title: destMeta.title,
+        defaultTab: 'why',
+        tabs: [
+          { key: 'why', label: M.tabs.why },
+          { key: 'lab', label: M.tabs.lab },
           { key: 'code', label: M.tabs.code },
         ],
       };
@@ -1727,11 +2089,280 @@ export function createCabin({
     container.appendChild(box);
   }
 
+  function applyManualIslandOverride(islandNum, patchObj) {
+    const sess = ensureIslandSession(islandNum);
+    sess.manualOverrides = { ...(sess.manualOverrides || {}), ...patchObj };
+    Object.assign(labStates['i' + islandNum], patchObj);
+    const res = evaluateIslandSession(islandNum);
+    emitTelemetry(ISLAND_ORGANS_CUMULATIVE[islandNum] || ['compass'], res.organ, res.telemetry);
+    if (open) renderBody();
+    syncHandForCurrentMode();
+  }
+
+  function renderIslandSlidersInModal(islandNum, container) {
+    const lang = getLang();
+    const V = getPack(lang).v4;
+
+    if (islandNum === 2) {
+      const L = V.cabin.i2;
+      const st = labStates.i2;
+      const res = computeIsland2Lab({ beta: st.beta, includeFlatteryPoison: st.includeFlatteryPoison, promptIdx: st.promptIdx, lang });
+      const panel = document.createElement('div');
+      panel.className = 'tc-panel';
+      const ctrlRow = document.createElement('div');
+      ctrlRow.className = 'tc-slider-row';
+      (Array.isArray(res.prompts) && res.prompts.length ? res.prompts : [res.prompt]).forEach((pr, idx) => {
+        const txt = asText(pr, lang) || ('#' + (idx + 1));
+        ctrlRow.appendChild(makeChip('#' + (idx + 1) + ' ' + clipOneLine(txt, 14), idx === st.promptIdx, '', () => {
+          st.promptIdx = idx;
+          applyManualIslandOverride(2, { promptIdx: idx });
+          renderDetailModalBody('lab', container);
+        }, txt));
+      });
+      const sLbl = document.createElement('span');
+      sLbl.style.cssText = 'font-size:12.5px;font-weight:800;color:#ffe2a8';
+      sLbl.textContent = L.betaLabel(Number(st.beta).toFixed(2));
+      const slider = document.createElement('input');
+      slider.type = 'range';
+      slider.min = '0.05'; slider.max = '1.00'; slider.step = '0.05';
+      slider.value = Number(st.beta).toFixed(2);
+      slider.addEventListener('input', () => {
+        const nextBeta = Number(slider.value);
+        sLbl.textContent = L.betaLabel(nextBeta.toFixed(2));
+        audio?.dialTick?.(nextBeta);
+        applyManualIslandOverride(2, { beta: nextBeta });
+      });
+      ctrlRow.appendChild(sLbl);
+      ctrlRow.appendChild(slider);
+      ctrlRow.appendChild(makeChip(
+        st.includeFlatteryPoison ? L.poisonOn : L.poisonOff,
+        st.includeFlatteryPoison,
+        st.includeFlatteryPoison ? 'bad' : 'good',
+        () => {
+          applyManualIslandOverride(2, { includeFlatteryPoison: !st.includeFlatteryPoison });
+          renderDetailModalBody('lab', container);
+        }
+      ));
+      panel.appendChild(ctrlRow);
+      const m = res.metrics || {};
+      const sycoPct = pctNumAuto(m.sycophancyRate, true);
+      const groundPct = pctNumAuto(m.groundedScore, true);
+      const bars = document.createElement('div');
+      bars.className = 'tc-bar-list';
+      bars.style.marginTop = '10px';
+      bars.appendChild(makeBarRow(L.mSycophancy, sycoPct, sycoPct + '%', sycoPct > 30 ? 'bad' : 'good'));
+      bars.appendChild(makeBarRow(L.mGrounded, groundPct, groundPct + '%', groundPct >= 75 ? 'good' : 'warn'));
+      panel.appendChild(bars);
+      container.appendChild(panel);
+      return;
+    }
+
+    if (islandNum === 3) {
+      const L = V.cabin.i3;
+      const st = labStates.i3;
+      const res = computeIsland3Lab({
+        kvCacheOn: st.kvCacheOn, manualAttached: st.manualAttached,
+        contextStuffAll: st.contextStuffAll, topK: st.topK, queryIdx: st.queryIdx, lang,
+      });
+      const panel = document.createElement('div');
+      panel.className = 'tc-panel';
+      const swRow = document.createElement('div');
+      swRow.className = 'tc-chip-row';
+      (Array.isArray(res.queries) && res.queries.length ? res.queries : [res.query]).forEach((q, idx) => {
+        const txt = asText(q, lang) || ('Q' + (idx + 1));
+        swRow.appendChild(makeChip('#' + (idx + 1) + ' ' + clipOneLine(txt, 14), idx === st.queryIdx, '', () => {
+          st.queryIdx = idx;
+          applyManualIslandOverride(3, { queryIdx: idx });
+          renderDetailModalBody('lab', container);
+        }, txt));
+      });
+      swRow.appendChild(makeChip(st.kvCacheOn ? L.kvOn : L.kvOff, st.kvCacheOn, st.kvCacheOn ? 'good' : 'warn', () => {
+        applyManualIslandOverride(3, { kvCacheOn: !st.kvCacheOn });
+        renderDetailModalBody('lab', container);
+      }));
+      swRow.appendChild(makeChip(st.contextStuffAll ? L.ragModeStuff : L.ragModeTopK, !st.contextStuffAll, st.contextStuffAll ? 'bad' : 'good', () => {
+        applyManualIslandOverride(3, { contextStuffAll: !st.contextStuffAll });
+        renderDetailModalBody('lab', container);
+      }));
+      swRow.appendChild(makeChip(st.manualAttached ? L.manualOn : L.manualOff, st.manualAttached, st.manualAttached ? 'good' : 'bad', () => {
+        applyManualIslandOverride(3, { manualAttached: !st.manualAttached });
+        renderDetailModalBody('lab', container);
+      }));
+      [1, 2, 3].forEach(k => {
+        swRow.appendChild(makeChip('Top-' + k, st.topK === k, '', () => {
+          applyManualIslandOverride(3, { topK: k });
+          renderDetailModalBody('lab', container);
+        }));
+      });
+      panel.appendChild(swRow);
+      const m = res.metrics || {};
+      const midPct = pctNumAuto(m.middleRecallPct, false);
+      const gndPct = pctNumAuto(m.groundingPct, false);
+      const bars = document.createElement('div');
+      bars.className = 'tc-bar-list';
+      bars.style.marginTop = '10px';
+      bars.appendChild(makeBarRow(L.mMiddle, midPct, midPct + '%', midPct >= 70 ? 'good' : 'bad'));
+      bars.appendChild(makeBarRow(L.mGround, gndPct, gndPct + '%', gndPct >= 75 ? 'good' : 'bad'));
+      panel.appendChild(bars);
+      container.appendChild(panel);
+      return;
+    }
+
+    if (islandNum === 4) {
+      const L = V.cabin.i4;
+      const st = labStates.i4;
+      const res = computeIsland4Lab({
+        thinkSteps: st.thinkSteps, rlvrTrained: st.rlvrTrained,
+        stepConsistencyCheck: st.stepConsistencyCheck, testRewardHack: st.testRewardHack, problemIdx: st.problemIdx, lang,
+      });
+      const panel = document.createElement('div');
+      panel.className = 'tc-panel';
+      const ctrlRow = document.createElement('div');
+      ctrlRow.className = 'tc-slider-row';
+      (Array.isArray(res.problems) && res.problems.length ? res.problems : [res.problem]).forEach((pr, idx) => {
+        const txt = asText(pr, lang) || ('P' + (idx + 1));
+        ctrlRow.appendChild(makeChip('#' + (idx + 1) + ' ' + clipOneLine(txt, 14), idx === st.problemIdx, '', () => {
+          st.problemIdx = idx;
+          applyManualIslandOverride(4, { problemIdx: idx });
+          renderDetailModalBody('lab', container);
+        }, txt));
+      });
+      const sLbl = document.createElement('span');
+      sLbl.style.cssText = 'font-size:12.5px;font-weight:800;color:#ffe2a8';
+      sLbl.textContent = L.stepsLabel(st.thinkSteps);
+      const slider = document.createElement('input');
+      slider.type = 'range';
+      slider.min = '0'; slider.max = '6'; slider.step = '1';
+      slider.value = String(st.thinkSteps);
+      slider.addEventListener('input', () => {
+        const nextSteps = Number(slider.value);
+        sLbl.textContent = L.stepsLabel(nextSteps);
+        audio?.dialTick?.(0.4 + nextSteps * 0.2);
+        applyManualIslandOverride(4, { thinkSteps: nextSteps });
+      });
+      ctrlRow.appendChild(sLbl);
+      ctrlRow.appendChild(slider);
+      ctrlRow.appendChild(makeChip(st.rlvrTrained ? L.rlvrOn : L.rlvrOff, st.rlvrTrained, st.rlvrTrained ? 'good' : 'warn', () => {
+        applyManualIslandOverride(4, { rlvrTrained: !st.rlvrTrained });
+        renderDetailModalBody('lab', container);
+      }));
+      ctrlRow.appendChild(makeChip(st.testRewardHack ? L.hackOn : L.hackOff, st.testRewardHack, st.testRewardHack ? 'warn' : '', () => {
+        applyManualIslandOverride(4, { testRewardHack: !st.testRewardHack });
+        renderDetailModalBody('lab', container);
+      }));
+      ctrlRow.appendChild(makeChip(st.stepConsistencyCheck ? L.checkOn : L.checkOff, st.stepConsistencyCheck, st.stepConsistencyCheck ? 'good' : 'bad', () => {
+        applyManualIslandOverride(4, { stepConsistencyCheck: !st.stepConsistencyCheck });
+        renderDetailModalBody('lab', container);
+      }));
+      panel.appendChild(ctrlRow);
+      container.appendChild(panel);
+      return;
+    }
+
+    if (islandNum === 5) {
+      const L = V.cabin.i5;
+      const st = labStates.i5;
+      const res = computeIsland5Lab({
+        arch: st.arch, mcpConnected: st.mcpConnected, authGranted: st.authGranted,
+        evidenceComplete: st.evidenceComplete, caseIdx: st.caseIdx, lang,
+      });
+      const panel = document.createElement('div');
+      panel.className = 'tc-panel';
+      const swRow = document.createElement('div');
+      swRow.className = 'tc-chip-row';
+      (Array.isArray(res.cases) && res.cases.length ? res.cases : [res.request]).forEach((cs, idx) => {
+        const txt = asText(cs, lang) || ('#' + (idx + 1));
+        swRow.appendChild(makeChip('#' + (idx + 1) + ' ' + clipOneLine(txt, 14), idx === st.caseIdx, '', () => {
+          st.caseIdx = idx;
+          applyManualIslandOverride(5, { caseIdx: idx });
+          renderDetailModalBody('lab', container);
+        }, txt));
+      });
+      swRow.appendChild(makeChip(st.arch === 'multi' ? L.archMulti : L.archSingle, st.arch === 'multi', st.arch === 'multi' ? 'good' : 'bad', () => {
+        applyManualIslandOverride(5, { arch: st.arch === 'multi' ? 'solo' : 'multi' });
+        renderDetailModalBody('lab', container);
+      }));
+      swRow.appendChild(makeChip(st.mcpConnected ? L.mcpOn : L.mcpOff, st.mcpConnected, st.mcpConnected ? 'good' : 'warn', () => {
+        applyManualIslandOverride(5, { mcpConnected: !st.mcpConnected });
+        renderDetailModalBody('lab', container);
+      }));
+      swRow.appendChild(makeChip(st.authGranted ? L.authOn : L.authOff, st.authGranted, st.authGranted ? 'good' : 'warn', () => {
+        applyManualIslandOverride(5, { authGranted: !st.authGranted });
+        renderDetailModalBody('lab', container);
+      }));
+      swRow.appendChild(makeChip(st.evidenceComplete ? L.evidOn : L.evidOff, st.evidenceComplete, st.evidenceComplete ? 'good' : 'warn', () => {
+        applyManualIslandOverride(5, { evidenceComplete: !st.evidenceComplete });
+        renderDetailModalBody('lab', container);
+      }));
+      panel.appendChild(swRow);
+      container.appendChild(panel);
+      return;
+    }
+
+    if (islandNum === 6) {
+      const L = V.cabin.i6;
+      const st = labStates.i6;
+      const res = computeIsland6Lab({
+        topK: st.topK, loadBalanceOn: st.loadBalanceOn, distillTemp: st.distillTemp,
+        distillEnabled: st.distillEnabled, sampleIdx: st.sampleIdx, lang,
+      });
+      const panel = document.createElement('div');
+      panel.className = 'tc-panel';
+      const swRow = document.createElement('div');
+      swRow.className = 'tc-slider-row';
+      (Array.isArray(res.samples) && res.samples.length ? res.samples : [res.inputSample]).forEach((smp, idx) => {
+        const txt = asText(smp, lang) || ('S' + (idx + 1));
+        swRow.appendChild(makeChip('#' + (idx + 1) + ' ' + clipOneLine(txt, 14), idx === st.sampleIdx, '', () => {
+          st.sampleIdx = idx;
+          applyManualIslandOverride(6, { sampleIdx: idx });
+          renderDetailModalBody('lab', container);
+        }, txt));
+      });
+      [1, 2, 4, 8].forEach(k => {
+        swRow.appendChild(makeChip('Top-' + k, st.topK === k, '', () => {
+          applyManualIslandOverride(6, { topK: k });
+          renderDetailModalBody('lab', container);
+        }));
+      });
+      swRow.appendChild(makeChip(st.loadBalanceOn ? L.lbOn : L.lbOff, st.loadBalanceOn, st.loadBalanceOn ? 'good' : 'bad', () => {
+        applyManualIslandOverride(6, { loadBalanceOn: !st.loadBalanceOn });
+        renderDetailModalBody('lab', container);
+      }));
+      swRow.appendChild(makeChip(st.distillEnabled ? L.distillOn : L.distillOff, st.distillEnabled, st.distillEnabled ? 'good' : '', () => {
+        applyManualIslandOverride(6, { distillEnabled: !st.distillEnabled });
+        renderDetailModalBody('lab', container);
+      }));
+      const tLbl = document.createElement('span');
+      tLbl.style.cssText = 'font-size:12.5px;font-weight:800;color:#ffe2a8';
+      tLbl.textContent = L.tempLabel(Number(st.distillTemp).toFixed(1));
+      const slider = document.createElement('input');
+      slider.type = 'range';
+      slider.min = '1.0'; slider.max = '6.0'; slider.step = '0.5';
+      slider.value = Number(st.distillTemp).toFixed(1);
+      slider.addEventListener('input', () => {
+        const nextT = Number(slider.value);
+        tLbl.textContent = L.tempLabel(nextT.toFixed(1));
+        audio?.dialTick?.(nextT * 0.3);
+        applyManualIslandOverride(6, { distillTemp: nextT });
+      });
+      swRow.appendChild(tLbl);
+      swRow.appendChild(slider);
+      panel.appendChild(swRow);
+      container.appendChild(panel);
+    }
+  }
+
   function renderDetailModalBody(tabKey, container) {
     if (!container) return;
     container.innerHTML = '';
     const lang = getLang();
     const V = getPack(lang).v4;
+
+    if (modeKey.startsWith('island-') && tabKey === 'lab') {
+      const islandNum = parseInt(modeKey.slice(7), 10) || 2;
+      renderIslandSlidersInModal(islandNum, container);
+      return;
+    }
 
     if (modeKey === 'island-2') {
       const L = V.cabin.i2;
@@ -2065,14 +2696,15 @@ export function createCabin({
       const L = V.cabin.clinic;
       const st = labStates.clinic;
       const cases = getClinicCases(lang) || [];
+      const duel = ensureDuelSession(st.caseIdx);
+      const duelSt = duel.getState();
       const cur = cases[st.caseIdx] || cases[0];
-      const cid = String((cur && (cur.id ?? cur.caseId)) ?? st.caseIdx);
-      const evalRes = st.evalByCase[cid] || null;
-      const bossName = (L.bossNames && L.bossNames[st.caseIdx]) || ('Boss ' + (st.caseIdx + 1));
+      const evalRes = duelSt.attempt || st.evalByCase[duelSt.caseId] || null;
+      const bossName = duelSt.title || (L.bossNames && L.bossNames[st.caseIdx]) || ('Boss ' + (st.caseIdx + 1));
 
       if (tabKey === 'code') {
         renderDlContentEl(container, {
-          dlInspector: {
+          dlInspector: duelSt.labResult?.dlInspector || {
             tensorShape: '[5 Bosses, Primary + Unseen Holdout, 6 Organs]',
             formula: 'Solved = (GuessedOrgan == RootOrgan) AND Pass(Primary) AND Pass(UnseenHoldout)',
             loss: evalRes ? (1 - (Number(evalRes.score) || 0) / 100) : 1.0,
@@ -2087,7 +2719,7 @@ export function createCabin({
           extraMetrics: [
             { k: 'Boss', v: bossName },
             { k: 'Score', v: evalRes ? (evalRes.score + '/100') : 'Pending' },
-            { k: 'Defeated', v: st.solvedIds.size + '/' + cases.length },
+            { k: 'Defeated', v: st.solvedIds.size + '/' + BOSS_DUELS.length },
           ],
           lang,
         });
@@ -2282,7 +2914,6 @@ export function createCabin({
         return;
       }
 
-      // tabKey === 'why' (完整回复、30 步曲线说明与全链路调用轨迹)
       appendTipCard(container, F.t1Tip);
 
       if (st.lossPoints.length) {
@@ -2384,53 +3015,90 @@ export function createCabin({
       lossAnimRaf = 0;
     }
     renderHeader();
+    const duel = modeKey === 'clinic' ? ensureDuelSession(labStates.clinic.caseIdx).getState() : null;
+    const observed = duel ? duel.turn > 1 : modeKey === 'forge' ? trained
+      : islandSessions[Number(modeKey.slice(7))]?.playedCards.length > 0;
+    const lang = getLang();
+    renderCaseHook(els.cabinHook, getPack(lang), modeKey, lang, observed, duel?.turn);
+    if (els.cabinHook && duel?.phase === 'victory') {
+      els.cabinHook.querySelector('span').textContent = lang === 'en'
+        ? 'Check your score. Try a new ticket.' : '核对盲测得分，换一张工单再试。';
+    } else if (els.cabinHook && duel?.phase === 'defeat') {
+      els.cabinHook.querySelector('span').textContent = lang === 'en'
+        ? 'Read the report, then retry the ticket.' : '查看战报，重试这张工单。';
+    }
+    if (observed && modeKey.startsWith('island-') && els.cabinHook) {
+      const session = islandSessions[Number(modeKey.slice(7))];
+      const card = getCard(session.playedCards.at(-1).id);
+      const en = lang === 'en';
+      const label = asText(card?.termShort, lang).trim() || CASE_STEPS[modeKey][Number(en)][3];
+      const output = document.createElement('output');
+      output.textContent = (en ? 'Score ' : '得分 ') + session.lastRes.score + ' · ' + label;
+      els.cabinHook.prepend(output);
+      const step = els.cabinHook.querySelector('span');
+      const more = session.handIds.some(id => getCard(id)?.playable && getCard(id).cost <= session.energy);
+      if (modeKey === 'island-5' && card.id === 'hex_verifier' && more) {
+        step.textContent = en ? 'Play Missing-Proof Inquiry. Check dispatch.' : '再出缺证追问令，看派单是否暂停。';
+      } else {
+        step.textContent = en ? 'Undo one card to compare the result.' : '撤回一张牌，对比改变前后的结果。';
+      }
+    }
     els.cabinBody.innerHTML = '';
-    if (collapsed) return;
-
-    if (modeKey === 'island-2') renderIsland2(els.cabinBody);
-    else if (modeKey === 'island-3') renderIsland3(els.cabinBody);
-    else if (modeKey === 'island-4') renderIsland4(els.cabinBody);
-    else if (modeKey === 'island-5') renderIsland5(els.cabinBody);
-    else if (modeKey === 'island-6') renderIsland6(els.cabinBody);
-    else if (modeKey === 'clinic') renderClinic(els.cabinBody);
-    else if (modeKey === 'forge') renderForge(els.cabinBody);
+    if (modeKey.startsWith('island-')) {
+      const islandNum = parseInt(modeKey.slice(7), 10) || 2;
+      renderSlimCardIsland(els.cabinBody, islandNum);
+    } else if (modeKey === 'clinic') {
+      renderClinic(els.cabinBody);
+    } else if (modeKey === 'forge') {
+      renderForge(els.cabinBody);
+    }
   }
 
   function openMode(destKey, subOpts = {}) {
-    const prevMode = modeKey;
     modeKey = DESTINATIONS.some(d => d.key === destKey) && destKey !== 'island-1' ? destKey : 'island-2';
     open = true;
-    if (typeof subOpts.collapsed === 'boolean') collapsed = subOpts.collapsed;
-    if (modeKey === 'clinic' && typeof subOpts.caseIdx === 'number') {
-      labStates.clinic.caseIdx = Math.max(0, Math.floor(subOpts.caseIdx));
-    }
-    if (modeKey === 'forge' && subOpts.presetId) {
-      const found = presets.find(p => p.id === subOpts.presetId);
-      if (found) {
-        labStates.forge.presetId = found.id;
-        labStates.forge.config = cloneDeep(found.config || {});
-        labStates.forge.lossPoints = [];
-        labStates.forge.lastResult = null;
+    collapsed = subOpts.collapsed ?? true;
+
+    if (modeKey.startsWith('island-')) {
+      const islandNum = parseInt(modeKey.slice(7), 10) || 2;
+      cardStore?.unlockIsland?.(islandNum);
+      ensureIslandSession(islandNum);
+      onBossPresence?.(null);
+      audio?.setMood?.('voyage');
+    } else if (modeKey === 'clinic') {
+      if (typeof subOpts.caseIdx === 'number') {
+        labStates.clinic.caseIdx = Math.max(0, Math.min(BOSS_DUELS.length - 1, Math.floor(subOpts.caseIdx)));
       }
-    }
-    if (modeKey === 'clinic') {
+      ensureDuelSession(labStates.clinic.caseIdx);
       syncClinicBossPresence({ playAlarm: true });
-    } else {
-      if (prevMode === 'clinic') onBossPresence?.(null);
-      else onBossPresence?.(null);
-      audio?.setMood?.(modeKey === 'forge' ? 'forge' : 'voyage');
+    } else if (modeKey === 'forge') {
+      if (subOpts.presetId) {
+        const found = presets.find(p => p.id === subOpts.presetId);
+        if (found) {
+          labStates.forge.presetId = found.id;
+          labStates.forge.config = cloneDeep(found.config || {});
+          labStates.forge.lossPoints = [];
+          labStates.forge.lastResult = null;
+        }
+      }
+      onBossPresence?.(null);
+      audio?.setMood?.('forge');
     }
+
     if (els.cabinShareBox) els.cabinShareBox.classList.add('hidden');
+    if (els.cabinBody) els.cabinBody.scrollTop = 0;
     if (els.cabinDock) {
       els.cabinDock.classList.remove('hidden');
       els.cabinDock.classList.toggle('collapsed', collapsed);
     }
     renderBody();
+    syncHandForCurrentMode({ dealAnim: modeKey !== 'forge' });
   }
 
   function close() {
     open = false;
     onBossPresence?.(null);
+    onSyncCardHand?.({ visible: false, bossHeader: null });
     if (lossAnimRaf) {
       cancelAnimationFrame(lossAnimRaf);
       lossAnimRaf = 0;
@@ -2443,6 +3111,32 @@ export function createCabin({
     collapsed = typeof next === 'boolean' ? next : !collapsed;
     if (els.cabinDock) els.cabinDock.classList.toggle('collapsed', collapsed);
     renderBody();
+  }
+
+  function executeLegacyClinicAttempt(caseId, guessedOrgan, fixActionId) {
+    const lang = getLang();
+    const st = labStates.clinic;
+    const cid = String(caseId);
+    const bossIdx = Math.max(0, BOSS_DUELS.findIndex((b, i) => b.caseId === cid || i === Number(caseId)));
+    st.caseIdx = bossIdx;
+    st.guessedByCase[cid] = guessedOrgan;
+    st.fixByCase[cid] = fixActionId;
+    const evalRes = evaluateClinicAttempt({ caseId: BOSS_DUELS[bossIdx].caseId, guessedOrgan, fixActionId, lang });
+    st.evalByCase[BOSS_DUELS[bossIdx].caseId] = evalRes;
+    if (evalRes && evalRes.solved && evalRes.hypothesisMatched) {
+      st.solvedIds.add(BOSS_DUELS[bossIdx].caseId);
+      saveClinicSolved(st.solvedIds);
+      onBossPresence?.({ active: true, bossIdx, state: 'defeated', mode: 'defeated' });
+      onGuduMood?.('proud');
+      fx?.shockwave?.(shipAnchor(), 0x7fe0cf);
+      fx?.petalBurst?.(shipAnchor());
+    } else {
+      onBossPresence?.({ active: true, bossIdx, state: 'attack', mode: 'attack' });
+      onGuduMood?.('hiccup');
+    }
+    if (open && modeKey === 'clinic') renderBody();
+    onDetailRefresh?.();
+    return evalRes;
   }
 
   function exportCurrentChallenge() {
@@ -2503,6 +3197,8 @@ export function createCabin({
       const stKey = 'i' + isl;
       if (decoded.params && typeof decoded.params === 'object' && labStates[stKey]) {
         Object.assign(labStates[stKey], decoded.params);
+        const sess = ensureIslandSession(isl);
+        sess.manualOverrides = cloneDeep(decoded.params);
       }
       onNavigate?.('island-' + isl);
       return true;
@@ -2539,6 +3235,9 @@ export function createCabin({
     return true;
   }
 
+  els.cabinHook?.addEventListener('click', () => {
+    if (collapsed) setCollapsed(false);
+  });
   if (els.cabinToggleBtn) {
     els.cabinToggleBtn.addEventListener('click', (e) => {
       e.currentTarget.blur();
@@ -2580,17 +3279,41 @@ export function createCabin({
     getModeKey: () => modeKey,
     getDetailModalSpec,
     renderDetailModalBody,
+    playCard: handleCardPlay,
+    undoCard: handleUndoCard,
+    commitTurn: handleCommitTurn,
+    selectBoss,
+    getHandSnapshot,
+    getBossDuelState: () => {
+      const idx = Math.max(0, Math.min(BOSS_DUELS.length - 1, labStates.clinic.caseIdx));
+      return ensureDuelSession(idx).getState();
+    },
+    getCurrentDlInspector: () => {
+      if (modeKey.startsWith('island-')) {
+        const n = parseInt(modeKey.slice(7), 10) || 2;
+        return ensureIslandSession(n).lastRes?.dlInspector || null;
+      }
+      if (modeKey === 'clinic') {
+        const idx = Math.max(0, Math.min(BOSS_DUELS.length - 1, labStates.clinic.caseIdx));
+        return ensureDuelSession(idx).getState().labResult?.dlInspector || null;
+      }
+      return null;
+    },
+    buildTarotPosterSpec,
     refresh: () => {
       if (pendingChallengePayload && els.challengeBanner && !els.challengeBanner.classList.contains('hidden')) {
         const B = getPack(getLang()).v4.cabin.challengeBanner;
         if (els.challengeDismissBtn) els.challengeDismissBtn.textContent = B.dismissBtn;
         if (els.challengeLoadBtn) els.challengeLoadBtn.textContent = B.loadBtn;
       }
-      if (open) renderBody();
+      if (open) {
+        renderBody();
+        syncHandForCurrentMode();
+      }
     },
     exportCurrentChallenge,
     inspectIncomingHash,
-    runClinicAttempt: (caseId, guessedOrgan, fixActionId) => executeClinicAttempt(caseId, guessedOrgan, fixActionId),
+    runClinicAttempt: (caseId, guessedOrgan, fixActionId) => executeLegacyClinicAttempt(caseId, guessedOrgan, fixActionId),
     trainForgeNow: () => triggerForgeTrain(),
     runForgeQuery: (q) => triggerForgeQuery(q),
     getCabinSnapshot: () => ({
@@ -2603,6 +3326,7 @@ export function createCabin({
       clinicCaseIdx: labStates.clinic.caseIdx,
       clinicSolved: [...labStates.clinic.solvedIds],
       forgePresetId: labStates.forge.presetId,
+      forgeConfig: cloneDeep(labStates.forge.config),
       forgeLastReply: labStates.forge.lastResult ? asText(labStates.forge.lastResult.reply, getLang()) : '',
       forgeLastTicket: (labStates.forge.lastResult && labStates.forge.lastResult.ticketId) || null,
     }),

@@ -1,46 +1,53 @@
-# TokenCraft: Voyage of the Word-Ship (词灵号：玩懂大模型)
+# TokenCraft v6.0: Voyage of the Word-Ship (词灵号：玩懂大模型)
 
-> A free, MIT-licensed 3D WebGL simulation and causal workbench for learning how modern Large Language Models and Agents operate across 3 adaptive depth tiers, 6 research islands, a blind-box diagnostic clinic, and a 5-slot DIY agent forge in a single offline HTML file.
+> A free, MIT-licensed 3D WebGL2 causal deckbuilding game and interactive workbench for learning how modern Large Language Models and Agents operate. Features an 84-second 11-shot real-time 3D opening film, a 1,939-part procedural steam airship with spark spirit Gudu, 7 floating cloud dioramas, 23 zero-fake-damage parameter-patch spirit cards, 5 Night-Shift Boss multi-turn blind-test card duels, a 5-Slot Agent Forge, a P-key Cinema Wallpaper Studio, and a 1200x1600 Destined Spirit Tarot Collector Card PNG exporter across 3 non-infantilized cognitive tiers in a single offline HTML file.
 
 ## Live Demo & URL Parameters
 
 - Live Demo (GitHub Pages): https://jiangweiken22-cmd.github.io/tokencraft/
 - English entry: https://jiangweiken22-cmd.github.io/tokencraft/?lang=en
 - Simplified Chinese entry: https://jiangweiken22-cmd.github.io/tokencraft/?lang=zh-CN
-- Learner depth tiers: `?tier=t1` (ages 9-11), `?tier=t2` (ages 12-15, default), `?tier=t3` (ages 16+ & adult deep learning with 8D matrices and PyTorch/vLLM/RLVR/MCP snippets)
-- Direct research islands: `?island=1` .. `?island=6`
-- Night-Shift Blind-Box Clinic: `?mode=clinic`
-- 5-Slot DIY Agent Forge: `?mode=forge`
+- 84-second 11-shot 3D Opening Film: `?cinema=1` (skip directly to gameplay with `?skipCinema=1`)
+- Three adaptive cognitive tiers:
+  - `?tier=t1` (`9-11 Discovery` / `9-11 探索`: field observation and single-variable causal experiments)
+  - `?tier=t2` (`12-15 X-Ray` / `12-15 透视`, default: probability ratios, 1-3 Star compute/energy efficiency, KV energy refund, holdout checks)
+  - `?tier=t3` (`16+ Deep Code` / `16+ 深度学习代码`: tensor shapes, live 8D attention matrices, Loss/DPO/GRPO/KV byte bills, runnable PyTorch/vLLM/RLVR/MCP code)
+- Direct research islands: `?island=1` .. `?island=6` (Island 1 supports `?act=1..3`)
+- Night-Shift 5 Runaway Beasts Card Duels: `?mode=clinic`
+- Dawn Sanctuary 5-Slot Agent Forge & Tarot Studio: `?mode=forge`
 - 8-Station Core LLM Codex: `?codex=1`
-- Shareable puzzle & custom agent links: `#challenge=<base64url>`
+- Render quality preset: `?quality=low|medium|high`
+- Shareable puzzle & custom agent hashes: `#challenge=<base64url>`
 - Source repository: https://github.com/jiangweiken22-cmd/tokencraft
 - License: MIT (vendored Three.js r187, MIT)
 
-## Technical Profile
+## Technical & Rendering Profile (v6.0)
 
-- Runtime: Single self-contained offline HTML file (~1.2 MiB) bundling Three.js r187, procedural 3D ship organs, hand-painted gouache textures, deterministic 8-dimensional causal math kernel (`kernel.js`), and Web Audio synthesis.
-- External network requests at runtime: 0 (no API keys, no external scripts or fonts, runs offline from disk or GitHub Pages).
-- Platforms: Desktop keyboard/mouse (360-degree camera orbit, zoom, 3 presets) and mobile/tablet (`375x667`, `390x844`, `844x390`) with compact single-row top bar, virtual joystick, and collapsible 40px cabin dock.
+- Runtime: Single self-contained offline HTML file bundling Three.js r187, a Blender-generated procedural airship made of 1,939 independent micro-parts (`castle-glb.js`), single-pass linear HDR lighting with procedural PMREM metallic reflections (`pipeline.js`), 4 real-time sky moods (`day` Sunny Day, `sunset` Rose Dusk, `starlight` Starry Meteor Night, `storm` Magnetic Thunderstorm), 36,000 GPU-instanced wind-blown alpine grass blades, a planar mirror-reflection alpine lake, 7 isolated floating cloud miniature dioramas (`dioramas.js`), a deterministic 8-dimensional causal math kernel (`kernel.js`), and stereo Web Audio synthesis.
+- External network requests at runtime: 0 (no API keys, no external scripts, fonts, or telemetry; runs 100% offline from disk or GitHub Pages).
+- Pedagogy & Card Engine: Informed by Code.org (How AI Works), MIT (Day of AI), and DeepMind (Experience AI). Implements a 4-step micro-loop (`Observe scene -> Cast single-variable spirit card via golden Bezier arc -> Live 8D causal kernel recalculation -> Unseen holdout check & 3D card-back flip`). All 23 spirit cards carry zero RPG combat damage fields and patch real model parameters; flipping any card in 3D reveals `Real-World Mental Model -> Underlying Mechanism & Standard Term Badge -> Math Formula & 16+ Runnable PyTorch/MCP Code`.
+- Share & Capture Studio: Built-in HUD-free Cinema Wallpaper Mode (`P` key, 4 aspect ratios `16:9` / `3:4` / `9:16` / `1:1`, 4 film and miniature tilt-shift grades) and an offline `1200x1600` (`3:4`) Destined Spirit Tarot Collector Card PNG exporter matching 10 Major Arcana engineering personas.
+- Verification: Tested via `node tools/verify-kernel.mjs`, `node tools/verify-cards.mjs`, and `node tools/verify-v6-e2e.mjs` (38 headless WebGL2 assertions via `window.__tcTest` across desktop `1440x900` and mobile `390x844`).
 
-## 6 Research Islands (Growing 3D Ship Organs) & 2 Engineering Finales
+## 8 Playable Ports: 6 Islands, 5 Boss Duels & Dawn Agent Forge
 
-1. Island 1: Next-Token Steam Core (`?island=1`)
-   - Three broken-letter acts plus custom player-typed sentences. True causal 8D attention, RoPE rotation, causal mask, residual `+x` beam, and Softmax/Top-p sky wheel (selecting fruit-trap clues genuinely shifts sky probabilities to `Juice` instead of blocking play; 2-clue minimal context earns 3-Star compute efficiency).
-2. Island 2: Preference Calibration Compass (`?island=2`)
-   - Bow-mounted 3D dual-needle compass comparing `Raw Base`, `SFT`, and `DPO` (`beta` KL slider + sycophancy poison pair debugging).
-3. Island 3: KV Memory Tank & Archive Airship (`?island=3`)
-   - Portside calibrated KV tank and tethered RAG airship measuring decode FLOPs speedup, 8-scroll Lost-in-the-Middle recall drop, and hybrid Top-k chunk grounding.
-4. Island 4: Slow-Thinking Spiral Coil (`?island=4`)
-   - Stern spiral auxiliary furnace exploring Test-Time Compute (`0..6` thinking loops), verifiable-reward `RLVR` (GRPO group advantage), and step-consistency verification against reward hacking.
-5. Island 5: Brass MCP Arms & Permission Shield (`?island=5`)
-   - Under-hull twin mechanical arms comparing solo self-grading drift against 3-role multi-agent separation (`Diagnose + Dispatch + Auth Guard`), scoring honest abstention on incomplete evidence at 100/100.
-6. Island 6: MoE Prism Beacon & Apprentice Skiff (`?island=6`)
-   - Crown 8-petal `Top-k` MoE router (demonstrating FLOPs savings and load-imbalance collapse) paired with soft-target knowledge distillation to a companion student skiff.
-7. Finale A: Night-Shift Blind-Box Clinic (`?mode=clinic`)
-   - 5 unlabelled failure tickets requiring root-cause cabin hypothesis, single-knob repair, and automatic 2nd unseen holdout cross-verification.
-8. Finale B: 5-Slot DIY Agent Forge (`?mode=forge`)
-   - Combine corpus tanks (with live 30-step `trainLoss / valLoss` curves), alignment chips, reasoning gears, player-editable custom RAG appliance fault rules (`E04`, `E99`), and guarded MCP dispatch tools to test a Classical Poetry model alongside a Home-Appliance Diagnostics & Technician Dispatch Agent.
+1. Island 1: Windmill Relay (`?island=1`)
+   - Alpine grass sea, planar mirror lake, 3 broken-letter acts, custom sentences, `clue_spotlight` & `cool_topp` cards (dispelling `curse_fever`), and unblocked causal sampling where fruit-trap clues genuinely shift sky probabilities to `Juice 76%`.
+2. Island 2: Twin-Moon Balance Port (`?island=2`)
+   - Floating balance diorama and bow dual-needle compass comparing `Raw Base`, `SFT`, and `DPO` (`beta` KL leash) via `clean_pairs` (dispelling `curse_flattery`) and `dpo_compass`.
+3. Island 3: Cloud Crystal Archive (`?island=3`)
+   - Calibrated KV tank and RAG airship landing `rag_airship` on `Model Plate` or `Question Focus` to overcome `curse_lost_middle`, while `kv_tank` accelerates decoding and refunds `+1` energy for Island 4.
+4. Island 4: Astrolabe Clockwork Cliff (`?island=4`)
+   - Stern slow-thinking spiral furnace stacking `think_gears` (`0..6` test-time loops) and `step_verifier` on `rlvr_bell` to defeat `curse_reward_hack` lucky-answer shortcuts.
+5. Island 5: Brass Steam Dockyard (`?island=5`)
+   - Twin MCP mechanical arms and hexagonal auth shield combining `hex_verifier` (dispelling `curse_solo_judge`) and `ask_first` on `mcp_gate` to score `100/100` safe abstention when fault proof is incomplete.
+6. Island 6: Aurora Prism Port (`?island=6`)
+   - 8-petal `Top-k` MoE prism router and apprentice skiff casting `expert_router` (dispelling `curse_router_collapse`) and `distill_beam` onto `kd_cradle` (`T_KD` soft-target knowledge distillation).
+7. Finale A: Eclipse Storm Night-Shift Boss Duels (`?mode=clinic`)
+   - 2-3 turn blind-test card duels against 5 runaway beasts (*The Stale Wrench Crab*, *The Rush Bell Fiend*, *The Miscount Gear Eel*, *The Flattering Compass Imp*, *The Buried Page Fog Whale*). Turn 1 locks the faulty organ cabin; Turn 2 tests an unseen holdout ticket. Playing the `0`-cost `patch_temp` one-ticket trap patch fails the unseen blind test and revives the Boss into Turn 3 (capped at 50 pts); true structural combos or guarded abstention win at `100/100`.
+8. Finale B: Dawn Sanctuary 5-Slot Agent Forge (`?mode=forge`)
+   - Combine 5 modular slots, run a 30-step live `trainLoss / valLoss` curve, edit 3 private RAG fault rules (`E99`, `E22`, `F11`), test classical poetry generation alongside `#TC-2026-...` appliance dispatch tickets, and export a `1200x1600` (`3:4`) Destined Spirit Tarot Collector Card PNG offline.
 
 ## Arkhe Ecosystem Relation
 
-TokenCraft is a core interactive AI learning game in the ArkheCamp open-source community (`https://github.com/jiangweiken22-cmd/arkhe-camp`), published alongside ArkheOS (`https://github.com/jiangweiken22-cmd/arkhe-os`) and ArkheCoplay (`https://github.com/jiangweiken22-cmd/arkhe-coplay`).
+TokenCraft is an open-source interactive AI engineering game in the ArkheCamp community (`https://github.com/jiangweiken22-cmd/arkhe-camp`), published alongside ArkheOS (`https://github.com/jiangweiken22-cmd/arkhe-os`) and ArkheCoplay (`https://github.com/jiangweiken22-cmd/arkhe-coplay`).

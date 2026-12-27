@@ -51,7 +51,7 @@ const labFields = {
   6: { topK: oneOf([1, 2, 4, 8]), loadBalanceOn: flag, distillTemp: number(1, 6), distillEnabled: flag, sampleIdx: scenario },
 };
 const island1Fields = {
-  actIdx: scenario, customSentence: text(48), temperature: number(0.1, 1.8),
+  actIdx: scenario, customSentence: text(48), temperature: number(0.1, 1.8), topP: number(0.01, 1),
   posScrambled: flag, causalMask: flag, residualOn: flag,
   selectedSlots: slots => Array.isArray(slots) && slots.length <= SLOT_IDS.length &&
     Array.from(slots).every(slot => SLOT_IDS.includes(slot) || Number.isInteger(slot) && slot >= 0 && slot < SLOT_IDS.length),

@@ -1,23 +1,99 @@
 import * as THREE from '../vendor/three/three.module.js';
 
+// The railings, ribs and house trim have fixed local transforms. Bake only
+// their opaque position/normal/UV primitives, leaving moving roots independent.
+export function batchTrim(root, materials) {
+  const groups = new Map();
+  // Uninstalled modules start at scale zero. Never invert their world matrix.
+  const local = new THREE.Matrix4();
+  root.traverse(mesh => {
+    if (!mesh.isMesh || mesh.isInstancedMesh || mesh.children.length || !materials.includes(mesh.material)) return;
+    const key = [mesh.material.id, mesh.castShadow, mesh.receiveShadow].join('/');
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(mesh);
+  });
+  for (const meshes of groups.values()) {
+    if (meshes.length < 2) continue;
+    const first = meshes[0], merged = new THREE.BufferGeometry();
+    const parts = meshes.map(mesh => {
+      local.identity();
+      for (let node = mesh; node !== root; node = node.parent) {
+        node.updateMatrix();
+        local.premultiply(node.matrix);
+      }
+      const part = mesh.geometry.clone().applyMatrix4(local);
+      mesh.removeFromParent();
+      return part;
+    });
+    const indices = [];
+    let offset = 0;
+    for (const { index, attributes } of parts) {
+      const count = attributes.position.count;
+      for (let i = 0; i < (index ? index.count : count); i++) indices.push(offset + (index ? index.getX(i) : i));
+      offset += count;
+    }
+    merged.setIndex(indices);
+    for (const name of ['position', 'normal', 'uv']) {
+      const size = parts[0].attributes[name].itemSize;
+      const data = new Float32Array(offset * size);
+      let start = 0;
+      for (const part of parts) {
+        const { array } = part.attributes[name];
+        data.set(array, start);
+        start += array.length;
+      }
+      merged.setAttribute(name, new THREE.BufferAttribute(data, size));
+    }
+    const mesh = new THREE.Mesh(merged, first.material);
+    mesh.castShadow = first.castShadow;
+    mesh.receiveShadow = first.receiveShadow;
+    mesh.onBeforeRender = first.onBeforeRender;
+    root.add(mesh);
+  }
+}
+
 const FONT = '"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans SC",sans-serif';
 const SERIF = '"Songti SC","STSong","Noto Serif SC","SimSun",serif';
 
-export const celGradient = new THREE.DataTexture(new Uint8Array([48, 106, 169, 233]), 4, 1, THREE.RedFormat);
+export const celGradient = new THREE.DataTexture(new Uint8Array([56, 115, 178, 238]), 4, 1, THREE.RedFormat);
 celGradient.minFilter = celGradient.magFilter = THREE.NearestFilter;
 celGradient.needsUpdate = true;
 
 export function toonMaterial(options) {
-  return new THREE.MeshToonMaterial({ gradientMap: celGradient, ...options });
+  const material = new THREE.MeshToonMaterial({ gradientMap: celGradient, ...options });
+  paintMaterial(material, 'sky-edge', shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
+      #if NUM_HEMI_LIGHTS > 0
+        float skyEdge = pow(1.0 - clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0), 3.2);
+        outgoingLight += hemisphereLights[0].skyColor * sqrt(max(diffuseColor.rgb, 0.0)) * skyEdge * 0.22;
+      #endif
+      #include <opaque_fragment>
+    `);
+  });
+  return material;
+}
+
+export function paintMaterial(material, variant, edit) {
+  const base = material.onBeforeCompile;
+  const key = material.customProgramCacheKey();
+  const compile = function (shader, renderer) {
+    base.call(this, shader, renderer);
+    edit(shader);
+  };
+  material.onBeforeCompile = compile;
+  material.customProgramCacheKey = function () {
+    return this.onBeforeCompile === compile ? key + ':' + variant : this.onBeforeCompile.toString();
+  };
+  return material;
 }
 
 const outlineMats = new Map();
-export function addInkOutline(mesh, scale = 1.018, colorHex = 0x2b211a) {
+export function addInkOutline(mesh, scale = 1.014, colorHex = 0x3a2a3e) {
   if (!outlineMats.has(colorHex)) {
     outlineMats.set(colorHex, new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.BackSide }));
   }
   const ink = new THREE.Mesh(mesh.geometry, outlineMats.get(colorHex));
-  ink.scale.setScalar(scale);
+  ink.scale.setScalar(1 + Math.max(0.004, (scale - 1) * 0.72));
   mesh.add(ink);
   return ink;
 }
@@ -164,34 +240,34 @@ export function makeBalloonTex() {
 
 export function makeMeadowTex() {
   return paintTexture('alpine courtyard', 1024, (ctx, s, rand) => {
-    const greens = ['#65a758', '#86b954', '#a4c966', '#599c65', '#bed47b', '#398f63'];
-    ctx.fillStyle = '#79ae62'; ctx.fillRect(0, 0, s, s);
-    for (let i = 0; i < 580; i++) {
-      ctx.globalAlpha = 0.09 + rand() * 0.26;
-      brush(ctx, rand() * s, rand() * s, 18 + rand() * 120, 7 + rand() * 53, -0.31, greens[i % greens.length]);
+    const greens = ['#4e8f4b', '#63a352', '#7ab359', '#458252', '#8dc164', '#397b53'];
+    ctx.fillStyle = '#5a994f'; ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 640; i++) {
+      ctx.globalAlpha = 0.08 + rand() * 0.24;
+      brush(ctx, rand() * s, rand() * s, 20 + rand() * 124, 8 + rand() * 54, -0.31, greens[i % greens.length]);
     }
-    for (let i = 0; i < 6800; i++) {
-      ctx.globalAlpha = 0.14 + rand() * 0.33;
+    for (let i = 0; i < 7200; i++) {
+      ctx.globalAlpha = 0.13 + rand() * 0.30;
       const x = rand() * s, y = rand() * s;
-      brush(ctx, x, y, 1 + rand() * 5.7, 0.55 + rand() * 1.6, -0.37, greens[i % greens.length]);
-      if (i % 10 === 0) {
-        brush(ctx, x - 1.4, y + 1.4, 1.4, 2.1, 0.6, '#368955');
-        brush(ctx, x + 1.6, y + 1.4, 1.4, 2.1, -0.6, '#368955');
-        brush(ctx, x, y, 1.45, 1.14, 0, ['#fff5d6', '#ffd15e', '#f69798'][i % 3]);
+      brush(ctx, x, y, 1 + rand() * 5.4, 0.55 + rand() * 1.5, -0.37, greens[i % greens.length]);
+      if (i % 12 === 0) {
+        brush(ctx, x - 1.3, y + 1.3, 1.3, 2.0, 0.6, '#337d4e');
+        brush(ctx, x + 1.5, y + 1.3, 1.3, 2.0, -0.6, '#337d4e');
+        brush(ctx, x, y, 1.35, 1.1, 0, ['#fff6dc', '#ffd25a', '#c493f2', '#f28eb2'][i % 4]);
       }
     }
     ctx.globalAlpha = 1;
     ctx.save();
-    ctx.beginPath(); ctx.arc(s / 2, s / 2, 78.5, 0, Math.PI * 2); ctx.clip();
-    ctx.fillStyle = '#b2a37f'; ctx.fillRect(425, 425, 174, 174);
-    const stones = ['#e7cba4', '#dbc19b', '#d1b894', '#edd4b1', '#c4af92'];
+    ctx.beginPath(); ctx.arc(s / 2, s / 2, 76.5, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = '#a99775'; ctx.fillRect(425, 425, 174, 174);
+    const stones = ['#dfC39c', '#d2b690', '#c7ab86', '#e6caa4', '#baa284'];
     for (let j = 0; j < 10; j++) {
       for (let i = -1; i < 10; i++) {
         const x = 430 + i * 18 + j % 2 * 9, y = 428 + j * 17 + rand() * 1.5;
         rr(ctx, x, y, 16.8, 15.6, 2.5);
         ctx.fillStyle = stones[Math.floor(rand() * stones.length)]; ctx.fill();
-        brush(ctx, x + 8, y + 3, 6, 0.7, 0, 'rgba(255,248,208,0.6)');
-        brush(ctx, x + 8, y + 11, 4, 1.5, 0.14, 'rgba(144,101,74,0.18)');
+        brush(ctx, x + 8, y + 3, 6, 0.7, 0, 'rgba(255,248,208,0.48)');
+        brush(ctx, x + 8, y + 11, 4, 1.5, 0.14, 'rgba(122,86,60,0.20)');
       }
     }
     ctx.restore();
@@ -357,6 +433,21 @@ function drawSign(o) {
     sheen.addColorStop(0.45, 'rgba(255,250,235,0.04)');
     sheen.addColorStop(1, 'rgba(40,20,10,0.12)');
     ctx.fillStyle = sheen; ctx.fill();
+    if (o.woodPlaque) {
+      ctx.save();
+      rr(ctx, x0, y0, w0, h0, o.radius);
+      ctx.clip();
+      for (let g = 0; g < 22; g++) {
+        const gy = y0 + (g + 0.5) * (h0 / 22);
+        ctx.strokeStyle = g % 3 === 0 ? 'rgba(235, 188, 118, 0.08)' : 'rgba(14, 7, 4, 0.22)';
+        ctx.lineWidth = 1.6 + (g % 2) * 1.1;
+        ctx.beginPath();
+        ctx.moveTo(x0, gy);
+        ctx.bezierCurveTo(x0 + w0 * 0.33, gy + (g % 2 ? 3 : -3), x0 + w0 * 0.67, gy + (g % 2 ? -2 : 2), x0 + w0, gy);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
     ctx.restore();
     if (o.innerBg) {
       rr(ctx, x0 + 22, y0 + 22, w0 - 44, h0 - 44, Math.max(4, o.radius - 12));

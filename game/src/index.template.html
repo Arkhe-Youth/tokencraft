@@ -2,10 +2,34 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>词灵号：玩懂大模型 · TokenCraft</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23161b33'/%3E%3Cpath d='M12 44h40l-6 8H18z' fill='%23d99a4a'/%3E%3Cpath d='M20 26h24v16H20z' fill='%23fff2d6'/%3E%3Cpath d='M18 26l14-12 14 12z' fill='%23c95b3c'/%3E%3Ccircle cx='46' cy='16' r='5' fill='%23ffcf6a'/%3E%3C/svg%3E">
-<style>/*__CSS__*/</style>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23161b33'/%3E%3Cpath d='M12 44h40l-6 8H18z' fill='%23d99a4a'/%3E%3Cpath d='M20 26h24v16H20z' fill='%23fff2d6'/%3E%3Cpath d='M18 26l14-12 14 12z' fill='%23c95b3c'/%3E%3Ccircle cx='46' cy='16' r='5' fill='%23ffcf6a'/%3E%3C/svg%3E">
+<style>/*__CSS__*/
+.tc-photo-hidden{opacity:0 !important;visibility:hidden !important;pointer-events:none !important;transition:opacity .22s ease,visibility .22s ease}
+.tc-card-ui-root.tc-tray-hidden{z-index:120 !important}
+.tc-card-ui-root.tc-tray-hidden :is(.tc-hand-tray,.tc-hand-collapsed-bar,.tc-boss-float-hud,.tc-hand-whisper,.tc-dropzone-layer,.tc-aim-svg,.tc-drag-ghost){display:none !important}
+#moodBtn{color:var(--ink)}
+#photoBtn{color:var(--teal)}
+.tc-tarot-cta{
+  background:linear-gradient(#ffe7ae,#df9c48);color:#291904;
+  border:1px solid var(--brass-hi);font-weight:var(--weight);box-shadow:var(--edge),var(--lift)
+}
+.tc-deck-grid{
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(138px,1fr));gap:10px;margin-top:10px
+}
+.tc-deck-item{
+  position:relative;display:flex;flex-direction:column;justify-content:space-between;gap:5px;
+  min-width:0;align-items:center;min-height:154px;padding:10px;border-radius:var(--radius);text-align:center;
+  border:1px solid var(--brass);background:var(--paper);
+  color:var(--tc-ink-dark);box-shadow:var(--lift);transition:transform .2s var(--spring),box-shadow .2s ease
+}
+.tc-deck-item:hover{transform:translateY(-3px);box-shadow:0 10px 24px rgba(255,192,92,.32)}
+.tc-deck-item.is-curse{
+  background:linear-gradient(165deg,#351a4f,#180c26);color:#f3e4ff;border-color:rgba(196,122,255,.68)
+}
+.tc-deck-item.is-locked{opacity:.58;filter:saturate(.5)}
+</style>
 </head>
 <body>
 <div id="stage" aria-label="3D 蒸汽巡回船与群岛画面"></div>
@@ -31,6 +55,8 @@
       <button id="tierBtn" class="btn ghost tc-tier-pill" data-tier="t2" type="button" aria-label="切换三档学习深度">12-15 透视</button>
       <button id="codexBtn" class="btn ghost accent-btn" type="button" aria-label="打开 8 站基础原理图鉴">图鉴 0/8</button>
       <button id="proModeBtn" class="btn ghost hidden" type="button" aria-label="切换专业公式标签显示">公式标签</button>
+      <button id="moodBtn" class="btn ghost" type="button" aria-label="切换四时段天色">天色:自动</button>
+      <button id="photoBtn" class="btn ghost" type="button" aria-label="开启或退出纯净壁纸拍照模式 (P)">拍照 (P)</button>
       <button id="camBtn" class="btn ghost" type="button" aria-label="切换视角">视角:跟随</button>
       <button id="langBtn" class="btn ghost" type="button" aria-label="切换到英文">EN</button>
       <button id="helpBtn" class="btn ghost" type="button" aria-label="打开航行指南">? 指南</button>
@@ -42,7 +68,8 @@
   <div id="mobileDrawerBackdrop" class="hidden" aria-hidden="true"></div>
 
   <aside id="wishCard" aria-label="第 1 岛残信续写台">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:6px">
+    <div class="tc-case-hook" id="wishHook" aria-live="polite"></div>
+    <div class="tc-wish-head">
       <div id="floorLabel">第1层 · 指代</div>
       <span id="wishMiniStatus">0/6</span>
       <button id="wishToggleBtn" class="wish-toggle" type="button" aria-label="展开或收起残信续写台" aria-expanded="true" aria-controls="wishDetails">▾</button>
@@ -61,11 +88,12 @@
         <div id="bowlStatus"></div>
       </div>
       <div class="tc-chip-row" style="margin-top:8px">
-        <button id="quickFlyBtn" class="btn small primary" type="button" style="flex:1 1 auto">▶ 提炼升空</button>
+        <button id="quickFlyBtn" class="btn small primary" type="button" style="flex:1 1 auto">▸ 提炼升空</button>
         <button id="resetBtn" class="btn small ghost" type="button" style="width:auto;margin:0;padding:6px 10px" title="清空线索 (R)" aria-label="清空线索">↺</button>
       </div>
       <div id="i1DetailTriggers" class="tc-chip-row" style="margin-top:6px">
         <button id="openIsland1LabBtn" class="btn small ghost tc-detail-trigger" type="button" style="flex:1 1 auto">原理与自由实验</button>
+        <button id="openIsland1DeckBtn" class="btn small ghost tc-detail-trigger" type="button" style="flex:1 1 auto">灵枢牌库 (23)</button>
         <button id="openIsland1CodeBtn" class="btn small ghost tc-detail-trigger hidden" type="button" style="flex:1 1 auto">8D 矩阵与代码</button>
       </div>
     </div>
@@ -86,6 +114,7 @@
   </section>
 
   <section id="cabinDock" class="tc-dock hidden" aria-label="《词灵号》船舱实验甲板">
+    <div class="tc-case-hook" id="cabinHook" aria-live="polite"></div>
     <div class="tc-dock-head">
       <div>
         <div class="tc-dock-kicker" id="cabinKicker">第 2 岛/8</div>
@@ -94,7 +123,7 @@
       <div class="tc-dock-actions">
         <div id="cabinNavPills" class="tc-chip-row" style="margin:0"></div>
         <button id="cabinShareBtn" class="btn small ghost" type="button">#分享</button>
-        <button id="cabinToggleBtn" class="btn small tc-dock-toggle" type="button" aria-expanded="true">收起 ▾</button>
+        <button id="cabinToggleBtn" aria-controls="cabinBody" class="btn small tc-dock-toggle" type="button" aria-expanded="true">收起 ▾</button>
       </div>
     </div>
     <div id="cabinShareBox" class="tc-share-bar hidden"></div>
@@ -107,7 +136,7 @@
     <div id="tokenizeRaw">「城堡饿了，它想吃」</div>
     <div id="tokenizeChips"></div>
     <div id="tokenizeDesc">飞船按编号词片逐层计算下一词概率。</div>
-    <button id="tokenizeGoBtn" class="btn primary" type="button">▶ 摆好词片启航</button>
+    <button id="tokenizeGoBtn" class="btn primary" type="button">▸ 摆好词片启航</button>
   </div>
 
   <aside id="lessonToast" class="hidden" aria-live="polite">
@@ -146,7 +175,7 @@
 <div id="intro">
   <div id="introCard" class="tc-intro-minimal">
     <div class="tc-intro-top" style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-      <div class="kicker" id="introKicker">TokenCraft v5.0 · 3D 互动大模型飞船</div>
+      <div class="kicker" id="introKicker">TokenCraft v6.0 · 3D 互动大模型飞船</div>
       <button id="introLangBtn" class="btn ghost small" type="button" style="padding:4px 10px;min-height:28px">EN</button>
     </div>
     <h1><span class="t1" id="introT1">词灵号</span><span class="t2" id="introT2">玩懂大模型</span></h1>
@@ -155,9 +184,11 @@
     <div id="tierPicker" class="tc-intro-tiers" role="radiogroup" aria-label="同船三档分级选择"></div>
 
     <div id="introActions" class="intro-actions tc-intro-ctas">
-      <button id="start" class="btn primary" type="button">▶ 登船启航</button>
+      <button id="start" class="btn primary" type="button">▸ 登船启航</button>
       <button id="introCinemaBtn" class="btn ghost" type="button">开场电影</button>
       <button id="introMapBtn" class="btn ghost" type="button">选择航线 (8)</button>
+      <button id="introPhotoBtn" class="btn ghost" type="button">拍照 (P)</button>
+      <button id="introTarotBtn" class="btn ghost" type="button" style="grid-column:span 2">✦ 命定塔罗收藏卡</button>
     </div>
   </div>
 </div>
@@ -181,6 +212,23 @@
       <div class="help-section-title" id="voyageControlsTitle" style="margin-top:14px">操作与视角速查</div>
       <div class="howto" id="introHowto"></div>
     </div>
+  </div>
+</div>
+
+<div id="deckModal" class="tc-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="deckModalTitle">
+  <div class="tc-modal-sheet" id="deckModalSheet">
+    <div class="tc-modal-head" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+      <div>
+        <div class="kicker" id="deckModalKicker">23 张零假伤害灵枢卡牌 · 点击任意灵卡 3D 翻面看公式与代码</div>
+        <h2 id="deckModalTitle" style="margin:3px 0 0;font-size:21px;color:#fff5dd">《词灵号》灵枢牌库图鉴</h2>
+      </div>
+      <div class="tc-chip-row" style="margin:0">
+        <button id="deckTrialAllBtn" class="btn ghost small" type="button">体验全卡组:关</button>
+        <button id="deckModalClose" class="btn ghost small tc-modal-close" type="button">× 关闭</button>
+      </div>
+    </div>
+    <div id="deckFilterTabs" class="tc-subtabs" role="tablist" style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0"></div>
+    <div id="deckModalBody" class="tc-modal-body"></div>
   </div>
 </div>
 
@@ -283,6 +331,8 @@
     <div class="finale-actions" style="flex-wrap:wrap;gap:8px">
       <button id="rewireCluesBtn" class="btn ghost" type="button">回地面重配线索</button>
       <button id="threeStarBtn" class="btn ghost" type="button">挑战 2 词 3 星</button>
+      <button id="finalePhotoBtn" class="btn ghost" type="button">拍照留念 (P)</button>
+      <button id="finaleTarotBtn" class="btn ghost" type="button">✦ 铸造塔罗卡</button>
       <button id="nextChapterBtn" class="btn primary" type="button">进入委托 2 →</button>
       <button id="goIsland2FinaleBtn" class="btn ghost" type="button">前往第 2 岛 →</button>
       <button id="replay" class="btn ghost" type="button">重玩</button>

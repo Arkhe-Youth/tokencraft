@@ -1,5 +1,5 @@
-// 3 页插画故事开场：《词灵号：玩懂大模型》原创磁暴断信与蒸汽巡回船世界观
-// 纯离线 DOM + 手绘风格内联 SVG，支持双语、键盘左右/回车/ESC 与触屏滑动
+// 3 页航行图解序章：《词灵号：玩懂大模型》透明蒸汽机械语言引擎与超级输入法续写底座
+// 纯离线 DOM + 内联 SVG，支持中英双语、键盘左右/回车/ESC 与触屏滑动
 
 import { getPack } from './i18n.js';
 
@@ -30,7 +30,7 @@ function escapeXml(str) {
     .replace(/"/g, '&quot;');
 }
 
-// 第 1 页插画：磁暴切断电报桩 -> 半截残信拆成编号词片 -> 蒸汽轨道船《词灵号》 -> 云海强风选词轮
+// 第 1 页插画：磁暴切断电报网 -> 半截残信拆成文字编号积木 -> 透明蒸汽语言引擎《词灵号》 -> 候选词概率淘汰轮
 function buildSlide1Svg(art) {
   const stormLbl = escapeXml(art.stormLbl || '');
   const t0 = escapeXml(art.t0);
@@ -166,7 +166,7 @@ function buildPartIconSvg(kind) {
   );
 }
 
-// 第 3 页插画：从第 1 岛裸船续写 -> 第 2-6 岛加装五大现代大模型机械器官 -> 夜班急诊台与 5 槽词灵造物台
+// 第 3 页插画：第 1 岛单变量对照实验 -> 第 2-6 岛加装五大工程模块 -> 夜班盲测排障与 5 槽智能体装配港
 function buildStepSvg(stepIndex) {
   const stepAttr = 'class="ob-step-svg" viewBox="0 0 112 58" aria-hidden="true"';
   if (stepIndex === 0) {

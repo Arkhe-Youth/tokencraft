@@ -1,0 +1,520 @@
+import * as THREE from '../../vendor/three/three.module.js';
+import { fullscreen, ambientOcclusion, bilateralAo, paintedEdges, brightPass, filmFinish } from '../shaders/paint.js';
+
+const tiers = {
+  high: { scale: 1, dpr: 2, ao: 8, brush: 0.54, bloom: 0.235, shadow: 2048 },
+  medium: { scale: 0.86, dpr: 1.5, ao: 6, brush: 0.42, bloom: 0.19, shadow: 1024 },
+  low: { scale: 0.72, dpr: 1.25, ao: 0, brush: 0, bloom: 0, shadow: 512 },
+};
+const filters = ['none', 'dawn', 'aurora', 'tiltshift'];
+
+const aoUniforms = `
+  uniform sampler2D tcAoMap, tcAoDepth;
+  uniform vec2 tcAoInvResolution;
+  uniform float tcAoActive;
+`;
+const applyAo = `
+  if (tcAoActive > 0.5) {
+    vec2 tcUv = gl_FragCoord.xy * tcAoInvResolution;
+    float tcDepthDelta = abs(texture2D(tcAoDepth, tcUv).r - gl_FragCoord.z);
+    float tcSurface = 1.0 - smoothstep(0.000025, 0.00018, tcDepthDelta);
+    float tcOcclusion = tcSurface * (1.0 - texture2D(tcAoMap, tcUv).r);
+    reflectedLight.indirectDiffuse *= 1.0 - tcOcclusion * vec3(1.0, 0.95, 0.84);
+    reflectedLight.indirectSpecular *= 1.0 - 0.45 * tcOcclusion;
+  }
+`;
+
+function depthTexture(w, h) {
+  return new THREE.DepthTexture(w, h, THREE.UnsignedIntType);
+}
+
+function target(w, h, { hdr = false, nearest = false, depth = null } = {}) {
+  const filter = nearest ? THREE.NearestFilter : THREE.LinearFilter;
+  return new THREE.WebGLRenderTarget(w, h, {
+    type: hdr ? THREE.HalfFloatType : THREE.UnsignedByteType,
+    minFilter: filter, magFilter: filter, depthBuffer: depth !== null, depthTexture: depth,
+    generateMipmaps: false, colorSpace: THREE.NoColorSpace,
+  });
+}
+
+export function createRenderPipeline({ renderer, scene, camera }) {
+  const gl = renderer.getContext();
+  const mobile = globalThis.matchMedia?.('(pointer: coarse)').matches ?? false;
+  let quality = mobile ? 'medium' : 'high';
+  let filter = 0, tilt = false, focusY = 0.54;
+  let disposed = false, failed = false, buffers = null, layout = null;
+  const canPost = renderer.capabilities.isWebGL2 && !renderer.capabilities.reversedDepthBuffer
+    && !renderer.capabilities.logarithmicDepthBuffer && !!gl.getExtension('EXT_color_buffer_float');
+  const size = new THREE.Vector2();
+  const shadow = renderer.shadowMap;
+  const originalShadow = { enabled: shadow.enabled, type: shadow.type };
+  shadow.enabled = true;
+  shadow.type = THREE.PCFShadowMap;
+  scene.userData.tcQualityTier = quality;
+
+  const quadScene = new THREE.Scene();
+  const quadCamera = new THREE.Camera();
+  const quadGeometry = new THREE.BufferGeometry();
+  quadGeometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+  const quad = new THREE.Mesh(quadGeometry);
+  quad.material.dispose();
+  quad.frustumCulled = false;
+  quadScene.add(quad);
+
+  const makePass = (fragmentShader, values) => new THREE.ShaderMaterial({
+    vertexShader: fullscreen, fragmentShader, uniforms: Object.fromEntries(Object.entries(values)
+      .map(([key, value]) => [key, { value }])),
+    depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false,
+  });
+
+  const normal = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide, toneMapped: false });
+  const inverseProjection = camera.projectionMatrixInverse;
+  const geom = { tNormal: null, tDepth: null, inverseProjection };
+  const ao = makePass(ambientOcclusion, { ...geom, projection: camera.projectionMatrix, taps: 10 });
+  const bilateral = makePass(bilateralAo, { ...geom, tInput: null, stepUv: new THREE.Vector2() });
+  const paint = makePass(paintedEdges, {
+    ...geom, tColor: null, texel: new THREE.Vector2(), ink: new THREE.Color(0x3a2a3e), brushStrength: 0,
+  });
+  const bright = makePass(brightPass, { tColor: null, texel: new THREE.Vector2() });
+  const finish = makePass(filmFinish, {
+    ...geom, tColor: null, tBloom: null, texel: new THREE.Vector2(), bloomStep: new THREE.Vector2(),
+    lightUv: new THREE.Vector2(), rays: 0, halationTint: new THREE.Color(0xffb27a),
+    bloomStrength: 0, photoFilter: 0, tilt: 0, focusY, dof: new THREE.Vector2(), toneMappingExposure: 1,
+  });
+
+  const aoBindings = {
+    tcAoActive: { value: 0 }, tcAoMap: { value: null }, tcAoDepth: { value: null },
+    tcAoInvResolution: { value: new THREE.Vector2() },
+  };
+  const patchedMaterials = new Map();
+  const opaque = new Set(), late = new Set(), skipNormals = new Set();
+  const hidden = [];
+  const oldClear = new THREE.Color();
+  const shadowCenter = new THREE.Vector3(), lightOffset = new THREE.Vector3();
+  const cameraWorld = new THREE.Vector3(), viewDirection = new THREE.Vector3();
+  const lightPoint = new THREE.Vector3(), axis = new THREE.Vector3();
+  const basis = new THREE.Matrix4();
+  const zero = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
+  let originalLight = null;
+
+  function patchLighting(material) {
+    if (patchedMaterials.has(material) || !(material.isMeshStandardMaterial || material.isMeshToonMaterial
+      || material.isMeshPhongMaterial || material.isMeshLambertMaterial)) return;
+    const priorCompile = material.onBeforeCompile, priorKey = material.customProgramCacheKey;
+    const key = material.customProgramCacheKey();
+    const compile = function (shader, owner) {
+      priorCompile.call(this, shader, owner);
+      Object.assign(shader.uniforms, aoBindings);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\n' + aoUniforms)
+        .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + applyAo);
+    };
+    material.onBeforeCompile = compile;
+    material.customProgramCacheKey = () => key + ':tc-v6-ao';
+    material.needsUpdate = true;
+    patchedMaterials.set(material, { priorCompile, priorKey, compile });
+  }
+
+  // Prepare one material at a time against the next set's lights. Clones
+  // keep the live scene and its shadow map untouched during the current shot.
+  const depthPass = new THREE.MeshDepthMaterial({ side: THREE.BackSide });
+  let pending = null;
+  if (canPost && gl.getExtension('KHR_parallel_shader_compile')) {
+    scene.userData.tcPrepareSet = roots => {
+      pending = null;
+      if (!roots || failed || !tiers[quality].ao) return;
+      const lighting = new THREE.Scene();
+      lighting.environment = scene.environment;
+      const queue = new Map();
+      for (const root of roots) root.traverse(object => {
+        if (object.isLight) lighting.add(object.clone(false));
+        const mat = object.material;
+        if (!mat) return;
+        const variant = [object.type, !!object.isInstancedMesh, !!object.instanceColor].join('/');
+        const id = object.isSprite ? 'sprite:' + !!mat.map + ':' + mat.fog
+          : (Array.isArray(mat) ? mat[0] : mat).id + ':' + variant;
+        if (!queue.has(id)) queue.set(id, { object, mat });
+        if (!object.isMesh || mat.transparent || mat.userData?.tcAtmosphere) return;
+        if (!queue.has(variant)) queue.set(variant, { object, mat: normal });
+        if (object.castShadow) queue.set('depth:' + variant + !!mat.map, { object, mat: depthPass });
+      });
+      pending = { lighting, objects: queue.values() };
+    };
+  }
+
+  function prepareNextMaterial() {
+    const { value } = pending.objects.next();
+    if (!value) { pending = null; return; }
+    const { object, mat } = value;
+    // Shadow draws have no scene fog, while normal draws disable shadow maps.
+    pending.lighting.fog = mat === depthPass ? null : scene.fog;
+    if (mat === depthPass) depthPass.map = object.material.map || null;
+    if (mat.map?.isTexture) renderer.initTexture(mat.map);
+    if (!Array.isArray(mat) && !mat.transparent && !mat.transmission && !mat.userData.tcAtmosphere) patchLighting(mat);
+    // Use a shallow copy when a pass overrides the object's material. The live
+    // object stays parented and retains its exact visibility and shadow flags.
+    const sample = object.children.length || mat !== object.material ? object.clone(false) : object;
+    sample.material = mat;
+    const enabled = shadow.enabled;
+    try {
+      if (mat === normal) shadow.enabled = false;
+      renderer.compileAsync(sample, camera, pending.lighting);
+    } finally {
+      shadow.enabled = enabled;
+    }
+  }
+
+  function collectPasses() {
+    opaque.clear();
+    late.clear();
+    skipNormals.clear();
+    scene.traverseVisible(object => {
+      if (!object.material) return;
+      const list = Array.isArray(object.material) ? object.material : [object.material];
+      for (const mat of list) {
+        if (!mat?.visible) continue;
+        // Hide leaves before Three does bounding-sphere tests or uploads instance
+        // buffers. Mixed-material meshes and parents still need their children.
+        const entry = object.children.length || list.length > 1 ? mat : object;
+        if (mat.transparent || mat.transmission > 0 || mat.userData.tcAtmosphere) {
+          late.add(entry);
+        } else {
+          opaque.add(entry);
+          if (!object.isMesh || !mat.depthWrite || !mat.depthTest || mat.alphaTest > 0
+            || mat.alphaHash || mat.side === THREE.BackSide || mat.userData.tcSkipGeometry) skipNormals.add(entry);
+          patchLighting(mat);
+        }
+      }
+    });
+  }
+
+  function releaseMaterials() {
+    for (const [material, { priorCompile, priorKey, compile }] of patchedMaterials) {
+      if (material.onBeforeCompile !== compile) continue;
+      material.onBeforeCompile = priorCompile;
+      material.customProgramCacheKey = priorKey;
+      material.needsUpdate = true;
+    }
+    patchedMaterials.clear();
+  }
+
+  function hide(entries) {
+    for (const entry of entries) {
+      if (!entry.visible) continue;
+      entry.visible = false;
+      hidden.push(entry);
+    }
+  }
+
+  function reveal(keep = 0) {
+    while (hidden.length > keep) hidden.pop().visible = true;
+  }
+
+  function releaseBuffers() {
+    if (!buffers) return;
+    for (const buffer of Object.values(buffers)) buffer.dispose();
+    buffers = null;
+    aoBindings.tcAoMap.value = aoBindings.tcAoDepth.value = null;
+  }
+
+  function ensureBuffers(tier) {
+    if (!layout) renderer.getSize(size);
+    const dpr = Math.min(renderer.getPixelRatio(), tier.dpr);
+    const scale = dpr * tier.scale;
+    const w = Math.min(renderer.capabilities.maxTextureSize, Math.max(1, Math.round((layout?.w ?? size.x) * scale)));
+    const h = Math.min(renderer.capabilities.maxTextureSize, Math.max(1, Math.round((layout?.h ?? size.y) * scale)));
+    if (buffers?.color.width === w && buffers.color.height === h && !!buffers.normals === !!tier.ao) return;
+    releaseBuffers();
+    const depth = depthTexture(w, h);
+    buffers = { color: target(w, h, { hdr: true, depth }) };
+    if (tier.ao) {
+      const halfW = Math.max(1, Math.ceil(w / 2)), halfH = Math.max(1, Math.ceil(h / 2));
+      buffers.normals = target(w, h, { nearest: true, depth: depthTexture(w, h) });
+      buffers.ao = target(halfW, halfH);
+      buffers.blur = target(halfW, halfH);
+      // Both color targets use the same opaque depth. Fullscreen passes leave it intact.
+      buffers.paint = target(w, h, { hdr: true, depth });
+      buffers.bright = target(Math.max(1, Math.ceil(w / 4)), Math.max(1, Math.ceil(h / 4)), { hdr: true });
+    }
+    for (const buffer of Object.values(buffers)) {
+      renderer.setRenderTarget(buffer);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        throw new Error('Incomplete cinematic render target');
+      }
+    }
+  }
+
+  function updateShadow(tier, anchor) {
+    const light = scene.userData.tcLighting?.sun;
+    if (!light?.castShadow) return;
+    const map = light.shadow;
+    originalLight ??= { light, position: light.position.clone(), target: light.target.position.clone(),
+      size: map.mapSize.clone(), map: map.map };
+    const mapSize = mobile ? Math.min(tier.shadow, 1024) : tier.shadow;
+    if (map.mapSize.x !== mapSize) {
+      map.mapSize.setScalar(mapSize);
+      map.map?.dispose();
+      map.map = null;
+      shadow.needsUpdate = true;
+    }
+    camera.getWorldPosition(cameraWorld);
+    if (anchor?.isObject3D) {
+      anchor.getWorldPosition(shadowCenter);
+    } else if (Number.isFinite(anchor?.x) && Number.isFinite(anchor?.y) && Number.isFinite(anchor?.z)) {
+      shadowCenter.copy(anchor);
+    } else {
+      camera.getWorldDirection(viewDirection);
+      const reach = viewDirection.y < -0.1 ? (cameraWorld.y - 3) / -viewDirection.y : 18;
+      shadowCenter.copy(cameraWorld).addScaledVector(viewDirection, THREE.MathUtils.clamp(reach, 7, 31));
+    }
+
+    lightOffset.subVectors(light.position, light.target.position);
+    basis.lookAt(lightOffset, zero, up);
+    const texel = (map.camera.right - map.camera.left) / mapSize;
+    for (let i = 0; i < 2; i++) {
+      axis.setFromMatrixColumn(basis, i);
+      const distance = shadowCenter.dot(axis);
+      shadowCenter.addScaledVector(axis, Math.round(distance / texel) * texel - distance);
+    }
+    if (light.target.position.distanceToSquared(shadowCenter) > 1e-8) {
+      light.target.position.copy(shadowCenter);
+      light.position.copy(shadowCenter).add(lightOffset);
+      shadow.needsUpdate = true;
+    }
+  }
+
+  function pass(material, destination, cubeFace = 0, mipLevel = 0) {
+    renderer.setRenderTarget(destination, cubeFace, mipLevel);
+    quad.material = material;
+    renderer.render(quadScene, quadCamera);
+  }
+
+  function prepareAo(tier) {
+    const source = buffers.normals;
+    for (const shader of [ao, bilateral, paint]) {
+      shader.uniforms.tNormal.value = source.texture;
+      shader.uniforms.tDepth.value = source.depthTexture;
+    }
+    ao.uniforms.taps.value = tier.ao;
+    pass(ao, buffers.ao);
+
+    const uniforms = bilateral.uniforms;
+    uniforms.tInput.value = buffers.ao.texture;
+    uniforms.stepUv.value.set(1 / buffers.ao.width, 0);
+    pass(bilateral, buffers.blur);
+    uniforms.tInput.value = buffers.blur.texture;
+    uniforms.stepUv.value.set(0, 1 / buffers.ao.height);
+    pass(bilateral, buffers.ao);
+    aoBindings.tcAoMap.value = buffers.ao.texture;
+    aoBindings.tcAoDepth.value = source.depthTexture;
+    aoBindings.tcAoInvResolution.value.set(1 / buffers.color.width, 1 / buffers.color.height);
+  }
+
+  function finishFrame(tier, source, destination, face, level, exposure) {
+    if (tier.bloom) {
+      bright.uniforms.tColor.value = source.texture;
+      bright.uniforms.texel.value.set(1 / source.width, 1 / source.height);
+      pass(bright, buffers.bright);
+    }
+    const u = finish.uniforms;
+    u.tColor.value = source.texture;
+    u.tDepth.value = source.depthTexture;
+    u.texel.value.set(1 / source.width, 1 / source.height);
+    if (buffers.bright) {
+      u.bloomStep.value.set(1 / buffers.bright.width, 1 / buffers.bright.height);
+    } else {
+      u.bloomStep.value.set(1 / source.width, 1 / source.height);
+    }
+    u.bloomStrength.value = tier.bloom;
+    u.tBloom.value = buffers.bright?.texture ?? null;
+    u.rays.value = 0;
+    const lighting = scene.userData.tcLighting;
+    if (tier.bloom && lighting?.rayDirection && lighting.rays?.value > 0) {
+      lightPoint.copy(lighting.rayDirection).transformDirection(camera.matrixWorldInverse);
+      if (lightPoint.z < -0.1) {
+        lightPoint.applyMatrix4(camera.projectionMatrix);
+        const outside = Math.max(Math.abs(lightPoint.x), Math.abs(lightPoint.y));
+        u.lightUv.value.set(lightPoint.x * 0.5 + 0.5, lightPoint.y * 0.5 + 0.5);
+        u.rays.value = lighting.rays.value * (1 - THREE.MathUtils.smoothstep(outside, 0.78, 1.32));
+      }
+    }
+    const dof = camera.userData.tcDof;
+    const validFocus = Number.isFinite(dof?.distance) && dof.distance > 0 && Number.isFinite(dof?.strength);
+    u.dof.value.set(validFocus ? dof.distance : 1, validFocus ? THREE.MathUtils.clamp(dof.strength, 0, 1) : 0);
+    u.photoFilter.value = filter;
+    u.tilt.value = Number(tilt || filter === 3);
+    u.focusY.value = focusY;
+    u.toneMappingExposure.value = exposure;
+    pass(finish, destination, face, level);
+  }
+
+  function render(dt, { shadowAnchor, bypassPost = false } = {}) {
+    if (disposed || gl.isContextLost()) return;
+    const tier = tiers[quality];
+    scene.userData.tcQualityTier = quality;
+    updateShadow(tier, shadowAnchor);
+    // All passes sample the same pose, including the lake and the shadow map.
+    const auto = scene.matrixWorldAutoUpdate;
+    if (auto) scene.updateMatrixWorld();
+    scene.matrixWorldAutoUpdate = false;
+    try {
+      renderPasses(tier, dt, bypassPost);
+    } finally {
+      scene.matrixWorldAutoUpdate = auto;
+    }
+  }
+
+  function renderPasses(tier, dt, bypassPost) {
+    const post = canPost && !failed && !bypassPost && !renderer.xr.isPresenting && !scene.overrideMaterial;
+    // Patch before the mirror so the same material can reuse its lit program.
+    if (post && tier.ao) collectPasses();
+    scene.userData.tcUpdatePlanarReflection?.(camera, quality, dt);
+    const toneMapping = renderer.toneMapping;
+    if (!post) {
+      renderer.toneMapping = THREE.NeutralToneMapping;
+      try {
+        renderer.render(scene, camera);
+      } finally {
+        renderer.toneMapping = toneMapping;
+      }
+      return;
+    }
+
+    const destination = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), level = renderer.getActiveMipmapLevel();
+    const background = scene.background, autoClear = renderer.autoClear;
+    const clearColor = renderer.getClearColor(oldClear), clearAlpha = renderer.getClearAlpha();
+    const shadowEnabled = shadow.enabled, shadowAuto = shadow.autoUpdate;
+    const previousError = renderer.debug.onShaderError;
+    let shaderError = '', error;
+    renderer.debug.onShaderError = (context, program, vertex, fragment) => {
+      shaderError = context.getShaderInfoLog(vertex) || context.getShaderInfoLog(fragment)
+        || context.getProgramInfoLog(program) || 'shader compilation failed';
+    };
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.autoClear = false;
+
+    try {
+      ensureBuffers(tier);
+      let source = buffers.color;
+      if (tier.ao) {
+        hide(late);
+        const lateCount = hidden.length;
+        hide(skipNormals);
+        scene.background = null;
+        scene.overrideMaterial = normal;
+        shadow.enabled = false;
+        renderer.setClearColor(0x8080ff, 0);
+        renderer.setRenderTarget(buffers.normals);
+        renderer.clear(true, true, false);
+        renderer.render(scene, camera);
+        renderer.setClearColor(clearColor, clearAlpha);
+        scene.background = background;
+        scene.overrideMaterial = null;
+        shadow.enabled = shadowEnabled;
+        reveal(lateCount);
+        prepareAo(tier);
+        aoBindings.tcAoActive.value = 1;
+      }
+
+      renderer.setRenderTarget(buffers.color);
+      renderer.clear(true, true, false);
+      renderer.render(scene, camera);
+      aoBindings.tcAoActive.value = 0;
+      if (pending && tier.ao && dt > 0) prepareNextMaterial();
+
+      if (tier.ao) {
+        paint.uniforms.tColor.value = buffers.color.texture;
+        paint.uniforms.texel.value.set(1 / source.width, 1 / source.height);
+        paint.uniforms.brushStrength.value = tier.brush;
+        source = buffers.paint;
+        pass(paint, source);
+        if (late.size) {
+          reveal();
+          hide(opaque);
+          scene.background = null;
+          shadow.autoUpdate = false;
+          const needsUpdate = shadow.needsUpdate;
+          shadow.needsUpdate = false;
+          try {
+            renderer.render(scene, camera);
+          } finally {
+            shadow.needsUpdate = needsUpdate;
+          }
+        }
+      }
+
+      finishFrame(tier, source, destination, face, level, renderer.toneMappingExposure);
+      if (shaderError) throw new Error(shaderError);
+    } catch (failure) {
+      error = failure;
+      failed = true;
+    } finally {
+      reveal();
+      aoBindings.tcAoActive.value = 0;
+      scene.background = background;
+      scene.overrideMaterial = null;
+      renderer.setClearColor(clearColor, clearAlpha);
+      renderer.autoClear = autoClear;
+      renderer.toneMapping = toneMapping;
+      renderer.debug.onShaderError = previousError;
+      shadow.enabled = shadowEnabled;
+      shadow.autoUpdate = shadowAuto;
+      renderer.setRenderTarget(destination, face, level);
+    }
+    if (error) {
+      releaseBuffers();
+      releaseMaterials();
+      console.warn('Cinematic rendering fell back to the scene pass.', shaderError || error.message);
+      if (!gl.isContextLost()) {
+        renderer.toneMapping = THREE.NeutralToneMapping;
+        try {
+          renderer.render(scene, camera);
+        } finally {
+          renderer.toneMapping = toneMapping;
+        }
+      }
+    }
+  }
+
+  return {
+    render,
+    setQualityTier(tier) {
+      if (Object.hasOwn(tiers, tier)) {
+        quality = tier;
+        scene.userData.tcQualityTier = quality;
+      }
+    },
+    setPhotoFilter(name) { if (filters.includes(name)) filter = filters.indexOf(name); },
+    setTiltShift(enabled, y = 0.54) {
+      tilt = !!enabled;
+      focusY = Number.isFinite(y) ? THREE.MathUtils.clamp(y, 0, 1) : 0.54;
+    },
+    resize(w, h) {
+      if (Number.isFinite(w) && Number.isFinite(h) && w > 0 && h > 0) layout = { w, h };
+      else layout = null;
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      pending = null;
+      delete scene.userData.tcPrepareSet;
+      releaseBuffers();
+      releaseMaterials();
+      for (const material of [depthPass, normal, ao, bilateral, paint, bright, finish]) material.dispose();
+      quadGeometry.dispose();
+      if (originalLight) {
+        const { light, position, target, size, map } = originalLight;
+        light.position.copy(position);
+        light.target.position.copy(target);
+        light.shadow.mapSize.copy(size);
+        if (light.shadow.map !== map) {
+          light.shadow.map?.dispose();
+          light.shadow.map = null;
+        }
+        shadow.needsUpdate = true;
+      }
+      shadow.enabled = originalShadow.enabled;
+      shadow.type = originalShadow.type;
+    },
+  };
+}

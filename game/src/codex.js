@@ -14,7 +14,11 @@ const STORAGE_KEY = 'tokencraft_v4_progress';
 const LEGACY_STORAGE_KEY = 'spark_hearth_v2_progress';
 
 // 确定性子词与汉字切词器（离线展示中英文切词差异与稳定 Token ID）
-const ZH_WORDS = ['词灵号', '城堡', '星火', '苹果', '红苹果', '手机', '宇航员', '月球', '地球', '加工炉', '门牌号', '位置', '炉温', '自回归', '拍照'];
+const ZH_WORDS = [
+  '词灵号', '城堡', '星火', '苹果', '红苹果', '果汁', '拿起', '手机',
+  '宇航员', '月球', '地球', '加工炉', '门牌号', '位置', '炉温', '自回归',
+  '拍照', '输入法', '线索', '主干道', '挡板', '淘汰线', '接力', '编号', '积木', '智能体', '算力',
+];
 const EN_PREFIXES = ['un', 're', 'pre', 'auto', 'sub', 'inter'];
 const EN_SUFFIXES = ['ing', 'tion', 'ment', 'craft', 'light', 'ness', 'able', 'ed', 'er', 'es', 's'];
 
@@ -300,32 +304,19 @@ export function createCodex({ els, getLang, getProMode, onOpenChange, onProgress
       const top2 = ranked.slice(0, 2);
       const topIds = new Set(top2.map(t => t.node.id));
 
-      const svgNS = 'http://www.w3.org/2000/svg';
-      const svg = document.createElementNS(svgNS, 'svg');
-      svg.setAttribute('viewBox', '0 0 100 100');
-      svg.setAttribute('preserveAspectRatio', 'none');
-      svg.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
-      const axX = document.createElementNS(svgNS, 'line');
-      axX.setAttribute('x1', '5'); axX.setAttribute('y1', '50'); axX.setAttribute('x2', '95'); axX.setAttribute('y2', '50');
-      axX.setAttribute('stroke', 'rgba(255,255,255,0.12)'); axX.setAttribute('stroke-width', '0.5');
-      const axY = document.createElementNS(svgNS, 'line');
-      axY.setAttribute('x1', '50'); axY.setAttribute('y1', '5'); axY.setAttribute('x2', '50'); axY.setAttribute('y2', '95');
-      axY.setAttribute('stroke', 'rgba(255,255,255,0.12)'); axY.setAttribute('stroke-width', '0.5');
-      svg.appendChild(axX);
-      svg.appendChild(axY);
-
+      const lineParts = [
+        '<line x1="5" y1="50" x2="95" y2="50" stroke="rgba(255,255,255,0.12)" stroke-width="0.5"/>',
+        '<line x1="50" y1="5" x2="50" y2="95" stroke="rgba(255,255,255,0.12)" stroke-width="0.5"/>',
+      ];
       top2.forEach(({ node }) => {
-        const line = document.createElementNS(svgNS, 'line');
-        line.setAttribute('x1', String(active.x));
-        line.setAttribute('y1', String(active.y));
-        line.setAttribute('x2', String(node.x));
-        line.setAttribute('y2', String(node.y));
-        line.setAttribute('stroke', '#ffd36a');
-        line.setAttribute('stroke-width', '1.2');
-        line.setAttribute('stroke-dasharray', '2.5 1.8');
-        svg.appendChild(line);
+        lineParts.push(
+          '<line x1="' + Number(active.x) + '" y1="' + Number(active.y) + '" x2="' + Number(node.x) + '" y2="' + Number(node.y) + '" stroke="#ffd36a" stroke-width="1.2" stroke-dasharray="2.5 1.8"/>'
+        );
       });
-      map.appendChild(svg);
+      const svgWrap = document.createElement('div');
+      svgWrap.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+      svgWrap.innerHTML = '<svg viewBox="0 0 100 100" preserveAspectRatio="none" style="width:100%;height:100%;display:block">' + lineParts.join('') + '</svg>';
+      map.appendChild(svgWrap);
 
       CODEX_EMBEDDING_NODES.forEach(node => {
         const isAct = node.id === active.id;
@@ -877,11 +868,15 @@ export function createCodex({ els, getLang, getProMode, onOpenChange, onProgress
     meta.appendChild(document.createTextNode(st.kidMetaphor));
     els.codexStage.appendChild(meta);
 
-    const form = document.createElement('div');
-    form.className = 'cx-formula';
-    form.style.cssText = 'padding:7px 11px;border-radius:10px;background:rgba(12,10,30,.72);border:1px solid rgba(168,146,255,.3);font-size:12.5px;color:#d6cdf4;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;margin-bottom:10px;overflow-x:auto';
-    form.textContent = (pro ? ('[' + st.proTerm + '] ') : (C.formulaLabel + ': ')) + st.proFormula;
-    els.codexStage.appendChild(form);
+    if (st.mechanism) {
+      const mech = document.createElement('div');
+      mech.className = 'cx-mechanism';
+      mech.style.cssText = 'padding:8px 12px;border-radius:11px;background:rgba(143,180,255,.09);border:1px solid rgba(143,180,255,.28);font-size:13.5px;line-height:1.5;color:#e9eefc;margin-bottom:10px';
+      const mechLabel = C.mechanismLabel || (getLang() === 'en' ? 'Mechanism over Magic' : '底层机制');
+      mech.innerHTML = '<strong style="color:#a9c6ff">' + mechLabel + ': </strong>';
+      mech.appendChild(document.createTextNode(st.mechanism));
+      els.codexStage.appendChild(mech);
+    }
 
     const labHeading = document.createElement('div');
     labHeading.style.cssText = 'font-size:12.5px;font-weight:800;letter-spacing:.08em;color:#ffcf8a;margin-bottom:6px';
@@ -901,10 +896,35 @@ export function createCodex({ els, getLang, getProMode, onOpenChange, onProgress
 
     const take = document.createElement('div');
     take.className = 'cx-takeaway';
-    take.style.cssText = 'padding:8px 12px;border-radius:12px;background:rgba(127,224,207,.1);border:1px solid rgba(127,224,207,.34);font-size:13.5px;line-height:1.5;color:#d8fff5';
+    take.style.cssText = 'padding:8px 12px;border-radius:12px;background:rgba(127,224,207,.1);border:1px solid rgba(127,224,207,.34);font-size:13.5px;line-height:1.5;color:#d8fff5;margin-bottom:8px';
     take.innerHTML = '<strong style="color:#9ff0c8">' + C.takeawayLabel + ': </strong>';
     take.appendChild(document.createTextNode(st.takeaway));
     els.codexStage.appendChild(take);
+
+    if (pro) {
+      const form = document.createElement('div');
+      form.className = 'cx-formula';
+      form.style.cssText = 'padding:7px 11px;border-radius:10px;background:rgba(12,10,30,.72);border:1px solid rgba(168,146,255,.3);font-size:12.5px;color:#d6cdf4;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;overflow-x:auto';
+      form.textContent = '[' + st.proTerm + '] ' + st.proFormula;
+      els.codexStage.appendChild(form);
+    } else {
+      const fold = document.createElement('details');
+      fold.className = 'cx-formula-fold';
+      fold.style.cssText = 'border-radius:10px;background:rgba(12,10,30,.58);border:1px solid rgba(168,146,255,.24);padding:6px 11px';
+      const sum = document.createElement('summary');
+      sum.style.cssText = 'cursor:pointer;font-size:12px;font-weight:700;color:#cfc4f4;user-select:none';
+      const foldTitle = C.formulaToggleLabel
+        ? C.formulaToggleLabel(st.proTerm)
+        : (C.formulaLabel + ' · ' + st.proTerm);
+      sum.textContent = foldTitle;
+      const form = document.createElement('div');
+      form.className = 'cx-formula';
+      form.style.cssText = 'margin-top:6px;padding-top:6px;border-top:1px solid rgba(168,146,255,.18);font-size:12.5px;color:#d6cdf4;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;overflow-x:auto';
+      form.textContent = st.proFormula;
+      fold.appendChild(sum);
+      fold.appendChild(form);
+      els.codexStage.appendChild(fold);
+    }
   }
 
   function selectStation(idx) {

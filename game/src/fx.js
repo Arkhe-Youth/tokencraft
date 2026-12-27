@@ -39,6 +39,33 @@ export function createFx(scene, max = 520, { worldSpace = false, blending = THRE
         vec2 p = (gl_PointCoord - 0.5) * 2.0;
         float d = length(p);
         if (d > 1.0) discard;
+        if (vStyle > 4.5) {
+          float b1 = length(p * vec2(1.05, 1.18) + vec2(-0.18, 0.14));
+          float b2 = length(p * vec2(1.18, 1.06) + vec2(0.24, -0.08));
+          float b3 = length(p * vec2(1.12, 1.12) + vec2(0.02, -0.22));
+          float lobe = min(b1, min(b2, b3));
+          float mask = 1.0 - smoothstep(0.32, 0.96, lobe);
+          float rim = smoothstep(0.36, 0.88, lobe);
+          vec3 sootCol = mix(vColor * 0.72, vColor + vec3(0.22, 0.08, 0.14), rim * 0.65);
+          gl_FragColor = vec4(sootCol, mask * vAlpha * 0.84);
+          return;
+        }
+        if (vStyle > 3.5) {
+          float b1 = length(p * vec2(1.04, 1.16) + vec2(-0.16, 0.12));
+          float b2 = length(p * vec2(1.16, 1.08) + vec2(0.22, 0.04));
+          float b3 = length(p * vec2(1.08, 1.14) + vec2(0.0, -0.18));
+          float lobe = min(b1, min(b2, b3));
+          float mask = 1.0 - smoothstep(0.34, 0.96, lobe);
+          vec3 nrm = normalize(vec3(p.x, -p.y, sqrt(max(0.05, 1.0 - min(1.0, d * d)))));
+          float sun = dot(nrm, normalize(vec3(0.42, 0.78, 0.46))) * 0.5 + 0.5;
+          float rim = pow(1.0 - nrm.z, 2.1);
+          vec3 shadowTint = vec3(0.56, 0.65, 0.78);
+          vec3 litTint = vec3(1.0, 0.98, 0.94);
+          vec3 steamCol = mix(shadowTint, litTint, smoothstep(0.22, 0.88, sun)) * vColor;
+          steamCol += vec3(0.22, 0.15, 0.06) * rim;
+          gl_FragColor = vec4(steamCol, mask * vAlpha * 0.68);
+          return;
+        }
         if (vStyle > 2.5) {
           vec2 q = abs(p);
           float rays = exp(-min(q.x, q.y) * 29.0) * pow(1.0 - d, 1.7);
@@ -76,6 +103,7 @@ export function createFx(scene, max = 520, { worldSpace = false, blending = THRE
   const parts = new Array(max);
   for (let i = 0; i < max; i++) parts[i] = { life: 0 };
   let cursor = 0;
+  let suspendedVisible = null;
   const tmp = new THREE.Color();
 
   function burst(p, colorHex, count = 18, opts = {}) {
@@ -85,7 +113,12 @@ export function createFx(scene, max = 520, { worldSpace = false, blending = THRE
     }, opts);
     // 第 2 个参数可以是单个色值，也可以是色板数组（app.js 一直传数组）
     const palette = o.colors || (Array.isArray(colorHex) ? colorHex : [colorHex]);
-    const paint = o.style === 'dust' ? 1 : o.style === 'seed' ? 2 : o.style === 'spark' ? 3 : 0;
+    const paint = o.style === 'dust' ? 1
+      : o.style === 'seed' ? 2
+      : o.style === 'spark' ? 3
+      : o.style === 'steam' ? 4
+      : o.style === 'soot' ? 5
+      : 0;
     const ringRotation = o.ring ? Math.random() * Math.PI * 2 : 0;
     for (let n = 0; n < count; n++) {
       const i = cursor; cursor = (cursor + 1) % max;
@@ -104,7 +137,7 @@ export function createFx(scene, max = 520, { worldSpace = false, blending = THRE
       pt.life = o.life * (0.6 + Math.random() * 0.7);
       pt.maxLife = pt.life;
       pt.size0 = o.size * (0.6 + Math.random() * 0.8);
-      pt.size1 = pt.size0 * (paint === 1 ? 2.5 : paint === 2 ? 0.85 : 0.25);
+      pt.size1 = pt.size0 * (paint === 1 || paint === 4 || paint === 5 ? 2.45 : paint === 2 ? 0.85 : 0.25);
       pt.gravity = o.gravity;
       pt.drag = o.drag;
       const gain = paint ? 1 : 1.2;
@@ -125,6 +158,7 @@ export function createFx(scene, max = 520, { worldSpace = false, blending = THRE
   }
 
   function update(dt) {
+    if (suspendedVisible !== null || !Number.isFinite(dt) || dt < 0) return;
     worldFx.update(dt);
     let alive = false;
     for (let i = 0; i < max; i++) {
@@ -163,13 +197,119 @@ export function createFx(scene, max = 520, { worldSpace = false, blending = THRE
     }
     cursor = 0;
     points.visible = false;
+    if (suspendedVisible !== null) suspendedVisible = false;
     geo.attributes.position.needsUpdate = true;
     geo.attributes.aAlpha.needsUpdate = true;
     geo.attributes.aSize.needsUpdate = true;
   }
 
-  const { shockwave, lightningArc, petalBurst, triggerShake, sampleShake } = worldFx;
-  return { burst, organBurst, update, clear, points, shockwave, lightningArc, petalBurst, triggerShake, sampleShake };
+  function setSuspended(value) {
+    if (Boolean(value) === (suspendedVisible !== null)) return;
+    worldFx.root.visible = !value;
+    if (value) {
+      suspendedVisible = points.visible;
+      points.visible = false;
+    } else {
+      points.visible = suspendedVisible;
+      suspendedVisible = null;
+    }
+  }
+
+  const { shockwave, lightningArc, petalBurst, triggerShake } = worldFx;
+  function sampleShake(dt, out) {
+    return suspendedVisible === null ? worldFx.sampleShake(dt, out) : out.set(0, 0, 0);
+  }
+  return { burst, organBurst, update, clear, points, shockwave, lightningArc, petalBurst, triggerShake, sampleShake, setSuspended };
+}
+
+// Absolute age lets a seek reconstruct the same steam and embers as playback.
+export function createCinemaParticles(parent) {
+  const capacity = 192;
+  const geometry = new THREE.BufferGeometry();
+  const position = new THREE.BufferAttribute(new Float32Array(capacity * 3), 3).setUsage(THREE.DynamicDrawUsage);
+  const color = position.clone();
+  const details = position.clone();
+  geometry.setAttribute('position', position);
+  geometry.setAttribute('aColor', color);
+  geometry.setAttribute('aDetails', details);
+  const material = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { uHeight: { value: 720 } },
+    vertexShader: `
+      attribute vec3 aColor;
+      attribute vec3 aDetails;
+      uniform float uHeight;
+      varying vec3 vPaint;
+      varying vec2 vDetails;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = clamp(aDetails.x * uHeight * projectionMatrix[1][1] / max(2.0 * -mv.z, 0.1), 1.0, 160.0);
+        vPaint = aColor;
+        vDetails = aDetails.yz;
+      }`,
+    fragmentShader: `
+      varying vec3 vPaint;
+      varying vec2 vDetails;
+      void main() {
+        vec2 p = (gl_PointCoord - 0.5) * 2.0;
+        float r = length(p);
+        if (r > 1.0) discard;
+        float spark = pow(max(0.0, 1.0 - r), 2.0) + 0.28 * exp(-20.0 * r * r);
+        float b1 = length(p * vec2(1.06, 1.15) + vec2(-0.14, 0.12));
+        float b2 = length(p * vec2(1.15, 1.06) + vec2(0.18, -0.06));
+        float lobe = min(r * 0.95, min(b1, b2));
+        float cloud = 1.0 - smoothstep(0.16, 0.98, lobe);
+        vec3 nrm = normalize(vec3(p.x, -p.y, sqrt(max(0.04, 1.0 - r * r))));
+        float sun = dot(nrm, normalize(vec3(0.42, 0.78, 0.45))) * 0.5 + 0.5;
+        vec3 cloudCol = mix(vPaint * vec3(0.66, 0.73, 0.86), vPaint * vec3(1.04, 1.01, 0.96), smoothstep(0.2, 0.88, sun));
+        cloudCol += vec3(0.16, 0.11, 0.04) * pow(1.0 - nrm.z, 2.2);
+        vec3 finalPaint = mix(vPaint, cloudCol, vDetails.y);
+        gl_FragColor = vec4(finalPaint, vDetails.x * mix(spark, cloud, vDetails.y));
+        #include <colorspace_fragment>
+      }`,
+    toneMapped: false,
+  });
+  const particles = new THREE.Points(geometry, material);
+  particles.frustumCulled = false;
+  particles.renderOrder = 6;
+  particles.visible = false;
+  const viewport = new THREE.Vector4();
+  particles.onBeforeRender = renderer => {
+    material.uniforms.uHeight.value = renderer.getCurrentViewport(viewport).w;
+  };
+  parent.add(particles);
+  const tint = new THREE.Color();
+  let used = 0;
+
+  function emit(origin, age, { color: hex, count, duration, distance, size, smoke = false, direction }) {
+    tint.setHex(hex);
+    for (let i = 0; i < count && used < capacity; i++) {
+      const progress = (age - 0.36 * duration * i / count) / duration;
+      if (progress < 0 || progress >= 1) continue;
+      const angle = i * 2.39996;
+      const travel = distance * progress * (0.50 + (i % 7) * 0.082);
+      position.setXYZ(used,
+        origin.x + travel * (direction.x + 0.37 * Math.cos(angle)),
+        origin.y + travel * (direction.y + 0.52 * Math.sin(angle)) + (smoke ? travel * progress * 0.7 : -travel * progress * 0.3),
+        origin.z + travel * (direction.z + 0.28 * Math.sin(angle * 2)));
+      color.setXYZ(used, tint.r, tint.g, tint.b);
+      details.setXYZ(used, size * (smoke ? 0.65 + 1.55 * progress : 1 - 0.74 * progress),
+        Math.min(1, progress * 14) * (1 - progress) ** (smoke ? 1.3 : 0.85) * (smoke ? 0.61 : 1), +smoke);
+      used++;
+    }
+  }
+
+  return {
+    reset() { used = 0; },
+    emit,
+    commit() {
+      geometry.setDrawRange(0, used);
+      particles.visible = used > 0;
+      if (!used) return;
+      position.needsUpdate = color.needsUpdate = details.needsUpdate = true;
+    },
+  };
 }
 
 function createWorldEffects(scene) {
@@ -571,7 +711,7 @@ function createWorldEffects(scene) {
     shakeLife = shakeDuration = shakeStrength = shakePhase = 0;
   }
 
-  return { shockwave, lightningArc, petalBurst, triggerShake, sampleShake, update, clear };
+  return { root, shockwave, lightningArc, petalBurst, triggerShake, sampleShake, update, clear };
 }
 
 // A single instanced silhouette per flock. The wing tips flex in the shader.

@@ -1,0 +1,638 @@
+/* TokenCraft v6.0 · Pure Wallpaper Photo Mode & 3:4 Tarot Collector Card Studio */
+
+.tc-photo-root {
+  position: fixed;
+  inset: 0;
+  z-index: 48;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1), visibility 240ms ease;
+  font-family: var(--sans, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif);
+  color: var(--ink, #f7efdd);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.tc-photo-root.is-open {
+  opacity: 1;
+  visibility: visible;
+}
+
+/* Live optical filter preview overlays (non-blocking so 3D camera drag/zoom works freely) */
+.tc-photo-fx-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: opacity 260ms ease, background 260ms ease;
+}
+
+.tc-photo-root[data-filter="none"] .tc-photo-fx-layer {
+  background: radial-gradient(ellipse at 50% 50%, rgba(0, 0, 0, 0) 62%, rgba(8, 7, 22, 0.28) 100%);
+}
+
+.tc-photo-root[data-filter="dawn"] .tc-photo-fx-layer {
+  background:
+    radial-gradient(circle at 24% 18%, rgba(255, 206, 126, 0.22), rgba(255, 146, 72, 0.06) 46%, transparent 72%),
+    radial-gradient(ellipse at 50% 50%, rgba(255, 198, 128, 0.04) 52%, rgba(32, 16, 28, 0.38) 100%);
+}
+
+.tc-photo-root[data-filter="aurora"] .tc-photo-fx-layer {
+  background:
+    linear-gradient(165deg, rgba(84, 240, 204, 0.14) 0%, rgba(132, 110, 246, 0.10) 38%, transparent 68%),
+    radial-gradient(ellipse at 50% 52%, rgba(18, 36, 58, 0.04) 52%, rgba(7, 9, 28, 0.44) 100%);
+}
+
+.tc-photo-root[data-filter="tiltshift"] .tc-photo-fx-layer {
+  background: radial-gradient(ellipse at 50% 50%, rgba(0, 0, 0, 0) 56%, rgba(8, 7, 22, 0.34) 100%);
+}
+
+.tc-photo-tilt-top,
+.tc-photo-tilt-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 240ms ease;
+}
+
+.tc-photo-tilt-top {
+  top: 0;
+  height: 25%;
+  backdrop-filter: blur(5px) saturate(1.12);
+  -webkit-backdrop-filter: blur(5px) saturate(1.12);
+  mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.95) 0%, rgba(0, 0, 0, 0.45) 58%, transparent 100%);
+  -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.95) 0%, rgba(0, 0, 0, 0.45) 58%, transparent 100%);
+}
+
+.tc-photo-tilt-bottom {
+  bottom: 0;
+  height: 26%;
+  backdrop-filter: blur(5px) saturate(1.12);
+  -webkit-backdrop-filter: blur(5px) saturate(1.12);
+  mask-image: linear-gradient(0deg, rgba(0, 0, 0, 0.95) 0%, rgba(0, 0, 0, 0.45) 58%, transparent 100%);
+  -webkit-mask-image: linear-gradient(0deg, rgba(0, 0, 0, 0.95) 0%, rgba(0, 0, 0, 0.45) 58%, transparent 100%);
+}
+
+.tc-photo-root[data-filter="tiltshift"] .tc-photo-tilt-top,
+.tc-photo-root[data-filter="tiltshift"] .tc-photo-tilt-bottom {
+  opacity: 1;
+}
+
+/* Viewfinder crop guide & matte masks */
+.tc-photo-frame {
+  position: absolute;
+  border: 1px solid rgba(255, 222, 162, 0.42);
+  box-shadow: 0 0 0 9999px rgba(6, 6, 18, 0.46), inset 0 0 0 1px rgba(255, 246, 224, 0.08);
+  pointer-events: none;
+  transition: left 220ms cubic-bezier(0.22, 1, 0.36, 1), top 220ms cubic-bezier(0.22, 1, 0.36, 1), width 220ms cubic-bezier(0.22, 1, 0.36, 1), height 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tc-vf-grid-h1,
+.tc-vf-grid-h2,
+.tc-vf-grid-v1,
+.tc-vf-grid-v2 {
+  position: absolute;
+  background: rgba(255, 224, 168, 0.16);
+  pointer-events: none;
+}
+
+.tc-vf-grid-h1 { left: 0; right: 0; top: 38.2%; height: 1px; }
+.tc-vf-grid-h2 { left: 0; right: 0; top: 61.8%; height: 1px; }
+.tc-vf-grid-v1 { top: 0; bottom: 0; left: 38.2%; width: 1px; }
+.tc-vf-grid-v2 { top: 0; bottom: 0; left: 61.8%; width: 1px; }
+
+.tc-vf-center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.tc-vf-center::before,
+.tc-vf-center::after {
+  content: "";
+  position: absolute;
+  background: rgba(255, 228, 174, 0.36);
+}
+
+.tc-vf-center::before { left: 8px; top: 2px; width: 1px; height: 14px; }
+.tc-vf-center::after { top: 8px; left: 2px; height: 1px; width: 14px; }
+
+.tc-vf-corner {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-color: rgba(255, 220, 148, 0.88);
+  border-style: solid;
+  pointer-events: none;
+}
+
+.tc-vf-corner.tl { top: -1px; left: -1px; border-width: 2px 0 0 2px; }
+.tc-vf-corner.tr { top: -1px; right: -1px; border-width: 2px 2px 0 0; }
+.tc-vf-corner.bl { bottom: -1px; left: -1px; border-width: 0 0 2px 2px; }
+.tc-vf-corner.br { bottom: -1px; right: -1px; border-width: 0 2px 2px 0; }
+
+.tc-vf-badge {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(12, 11, 30, 0.56);
+  border: 1px solid rgba(255, 218, 150, 0.32);
+  color: rgba(255, 236, 198, 0.9);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+/* Top subtle hint & exit pill */
+.tc-photo-top {
+  position: absolute;
+  top: calc(14px + env(safe-area-inset-top, 0px));
+  left: 18px;
+  right: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.tc-photo-hint {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(15, 14, 36, 0.66);
+  border: 1px solid rgba(255, 214, 144, 0.28);
+  color: #f4e6cb;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 6px 20px rgba(4, 3, 14, 0.32);
+}
+
+.tc-photo-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.tc-photo-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 214, 145, 0.42);
+  background: linear-gradient(180deg, rgba(38, 32, 72, 0.86), rgba(18, 16, 40, 0.88));
+  color: #fff0d2;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 210, 0.16), 0 6px 18px rgba(5, 4, 18, 0.36);
+  transition: transform 180ms ease, border-color 180ms ease, background 180ms ease;
+}
+
+.tc-photo-pill-btn:hover {
+  border-color: rgba(255, 228, 174, 0.86);
+  background: linear-gradient(180deg, rgba(54, 45, 96, 0.94), rgba(26, 22, 56, 0.94));
+  transform: translateY(-1px);
+}
+
+.tc-photo-pill-btn:active {
+  transform: translateY(1px) scale(0.96);
+}
+
+.tc-photo-pill-btn.gold {
+  border-color: rgba(255, 220, 148, 0.76);
+  background: linear-gradient(180deg, rgba(92, 62, 26, 0.9), rgba(48, 31, 16, 0.92));
+  color: #ffe7ad;
+}
+
+/* Bottom floating camera viewfinder control dock */
+.tc-photo-bar {
+  position: absolute;
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%) translateY(14px);
+  max-width: calc(100vw - 24px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 16px;
+  border-radius: var(--radius);
+  background: var(--glass);
+  border: 1px solid var(--brass);
+  box-shadow: var(--edge), var(--lift);
+  backdrop-filter: var(--blur);
+  -webkit-backdrop-filter: var(--blur);
+  pointer-events: auto;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tc-photo-root.is-open .tc-photo-bar {
+  transform: translateX(-50%) translateY(0);
+}
+
+.tc-photo-group {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px;
+  border-radius: 14px;
+  background: rgba(8, 7, 22, 0.46);
+  border: 1px solid rgba(255, 222, 166, 0.12);
+}
+
+.tc-photo-group-label {
+  padding: 0 7px 0 9px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: rgba(255, 214, 146, 0.78);
+  white-space: nowrap;
+}
+
+.tc-photo-chip {
+  border: 1px solid transparent;
+  background: transparent;
+  color: #dcd5ee;
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 150ms ease, color 150ms ease, border-color 150ms ease, transform 150ms ease;
+}
+
+.tc-photo-chip:hover {
+  color: #fff3da;
+  background: rgba(255, 220, 155, 0.1);
+}
+
+.tc-photo-chip.is-active {
+  background: linear-gradient(180deg, rgba(255, 214, 130, 0.26), rgba(214, 142, 56, 0.22));
+  border-color: rgba(255, 218, 146, 0.72);
+  color: #ffe8b3;
+  box-shadow: 0 2px 10px rgba(255, 174, 72, 0.18);
+}
+
+.tc-photo-divider {
+  width: 1px;
+  height: 30px;
+  background: linear-gradient(180deg, transparent, rgba(255, 216, 150, 0.34), transparent);
+  flex: 0 0 auto;
+}
+
+/* Circular Brass Shutter Button */
+.tc-shutter-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.tc-shutter-btn {
+  position: relative;
+  width: 54px;
+  height: 54px;
+  padding: 0;
+  border-radius: 50%;
+  border: 2px solid #ffe6ac;
+  background: radial-gradient(circle at 35% 28%, #fff4cf 0%, #f6c46a 46%, #c57e28 88%, #8f5312 100%);
+  color: #2d1806;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow:
+    0 0 0 4px rgba(255, 212, 132, 0.2),
+    inset 0 2px 3px rgba(255, 255, 255, 0.75),
+    inset 0 -3px 6px rgba(102, 48, 6, 0.5),
+    0 8px 22px rgba(255, 158, 56, 0.44);
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 180ms ease;
+}
+
+.tc-shutter-btn:hover {
+  transform: scale(1.06);
+  box-shadow:
+    0 0 0 5px rgba(255, 222, 154, 0.32),
+    inset 0 2px 4px rgba(255, 255, 255, 0.85),
+    0 10px 28px rgba(255, 174, 72, 0.62);
+}
+
+.tc-shutter-btn:active {
+  transform: scale(0.92);
+}
+
+.tc-shutter-btn:focus-visible,
+.tc-photo-chip:focus-visible,
+.tc-photo-pill-btn:focus-visible,
+.tc-share-action-btn:focus-visible {
+  outline: 2px solid #ffe4a3;
+  outline-offset: 2px;
+}
+
+/* Soft camera flash feedback */
+.tc-photo-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: radial-gradient(circle at 50% 50%, #fffdf7 0%, #ffeacc 100%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.tc-photo-flash.is-flashing {
+  opacity: 0.86;
+  transition: none;
+}
+
+/* Captured Wallpaper Preview & Tarot Collector Modal */
+.tc-photo-preview-modal,
+.tc-tarot-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(6, 5, 18, 0.78);
+  backdrop-filter: blur(12px) saturate(1.2);
+  -webkit-backdrop-filter: blur(12px) saturate(1.2);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 220ms ease, visibility 220ms ease;
+}
+
+.tc-photo-preview-modal.is-open,
+.tc-tarot-modal.is-open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.tc-share-dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(860px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  padding: 18px 22px 20px;
+  border-radius: var(--radius);
+  background: var(--glass-solid);
+  border: 1px solid var(--brass);
+  box-shadow: var(--edge), var(--lift-big);
+  color: var(--ink);
+}
+
+.tc-tarot-modal .tc-share-dialog {
+  width: min(560px, 100%);
+}
+
+.tc-share-dialog-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.tc-share-title-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tc-share-kicker {
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #ffd37f;
+  text-transform: uppercase;
+}
+
+.tc-share-heading {
+  margin: 0;
+  font-size: 20px;
+  font: var(--weight) 20px/1.3 var(--serif);
+  color: var(--vellum);
+  letter-spacing: 0.03em;
+}
+
+.tc-share-close-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 214, 145, 0.36);
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffe8be;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 160ms ease, transform 160ms ease;
+}
+
+.tc-share-close-btn:hover {
+  background: rgba(255, 180, 90, 0.2);
+  transform: scale(1.05);
+}
+
+.tc-share-stage {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  border-radius: 18px;
+  background: radial-gradient(circle at 50% 45%, rgba(62, 48, 98, 0.34), rgba(8, 7, 20, 0.72));
+  border: 1px solid rgba(255, 218, 152, 0.2);
+  perspective: 1100px;
+}
+
+.tc-share-img {
+  display: block;
+  max-width: 100%;
+  max-height: min(62dvh, 620px);
+  width: auto;
+  height: auto;
+  border-radius: 12px;
+  box-shadow: 0 14px 42px rgba(2, 2, 10, 0.68), 0 0 0 1px rgba(255, 222, 160, 0.32);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tc-tarot-card-tilt {
+  position: relative;
+  display: inline-flex;
+  border-radius: 14px;
+  transform-style: preserve-3d;
+  transition: transform 160ms ease-out;
+}
+
+.tc-tarot-sheen {
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+  pointer-events: none;
+  background: linear-gradient(125deg, rgba(255, 255, 255, 0) 30%, rgba(255, 232, 176, 0.16) 48%, rgba(255, 255, 255, 0) 66%);
+  mix-blend-mode: screen;
+}
+
+.tc-share-meta {
+  margin-top: 10px;
+  font-size: 12.5px;
+  color: #cdc5e4;
+  text-align: center;
+  letter-spacing: 0.03em;
+}
+
+.tc-share-actions {
+  margin-top: 14px;
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+.tc-share-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 20px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 214, 146, 0.45);
+  background: linear-gradient(180deg, rgba(50, 42, 90, 0.9), rgba(25, 21, 52, 0.92));
+  color: #fff2d6;
+  font-size: 14.5px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 180ms ease, border-color 180ms ease;
+}
+
+.tc-share-action-btn:hover {
+  border-color: rgba(255, 232, 182, 0.88);
+  transform: translateY(-1px);
+}
+
+.tc-share-action-btn:active {
+  transform: translateY(1px) scale(0.97);
+}
+
+.tc-share-action-btn.primary {
+  background: linear-gradient(180deg, #ffe394 0%, #ffb752 54%, #eb8630 100%);
+  color: #2b1506;
+  border-color: rgba(255, 246, 216, 0.92);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 3px 0 #9d4a16, 0 10px 26px rgba(255, 144, 48, 0.36);
+}
+
+.tc-share-toast {
+  margin-top: 8px;
+  min-height: 19px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #8ff2cf;
+  text-align: center;
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+.tc-share-toast.is-visible {
+  opacity: 1;
+}
+
+@media (max-width: 920px) {
+  .tc-photo-bar {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    padding: 10px 12px;
+    width: calc(100vw - 20px);
+    border-radius: var(--radius);
+  }
+  .tc-photo-divider {
+    display: none;
+  }
+  .tc-photo-group {
+    overflow-x: auto;
+    max-width: 100%;
+  }
+  .tc-photo-hint {
+    display: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .tc-photo-chip {
+    padding: 5px 8px;
+    font-size: 11.5px;
+  }
+  .tc-photo-group-label {
+    display: none;
+  }
+  .tc-shutter-btn {
+    width: 48px;
+    height: 48px;
+  }
+  .tc-share-dialog {
+    padding: 14px 14px 16px;
+    border-radius: 20px;
+  }
+  .tc-share-heading {
+    font-size: 17px;
+  }
+}
+
+.tc-photo-hint,.tc-photo-pill-btn,.tc-photo-pill-btn.gold,.tc-share-close-btn{
+  background:var(--glass);border:1px solid var(--brass);border-radius:var(--button-radius);box-shadow:var(--edge),var(--lift)}
+.tc-photo-top-actions{margin-left:auto}
+.tc-photo-chip,.tc-share-action-btn,.tc-photo-pill-btn{font-weight:var(--weight);min-height:38px;border-radius:var(--button-radius)}
+.tc-photo-chip:not(.active){color:var(--ink)}
+.tc-share-close-btn{min-width:40px;height:40px}
+:is(.tc-photo-root,.tc-share-dialog) button:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+:is(.tc-photo-root,.tc-share-dialog) button:active{transform:scale(.96)}
+@media(max-width:520px){
+  .tc-photo-bar{padding:6px;gap:5px}
+  .tc-photo-chip{padding:4px 7px;font-size:12px}
+  .tc-photo-group{flex-wrap:wrap;justify-content:center}
+}
+@media (prefers-reduced-motion: reduce) {
+  .tc-photo-root,
+  .tc-photo-frame,
+  .tc-photo-bar,
+  .tc-shutter-btn,
+  .tc-photo-preview-modal,
+  .tc-tarot-modal,
+  .tc-tarot-card-tilt {
+    transition: none !important;
+  }
+}

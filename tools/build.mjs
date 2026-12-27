@@ -7,10 +7,16 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const cliArgs = process.argv.slice(2);
 let buildPages = false;
+let customOutArg = null;
 let rootArg = null;
-for (const arg of cliArgs) {
+for (let i = 0; i < cliArgs.length; i++) {
+  const arg = cliArgs[i];
   if (arg === '--pages') {
     buildPages = true;
+  } else if (arg === '--out' && cliArgs[i + 1]) {
+    customOutArg = cliArgs[++i];
+  } else if (arg.startsWith('--out=')) {
+    customOutArg = arg.slice('--out='.length);
   } else if (!arg.startsWith('-')) {
     rootArg = arg;
   }
@@ -29,7 +35,7 @@ const PAGES_JSON_LD = {
   name: 'TokenCraft: Voyage of the Word-Ship',
   alternateName: '词灵号：玩懂大模型',
   description:
-    'Interactive 3D WebGL game and causal engineering workbench for learning Large Language Models across 6 research islands, 3 adaptive age/depth tiers (9-11, 12-15, 16+ Deep Learning), a Night-Shift Blind-Box Clinic, and a 5-Slot Agent Forge. Bilingual EN/ZH, MIT licensed, runs offline.',
+    'Interactive 3D WebGL2 game and causal LLM engineering adventure featuring an 84-second 11-shot narrative opening film, a living steam airship with spark spirit Gudu, 7 floating miniature 3D dioramas, 18 zero-fake-damage spirit cards wired to real causal kernels, 5 Night-Shift Boss turn-based card duels, a 5-Slot Agent Forge, P-key pure wallpaper Photo Mode, and 1200x1600 destined Tarot collector card export across 3 adaptive depth tiers (9-11, 12-15, 16+ PyTorch). Bilingual EN/ZH, MIT licensed, runs 100% offline.',
   url: PAGES_BASE_URL,
   image: OG_IMAGE_URL,
   codeRepository: REPO_URL,
@@ -37,9 +43,9 @@ const PAGES_JSON_LD = {
   isAccessibleForFree: true,
   inLanguage: ['en', 'zh-CN'],
   applicationCategory: 'EducationalApplication',
-  genre: ['Educational', '3D Interactive Simulation', 'AI Engineering Lab'],
+  genre: ['Educational', '3D Interactive Simulation', 'Deckbuilding Strategy', 'AI Engineering Lab'],
   operatingSystem: 'Any (WebGL2 Browser)',
-  softwareVersion: '5.0.0',
+  softwareVersion: '6.0.0',
   offers: {
     '@type': 'Offer',
     price: '0',
@@ -50,18 +56,18 @@ const PAGES_JSON_LD = {
 const PAGES_META_BLOCK = [
   `<link rel="canonical" href="${PAGES_BASE_URL}">`,
   `<link rel="alternate" type="text/plain" title="LLMs Context" href="./llms.txt">`,
-  `<meta name="description" content="TokenCraft (词灵号：玩懂大模型) is a free MIT-licensed 3D WebGL game covering Transformer next-token prediction, SFT/DPO alignment, KV Cache & RAG, RLVR test-time compute, MCP tool guards, Sparse MoE & distillation, blind-box debugging, and a 5-slot Agent Forge across 3 learning tiers.">`,
+  `<meta name="description" content="TokenCraft v6.0 (词灵号：玩懂大模型) is a free MIT-licensed 3D WebGL2 game featuring an 84s 11-shot narrative film, living steam ship & spark spirit Gudu, 7 floating miniature dioramas, 18 causal-kernel spirit cards, 5 Night-Shift Boss card duels, 5-slot Agent Forge, P-key Photo Mode, and 1200x1600 Tarot collector cards.">`,
   `<meta property="og:type" content="website">`,
-  `<meta property="og:title" content="TokenCraft | 词灵号：玩懂大模型 · 3D Interactive LLM & Agent Workbench">`,
-  `<meta property="og:description" content="Pilot the 3D steam rail-ship TokenCraft across 6 research islands, upgrade 6 mechanical LLM organs, diagnose blind-box failures, and build custom agents offline in EN/ZH.">`,
+  `<meta property="og:title" content="TokenCraft v6.0 | 词灵号：玩懂大模型 · 3D LLM Deckbuilding & Causal Adventure">`,
+  `<meta property="og:description" content="Experience the 84s 11-shot opening film, sail with Gudu across 7 floating 3D dioramas, cast 18 zero-fake-damage LLM spirit cards in 5 Boss duels, and mint 1200x1600 Tarot cards offline.">`,
   `<meta property="og:url" content="${PAGES_BASE_URL}">`,
   `<meta property="og:image" content="${OG_IMAGE_URL}">`,
   `<meta property="og:image:width" content="1280">`,
   `<meta property="og:image:height" content="640">`,
-  `<meta property="og:image:alt" content="TokenCraft 3D WebGL interactive LLM and Agent learning game">`,
+  `<meta property="og:image:alt" content="TokenCraft v6.0 3D WebGL2 interactive LLM deckbuilding and causal engineering adventure">`,
   `<meta name="twitter:card" content="summary_large_image">`,
-  `<meta name="twitter:title" content="TokenCraft | 词灵号：玩懂大模型 · 3D Interactive LLM Game">`,
-  `<meta name="twitter:description" content="6 causal LLM islands, 3 adaptive tiers (9-11 / 12-15 / 16+ PyTorch), blind-box clinic, and 5-slot Agent Forge in one offline HTML file.">`,
+  `<meta name="twitter:title" content="TokenCraft v6.0 | 词灵号：玩懂大模型 · 3D Interactive LLM Game">`,
+  `<meta name="twitter:description" content="84s 11-shot film, 7 floating 3D dioramas, 18 causal spirit cards, 5 Night-Shift Boss duels, P-key wallpaper studio, and 1200x1600 Tarot cards in one offline HTML file.">`,
   `<meta name="twitter:image" content="${OG_IMAGE_URL}">`,
   `<script type="application/ld+json">${JSON.stringify(PAGES_JSON_LD)}</script>`,
 ].join('\n');
@@ -168,6 +174,8 @@ function runHygieneCheck(html, outFile, { allowPagesMeta = false } = {}) {
     /\u4e0d\u5916\u53d1/i,
     /\b\u006d\u0061\u0072\u0069\u006f\b/i,
     /\b\u006e\u0069\u006e\u0074\u0065\u006e\u0064\u006f\b/i,
+    /\u5c0f\u738b\u5b50/i,
+    /\b\u0070\u0065\u0074\u0069\u0074\s*\u0070\u0072\u0069\u006e\u0063\u0065\b/i,
   ];
   const ipHits = [];
   for (const rx of ipPatterns) {
@@ -204,17 +212,26 @@ try {
   if (res.status !== 0) process.exit(res.status ?? 1);
 
   const js = readFileSync(bundle, 'utf8').replace(/<\/script/gi, '<\\/script');
-  const css = readFileSync(path.join(root, 'game/src/styles.css'), 'utf8');
+  const cssParts = [readFileSync(path.join(root, 'game/src/styles.css'), 'utf8')];
+  for (const optCssRel of ['game/src/cards/card-styles.css', 'game/src/share/share-styles.css']) {
+    const optCssPath = path.join(root, optCssRel);
+    if (existsSync(optCssPath)) {
+      cssParts.push(readFileSync(optCssPath, 'utf8'));
+    }
+  }
+  const css = cssParts.join('\n');
   const tpl = readFileSync(path.join(root, 'game/src/index.template.html'), 'utf8');
   if (!tpl.includes('/*__CSS__*/') || !tpl.includes('/*__JS__*/')) {
     throw new Error('template placeholders missing');
   }
   const html = tpl.split('/*__CSS__*/').join(css).split('/*__JS__*/').join(js);
-  const out = path.join(root, 'game/index.html');
+  const out = customOutArg ? path.resolve(customOutArg) : path.join(root, 'game/index.html');
+  mkdirSync(path.dirname(out), { recursive: true });
   runHygieneCheck(html, out, { allowPagesMeta: false });
   writeFileSync(out, html);
+  const displayOut = out.startsWith(root + path.sep) ? path.relative(root, out) : out;
   console.log(
-    'built ' + path.relative(root, out) + ': ' +
+    'built ' + displayOut + ': ' +
     (Buffer.byteLength(html) / 1024).toFixed(1) + ' KiB (js ' +
     (Buffer.byteLength(js) / 1024).toFixed(1) + ' KiB) [hygiene PASS]'
   );
