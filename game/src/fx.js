@@ -39,6 +39,13 @@ export function createFx(scene, max = 520, { worldSpace = false, blending = THRE
         vec2 p = (gl_PointCoord - 0.5) * 2.0;
         float d = length(p);
         if (d > 1.0) discard;
+        if (vStyle > 2.5) {
+          vec2 q = abs(p);
+          float rays = exp(-min(q.x, q.y) * 29.0) * pow(1.0 - d, 1.7);
+          float core = exp(-d * d * 21.0);
+          gl_FragColor = vec4(vColor + core * 0.24, (rays * 0.65 + core * 0.5) * vAlpha);
+          return;
+        }
         if (vStyle > 1.5) {
           float silk = max(0.0, 1.0 - length(p * vec2(0.95, 1.35) + vec2(0.0, 0.24)));
           float stem = (1.0 - smoothstep(0.02, 0.12, abs(p.x - 0.19 * p.y))) * smoothstep(-0.2, 0.15, p.y);
@@ -71,23 +78,25 @@ export function createFx(scene, max = 520, { worldSpace = false, blending = THRE
   const tmp = new THREE.Color();
 
   function burst(p, colorHex, count = 18, opts = {}) {
+    if (max === 0) return;
     const o = Object.assign({
       speed: 4, up: 2.2, spread: 0.35, life: 0.85, size: 0.55, gravity: -4.5, drag: 1.6, jitter: 0.35, colors: null,
     }, opts);
     // 第 2 个参数可以是单个色值，也可以是色板数组（app.js 一直传数组）
     const palette = o.colors || (Array.isArray(colorHex) ? colorHex : [colorHex]);
-    const paint = o.style === 'dust' ? 1 : o.style === 'seed' ? 2 : 0;
+    const paint = o.style === 'dust' ? 1 : o.style === 'seed' ? 2 : o.style === 'spark' ? 3 : 0;
+    const ringRotation = o.ring ? Math.random() * Math.PI * 2 : 0;
     for (let n = 0; n < count; n++) {
       const i = cursor; cursor = (cursor + 1) % max;
-      const a = Math.random() * Math.PI * 2;
-      const elev = (Math.random() - 0.35) * Math.PI * 0.75;
-      const sp = o.speed * (0.35 + Math.random() * 0.85);
+      const a = o.ring ? ringRotation + n * Math.PI * 2 / count : Math.random() * Math.PI * 2;
+      const elev = o.ring ? (Math.random() - 0.5) * 0.16 : (Math.random() - 0.35) * Math.PI * 0.75;
+      const sp = o.speed * (o.ring ? 0.86 + Math.random() * 0.28 : 0.35 + Math.random() * 0.85);
       tmp.set(palette[n % palette.length] ?? 0xffffff);
       if (paint) tmp.convertLinearToSRGB();
       const pt = parts[i];
-      pt.x = p.x + (Math.random() - 0.5) * o.jitter;
+      pt.x = p.x + (o.ring ? Math.cos(a) * o.ring : (Math.random() - 0.5) * o.jitter);
       pt.y = p.y + (Math.random() - 0.5) * o.jitter;
-      pt.z = p.z + (Math.random() - 0.5) * o.jitter;
+      pt.z = p.z + (o.ring ? Math.sin(a) * o.ring : (Math.random() - 0.5) * o.jitter);
       pt.vx = Math.cos(a) * Math.cos(elev) * sp;
       pt.vy = Math.sin(elev) * sp + o.up;
       pt.vz = Math.sin(a) * Math.cos(elev) * sp;
@@ -105,6 +114,13 @@ export function createFx(scene, max = 520, { worldSpace = false, blending = THRE
     }
     geo.attributes.aColor.needsUpdate = true;
     geo.attributes.aStyle.needsUpdate = true;
+  }
+
+  function organBurst(pos, colorHex = 0xffcf6a) {
+    burst(pos, colorHex, Math.min(28, max), {
+      ring: 0.32, style: 'spark', speed: 4.1, up: 0.75, life: 1.12,
+      size: 0.68, gravity: -0.5, drag: 1.3, jitter: 0.22,
+    });
   }
 
   function update(dt) {
@@ -149,7 +165,7 @@ export function createFx(scene, max = 520, { worldSpace = false, blending = THRE
     geo.attributes.aSize.needsUpdate = true;
   }
 
-  return { burst, update, clear, points };
+  return { burst, organBurst, update, clear, points };
 }
 
 // A single instanced silhouette per flock. The wing tips flex in the shader.

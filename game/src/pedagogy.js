@@ -1,9 +1,9 @@
-// 教学机制控制：非阻塞微观小课堂浮条、针对性糊锅诊断、第 1 幕开场切词仪式
+// 教学机制控制：非阻塞微观小课堂浮条、真因果线索提示、第 1 岛残信切词仪式
 
 import { SLOT_IDS } from './data.js';
 import { getPack, getChapterPack, tokenChar } from './i18n.js';
 
-// 纯函数：按章节语境与已吃列表生成针对性糊锅诊断
+// 向后兼容纯函数：在 v4.0 真因果模式下不再拦截糊锅，仅用于向玩家解释某枚词片为何会把残差向量拉向别处
 export function diagnoseBurntBowl(chapter, layer, eatenIds, wrongId, lang = 'zh-CN') {
   const p = getPack(lang);
   const D = p.diagnostics;
@@ -30,6 +30,8 @@ export function createPedagogy({ els, getLang, getProMode, onOpenCodex, onTokeni
   let lessonTimer = 0;
   let tokenizeOpen = false;
   let tokenizeChapter = null;
+  let customPieces = null;
+  let customRawText = '';
 
   function renderLesson() {
     if (activeLessonIdx < 0 || !els.lessonToast) return;
@@ -72,28 +74,35 @@ export function createPedagogy({ els, getLang, getProMode, onOpenCodex, onTokeni
     const T = p.tokenizeCard;
     if (els.tokenizeKicker) els.tokenizeKicker.textContent = T.kicker;
     if (els.tokenizeTitle) els.tokenizeTitle.textContent = T.title;
-    if (els.tokenizeRaw) els.tokenizeRaw.textContent = '「' + cp.rawSentence + '」';
+    const rawStr = customRawText || cp.rawSentence;
+    if (els.tokenizeRaw) els.tokenizeRaw.textContent = (lang === 'en' ? '"' : '「') + rawStr + (lang === 'en' ? '"' : '」');
     if (els.tokenizeDesc) els.tokenizeDesc.textContent = T.desc;
     if (els.tokenizeGoBtn) els.tokenizeGoBtn.textContent = T.goBtn;
     if (els.tokenizeChips) {
       els.tokenizeChips.innerHTML = '';
-      SLOT_IDS.forEach((slotId, i) => {
+      const list = Array.isArray(customPieces) && customPieces.length
+        ? customPieces
+        : SLOT_IDS.map((slotId, i) => ({
+            num: i + 1,
+            text: (cp.tokens[slotId] && cp.tokens[slotId].char) || slotId,
+            id: tokenizeChapter.tokenIds && tokenizeChapter.tokenIds[slotId],
+          }));
+      list.forEach((item, i) => {
         const chip = document.createElement('span');
         chip.className = 'tok-chip';
         chip.style.animationDelay = (i * 75) + 'ms';
         const num = document.createElement('span');
         num.className = 'tok-num';
-        num.textContent = '#' + (i + 1);
+        num.textContent = '#' + (item.num || (i + 1));
         const txt = document.createElement('span');
         txt.className = 'tok-txt';
-        txt.textContent = (cp.tokens[slotId] && cp.tokens[slotId].char) || slotId;
+        txt.textContent = item.text || item.char || '';
         chip.appendChild(num);
         chip.appendChild(txt);
-        const tid = tokenizeChapter.tokenIds && tokenizeChapter.tokenIds[slotId];
-        if (tid) {
+        if (item.id) {
           const idSpan = document.createElement('span');
           idSpan.className = 'tok-id';
-          idSpan.textContent = pro ? ('ID ' + tid) : tid;
+          idSpan.textContent = pro ? ('ID ' + item.id) : item.id;
           chip.appendChild(idSpan);
         }
         els.tokenizeChips.appendChild(chip);
@@ -101,9 +110,11 @@ export function createPedagogy({ els, getLang, getProMode, onOpenCodex, onTokeni
     }
   }
 
-  function openTokenizeCard(chapter) {
+  function openTokenizeCard(chapter, opts = {}) {
     if (!els.tokenizeCard || !chapter) return;
     tokenizeChapter = chapter;
+    customPieces = opts.pieces || null;
+    customRawText = opts.rawText || '';
     tokenizeOpen = true;
     renderTokenizeCard();
     els.tokenizeCard.classList.remove('hidden');
@@ -113,6 +124,8 @@ export function createPedagogy({ els, getLang, getProMode, onOpenCodex, onTokeni
     if (!tokenizeOpen) return false;
     tokenizeOpen = false;
     tokenizeChapter = null;
+    customPieces = null;
+    customRawText = '';
     if (els.tokenizeCard) els.tokenizeCard.classList.add('hidden');
     if (!silent) {
       audio?.chime?.();
@@ -133,7 +146,6 @@ export function createPedagogy({ els, getLang, getProMode, onOpenCodex, onTokeni
     if (tokenizeOpen) renderTokenizeCard();
   }
 
-  // 事件绑定
   if (els.lessonDismiss) {
     els.lessonDismiss.addEventListener('click', (e) => {
       e.currentTarget.blur();

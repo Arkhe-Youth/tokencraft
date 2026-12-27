@@ -179,7 +179,9 @@ export function createWorld(scene, renderer) {
   scene.add(stars);
 
   // 暮色太阳/月亮
-  const moon = new THREE.Mesh(new THREE.CircleGeometry(14, 40), new THREE.MeshBasicMaterial({ color: 0xffe6b0, depthWrite: false, depthTest: false, fog: false }));
+  const moon = new THREE.Mesh(new THREE.CircleGeometry(14, 40), new THREE.MeshBasicMaterial({
+    color: 0xffe6b0, transparent: true, opacity: 0, depthWrite: false, fog: false,
+  }));
   moon.position.set(-118, 118, -282);
   moon.lookAt(0, 30, 0);
   moon.renderOrder = -8;
@@ -487,6 +489,8 @@ export function createWorld(scene, renderer) {
   const matWindow = toonMaterial({ color: 0xffd48f, emissive: 0xeea143, emissiveIntensity: 0.45 });
   const gableGeo = makeGableGeometry();
   const blossomGeo = new THREE.IcosahedronGeometry(1, 0);
+  const tokenBoxGeo = new THREE.BoxGeometry();
+  const clueGlowGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const pennantGeo = new THREE.PlaneGeometry(0.9, 0.46, 8, 3);
   pennantGeo.translate(0.45, -0.23, 0);
   const pennantPos = pennantGeo.attributes.position;
@@ -530,10 +534,10 @@ export function createWorld(scene, renderer) {
       woodBits.push([x, 3.03, 1.215, 0.6, 0.68, 0.14], [x, 3.02, 1.32, 0.05, 0.49, 0.04],
         [x, 3.04, 1.32, 0.39, 0.045, 0.05]);
     });
-    g.add(instances(new THREE.BoxGeometry(), matTokenWood, woodBits));
-    g.add(instances(new THREE.BoxGeometry(), matWindow,
+    g.add(instances(tokenBoxGeo, matTokenWood, woodBits));
+    g.add(instances(tokenBoxGeo, matWindow,
       [-0.65, 0.65].map(x => [x, 3.03, 1.3, 0.43, 0.49, 0.05])));
-    g.add(instances(new THREE.BoxGeometry(), matFlowerbox,
+    g.add(instances(tokenBoxGeo, matFlowerbox,
       [-0.65, 0.65].map(x => [x, 2.71, 1.38, 0.68, 0.22, 0.28])));
     const blossoms = [], leaves = [];
     for (const center of [-0.65, 0.65]) {
@@ -597,6 +601,13 @@ export function createWorld(scene, renderer) {
     const halo = makeGlowSprite(def.accent, 8.0, 0);
     halo.position.set(0, 7.4, -0.3);
     g.add(halo);
+    const clueGlow = new THREE.Mesh(clueGlowGeo, new THREE.MeshBasicMaterial({
+      map: glowTexture(), color: def.accent, transparent: true, opacity: 0,
+      blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    clueGlow.position.y = 0.045;
+    clueGlow.visible = false;
+    g.add(clueGlow);
     // 香味火苗 3 枚
     const pips = [];
     for (let k = 0; k < 3; k++) {
@@ -611,8 +622,9 @@ export function createWorld(scene, renderer) {
     g.add(shadow);
     scene.add(g);
     tokens.set(def.id, {
-      def, group: g, bodyMat, roofMat, accentMat, orbMat, orbGlow, sign, badge, halo, pips,
-      chimneySmoke, chimneyX, eaten: false, deflate: 0, activePips: 0, phase: idx * 1.37, groundFade: 1,
+      def, group: g, bodyMat, roofMat, accentMat, orbMat, orbGlow, sign, badge, halo, clueGlow, pips,
+      chimneySmoke, chimneyX, eaten: false, deflate: 0, activePips: 0, basePips: 0, clueLevel: 0, clueTarget: 0,
+      phase: idx * 1.37, groundFade: 1,
     });
   });
 
@@ -1275,6 +1287,40 @@ export function createWorld(scene, renderer) {
     scene.add(sign);
   }
 
+  // The missing stretch leaves an open approach between the two relay posts.
+  function relayRailPoint(a, gauge = 0, lift = 0.06) {
+    const x = (40 + gauge) * Math.cos(a), z = (34 + gauge) * Math.sin(a) - 2;
+    return new THREE.Vector3(x, terrainH(x, z) + lift, z);
+  }
+  const railStart = Math.PI * 0.60, railSpan = Math.PI * 1.80;
+  const railAngles = Array.from({ length: 111 }, (_, i) => railStart + railSpan * i / 110);
+  for (const a of railAngles) {
+    const { x, y, z } = relayRailPoint(a, 0, 0.04);
+    const yaw = Math.atan2(-40 * Math.sin(a), 34 * Math.cos(a));
+    timberBatch.push([x, y, z, 2.22, 0.15, 0.39, yaw, 0xcaa783]);
+  }
+  const relayRails = new THREE.Group();
+  relayRails.name = 'steam-relay-rail';
+  const railMat = toonMaterial({ color: 0x74605b, emissive: 0x9b7750, emissiveIntensity: 0.13 });
+  for (const offset of [-0.73, 0.73]) {
+    const path = new THREE.CatmullRomCurve3(railAngles.filter((_, i) => i % 2 === 0)
+      .map(a => relayRailPoint(a, offset, 0.16)));
+    relayRails.add(new THREE.Mesh(new THREE.TubeGeometry(path, 132, 0.09, 5, false), railMat));
+  }
+  scene.add(relayRails);
+  const relayLampMat = toonMaterial({ color: 0xffd17a, emissive: 0xf1a64a, emissiveIntensity: 0.95 });
+  for (const a of [railStart + 0.24, railStart + railSpan - 0.24]) {
+    const post = new THREE.Group();
+    post.name = 'relay-mail-signal';
+    post.position.copy(relayRailPoint(a, 2.05, 0));
+    post.rotation.y = Math.sin(a) * -0.40;
+    post.add(instances(decorRound, railMat, [[0, 1.6, 0, 0.095, 3.2, 0.095], [0, 0.21, 0, 0.26, 0.42, 0.26]]),
+      instances(decorBox, matTokenWood, [[0, 2.99, 0, 0.64, 0.73, 0.48], [-0.33, 2.26, 0.05, 1.13, 0.16, 0.18]]),
+      instances(decorBox, relayLampMat, [[0, 3.03, 0.25, 0.37, 0.31, 0.04]]),
+      instances(decorBox, matSignBrass, [[0, 3.42, 0, 0.80, 0.13, 0.63], [-0.53, 2.26, 0.15, 0.36, 0.09, 0.04]]));
+    scene.add(post);
+  }
+
   for (const [x, z] of [[-19, -4], [15, -7], [-5, 11], [23, -4], [10, 13], [-12, -29]]) {
     const y = terrainH(x, z);
     stoneBatch.push([x, y + 0.11, z, 0.63, 0.22, 0.63], [x, y + 0.43, z, 0.22, 0.54, 0.22],
@@ -1389,10 +1435,40 @@ export function createWorld(scene, renderer) {
       hills: [0xdcc5bf, 0xf0d2d2, 0xffe2d7], sun: 1, rays: 1, aurora: 0, stars: 0,
     },
     ch3: {
-      sky: [0xf29e7d, 0x8778a8, 0x374f94, 0x132357, 0xf2a880, 0x7d72bd],
-      fog: 0x6274a1, accent: 0xb6a0ff, ground: 0x76849b, hemi: 0xa7b2f6, bounce: 0x9e9cbc,
-      light: 0xffdaad, rim: 0xb3b0fd, clouds: [0xe8e5fa, 0x808ab9, 0xf6d4a7],
-      hills: [0x9d9dce, 0xa9aee3, 0xafb8ea], sun: 0.1, rays: 0, aurora: 0.29, stars: 1,
+      sky: [0xd9efe4, 0x9fcfc9, 0x598f9f, 0x345f82, 0xe9ebc7, 0xb1dddd],
+      fog: 0xa5cccb, accent: 0x7cead9, ground: 0x83a898, hemi: 0xb6e5e3, bounce: 0xa1ad87,
+      light: 0xffe6b1, rim: 0x80e0d9, clouds: [0xe8f4e3, 0x95afb9, 0xffe7b6],
+      hills: [0xafcdc5, 0xc4ded4, 0xd0e7dc], sun: 0.35, rays: 0.08, aurora: 0, stars: 0,
+    },
+    ch4: {
+      sky: [0x7898c7, 0x4c6ca5, 0x243d83, 0x111f55, 0xc7ab89, 0x5d70b4],
+      fog: 0x6178a7, accent: 0xffd184, ground: 0x6a7998, hemi: 0xa1b7ee, bounce: 0x8b91b0,
+      light: 0xe6d6c6, rim: 0x93acf8, clouds: [0xd6e0f7, 0x6e80b1, 0xf5cb98],
+      hills: [0x8b9ac4, 0xa0acd6, 0xb8c6e8], sun: 0, rays: 0, aurora: 0, stars: 1,
+    },
+    ch5: {
+      sky: [0xffe1ad, 0xe5ac71, 0xb17765, 0x595584, 0xffd78e, 0xe7ae78],
+      fog: 0xd3af93, accent: 0xf5ab62, ground: 0xb49b74, hemi: 0xf2c7a6, bounce: 0xb58868,
+      light: 0xffc885, rim: 0x88babc, clouds: [0xffecd4, 0xbb91a5, 0xffbf79],
+      hills: [0xc1ada5, 0xe4c3ae, 0xf4dac4], sun: 0.72, rays: 0.48, aurora: 0, stars: 0,
+    },
+    ch6: {
+      sky: [0x82b6b9, 0x5d8ca6, 0x425187, 0x17224f, 0xbadebd, 0x84a8c9],
+      fog: 0x6b8da5, accent: 0xabefc4, ground: 0x698b90, hemi: 0x9fcee7, bounce: 0x8cb1a3,
+      light: 0xe1e6d8, rim: 0xb2a5f4, clouds: [0xe0f3ef, 0x7689af, 0xf6d4a2],
+      hills: [0x90b4bd, 0xabc6db, 0xc2ddd9], sun: 0, rays: 0, aurora: 0.84, stars: 0.85,
+    },
+    clinic: {
+      sky: [0x8e7897, 0x5b557e, 0x302d66, 0x171738, 0xe6ad7e, 0x827292],
+      fog: 0x686282, accent: 0xffad6b, ground: 0x76758b, hemi: 0xa8a5da, bounce: 0xa38687,
+      light: 0xf4c2a0, rim: 0xa99cdc, clouds: [0xe3dae8, 0x6f6e96, 0xf7ba89],
+      hills: [0x9191ad, 0xaca1bb, 0xc7b5ca], sun: 0, rays: 0, aurora: 0, stars: 0.58,
+    },
+    forge: {
+      sky: [0xffedc2, 0xfbc499, 0xb28e9e, 0x536e9f, 0xffdfa4, 0xfac7a0],
+      fog: 0xe7c6a9, accent: 0xffb76b, ground: 0xadac80, hemi: 0xe7d2c8, bounce: 0xc39a70,
+      light: 0xffd092, rim: 0xa5bfdc, clouds: [0xfff0da, 0xc7a3b2, 0xffd39c],
+      hills: [0xc7b9b0, 0xe4cec3, 0xf4dfd1], sun: 0.96, rays: 0.65, aurora: 0, stars: 0,
     },
   };
   const SKY_KEYS = ['uHorizon', 'uDusk', 'uMid', 'uTop', 'uHaze', 'uBelt'];
@@ -1402,11 +1478,24 @@ export function createWorld(scene, renderer) {
   const mixTmp = new THREE.Color();
   let themeAur = 0, themeId = 'ch1', themeT;
   function applyChapterTheme(theme) {
-    themeId = Object.prototype.hasOwnProperty.call(THEMES, theme?.id) ? theme.id : 'ch1';
+    const id = typeof theme === 'string' ? theme : theme?.id;
+    themeId = Object.hasOwn(THEMES, id) ? id : 'ch1';
     const pre = THEMES[themeId];
+    const sky = pre.sky.map(v => srgbVec(v, new THREE.Vector3()));
+    if (theme?.skyHorizon != null) {
+      srgbVec(theme.skyHorizon, sky[0]);
+      sky[4].copy(sky[0]);
+    }
+    if (theme?.skyMid != null) srgbVec(theme.skyMid, sky[2]);
+    if (theme?.skyTop != null) srgbVec(theme.skyTop, sky[3]);
+    if (theme?.skyHorizon != null || theme?.skyMid != null) {
+      sky[1].lerpVectors(sky[0], sky[2], 0.55);
+      sky[5].copy(sky[1]);
+    }
     themeT = {
       ...pre,
-      sky: pre.sky.map(v => srgbVec(v, new THREE.Vector3())),
+      sky,
+      accent: theme?.accentHex ?? pre.accent,
       clouds: pre.clouds.map(v => srgbVec(v, new THREE.Vector3())),
     };
   }
@@ -1431,7 +1520,10 @@ export function createWorld(scene, renderer) {
     const starAlpha = stars.material.uniforms.uOpacity;
     starAlpha.value += (themeT.stars - starAlpha.value) * k;
     stars.visible = starAlpha.value > 0.004;
-    moon.visible = moonGlow.visible = themeId === 'ch3';
+    const moonTarget = themeId === 'ch4' || themeId === 'ch6' || themeId === 'clinic' ? 1 : 0;
+    moon.material.opacity += (moonTarget - moon.material.opacity) * k;
+    moon.visible = moonGlow.visible = moon.material.opacity > 0.004;
+    moonGlow.material.opacity = moon.material.opacity * 0.45;
     lampOrbs.forEach(l => l.glow.material.color.copy(lampBase).lerp(themeAccent, 0.46));
     pebbleMat.emissive.copy(mixTmp.set(0xffd2a4).lerp(themeAccent, 0.3));
     motes.material.color.copy(moteBase0).lerp(themeAccent, 0.35);
@@ -1627,24 +1719,55 @@ export function createWorld(scene, renderer) {
   }
 
   // ============ 对外 API ============
+  const haloOpacity = [0, 0.10, 0.24, 0.42];
+  const orbOpacity = [0.08, 0.15, 0.28, 0.46];
+  let clueOverride = false, clueBlend = 0;
+
+  function paintTokenClues(tk, time = null, groundVis = 1) {
+    const level = tk.clueLevel;
+    const pulse = time === null ? 1 : 0.86 + 0.14 * Math.sin(time * 2.6 + tk.phase);
+    const shown = tk.eaten ? 0 : groundVis;
+    const sc = 0.54 + clamp01(level - 1) * 0.10 + clamp01(level - 2) * 0.14;
+    tk.activePips = Math.max(0, Math.ceil(level - 0.02));
+    tk.pips.forEach((pip, i) => {
+      pip.material.opacity = clamp01(level - i) * shown;
+      pip.visible = pip.material.opacity > 0.02;
+      if (!pip.visible) return;
+      pip.scale.set(sc, sc, 1);
+      if (time !== null) pip.position.y = 11.76 + Math.sin(time * 3.2 + tk.phase + i * 0.9) * 0.12;
+    });
+    const haloOp = haloOpacity[tk.basePips];
+    tk.halo.userData.baseOpacity = haloOp;
+    tk.halo.material.opacity = haloOp * shown * (1 - clueBlend) * pulse;
+    tk.halo.scale.setScalar(7.4 + tk.basePips * 1.25);
+    tk.clueGlow.material.opacity = shown * pulse * clueBlend * level * 0.31;
+    tk.clueGlow.visible = tk.clueGlow.material.opacity > 0.004;
+    tk.clueGlow.scale.setScalar(8.1 + level * 1.3);
+    const lower = Math.floor(level), upper = Math.min(3, lower + 1);
+    const orb = THREE.MathUtils.lerp(orbOpacity[lower], orbOpacity[upper], level - lower);
+    const orbPulse = time === null ? 1 : 0.85 + 0.15 * Math.sin(time * 3.6 + tk.phase);
+    const orbShine = time === null ? 1 : 0.85 + 0.15 * Math.sin(time * 3.0 + tk.phase);
+    tk.orbGlow.material.opacity = (tk.eaten ? 0.05 : orb) * orbPulse;
+    tk.orbMat.emissiveIntensity = (tk.eaten ? 0.12 : 0.35 + level * 0.32) * orbShine;
+    tk.orbGlow.scale.setScalar(2.8 + level * 0.65);
+    tk.bodyMat.emissiveIntensity = tk.eaten ? 0.02 : 0.05 + level * 0.045;
+  }
+
   function setLayer(layer) {
     tokens.forEach((tk, id) => {
-      const w = layer.weights[id] || 0;
-      const p = pipsFor(w);
-      tk.activePips = p;
-      tk.pips.forEach((pip, i) => {
-        pip.visible = !tk.eaten && i < p;
-        const sc = p === 3 ? 0.78 : p === 2 ? 0.64 : 0.54;
-        pip.scale.set(sc, sc, 1);
-      });
-      const haloOp = [0, 0.10, 0.24, 0.42][p];
-      tk.halo.material.opacity = tk.eaten ? 0 : haloOp;
-      tk.halo.userData.baseOpacity = haloOp;
-      tk.halo.scale.setScalar(7.4 + p * 1.25);
-      tk.orbMat.emissiveIntensity = tk.eaten ? 0.12 : (0.35 + p * 0.32);
-      tk.orbGlow.material.opacity = tk.eaten ? 0.05 : [0.08, 0.15, 0.28, 0.46][p];
-      tk.orbGlow.scale.setScalar(2.8 + p * 0.65);
-      tk.bodyMat.emissiveIntensity = tk.eaten ? 0.02 : (0.05 + p * 0.045);
+      tk.basePips = pipsFor(layer.weights[id] ?? 0);
+      if (clueOverride || clueBlend > 0) return;
+      tk.clueLevel = tk.basePips;
+      paintTokenClues(tk);
+    });
+  }
+
+  function setTokenClueWeights(weightsMap) {
+    clueOverride = weightsMap != null;
+    if (!clueOverride) return;
+    tokens.forEach((tk, id) => {
+      const weight = weightsMap[id];
+      tk.clueTarget = Number.isFinite(weight) ? 3 * clamp01(weight) : 0;
     });
   }
 
@@ -1652,20 +1775,13 @@ export function createWorld(scene, renderer) {
     const tk = tokens.get(id);
     if (!tk) return;
     tk.eaten = true;
-    tk.halo.material.opacity = 0;
-    tk.pips.forEach(p => { p.visible = false; });
-    tk.orbGlow.material.opacity = 0.05;
-    tk.orbMat.emissiveIntensity = 0.12;
+    paintTokenClues(tk);
   }
 
   function restoreTokens() {
     tokens.forEach(tk => {
       tk.eaten = false;
-      tk.halo.material.opacity = tk.halo.userData.baseOpacity ?? 0;
-      tk.pips.forEach((pip, i) => { pip.visible = i < tk.activePips; });
-      tk.orbMat.emissiveIntensity = 0.35 + tk.activePips * 0.32;
-      tk.orbGlow.material.opacity = [0.08, 0.15, 0.28, 0.46][tk.activePips];
-      tk.bodyMat.emissiveIntensity = 0.05 + tk.activePips * 0.045;
+      paintTokenClues(tk);
     });
   }
 
@@ -1738,6 +1854,9 @@ export function createWorld(scene, renderer) {
   function setAurora(v) { auroraTarget = v; }
 
   function reset() {
+    setTokenClueWeights(null);
+    clueBlend = 0;
+    tokens.forEach(tk => { tk.clueLevel = tk.basePips; });
     restoreTokens();
     setGuideTarget(null);
     tokens.forEach(tk => {
@@ -1864,6 +1983,10 @@ export function createWorld(scene, renderer) {
     lampOrbs.forEach(l => { l.glow.material.opacity = 0.34 + 0.08 * Math.sin(time * 3.1 + l.phase); });
 
     // 字堡：吃掉缩水、光晕呼吸、火苗跳动
+    const clueEase = 1 - Math.exp(-dt * 9);
+    const blendTarget = clueOverride ? 1 : 0;
+    clueBlend += (blendTarget - clueBlend) * clueEase;
+    if (Math.abs(blendTarget - clueBlend) < 0.003) clueBlend = blendTarget;
     tokens.forEach(tk => {
       const target = tk.eaten ? 1 : 0;
       const smoke = (time * 0.39 + tk.phase * 0.41) % 1;
@@ -1878,16 +2001,10 @@ export function createWorld(scene, renderer) {
       tk.sign.material.opacity = (1 - 0.5 * d) * groundVis;
       tk.sign.visible = tk.badge.visible = groundVis > 0.001;
       tk.badge.material.opacity = groundVis;
-      const base = tk.halo.userData.baseOpacity || 0;
-      if (!tk.eaten && base > 0) {
-        tk.halo.material.opacity = base * (0.86 + 0.14 * Math.sin(time * 2.6 + tk.phase));
-      }
-      tk.pips.forEach((pip, i) => {
-        if (!pip.visible) return;
-        pip.position.y = 11.76 + Math.sin(time * 3.2 + tk.phase + i * 0.9) * 0.12;
-      });
-      tk.orbGlow.material.opacity = (tk.eaten ? 0.05 : [0.08, 0.15, 0.28, 0.46][tk.activePips]) * (0.85 + 0.15 * Math.sin(time * 3.6 + tk.phase));
-      tk.orbMat.emissiveIntensity = (tk.eaten ? 0.12 : 0.35 + tk.activePips * 0.32) * (0.85 + 0.15 * Math.sin(time * 3.0 + tk.phase));
+      const clueTarget = clueOverride ? tk.clueTarget : tk.basePips;
+      tk.clueLevel += (clueTarget - tk.clueLevel) * clueEase;
+      if (Math.abs(clueTarget - tk.clueLevel) < 0.003) tk.clueLevel = clueTarget;
+      paintTokenClues(tk, time, groundVis);
     });
 
     // 星火落点
@@ -2011,7 +2128,7 @@ export function createWorld(scene, renderer) {
 
   return {
     tokens, pads, ringObjs, ringsGroup, boiler, sparkGroup, sparkState, skyMat, cloudSea,
-    setLayer, eatToken, restoreTokens, tokenAnchor, dropSpark, collectSpark, resetSpark,
+    setLayer, setTokenClueWeights, eatToken, restoreTokens, tokenAnchor, dropSpark, collectSpark, resetSpark,
     setBoilerSurge, wobbleRing, flashRing, setRingsVisible, setAurora, reset, update,
     setAttentionBeams, applyLabels, setGuideTarget,
     applyChapterTheme, setRingProbs, setCausalMaskActive, setPosNumbersScrambled, playAutoregressivePulse,

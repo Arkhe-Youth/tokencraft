@@ -22,7 +22,10 @@ jobs:
         run: npm install --no-save esbuild
 
       - name: Syntax check source and build scripts
-        run: node --check game/src/*.js tools/build.mjs
+        run: node --check game/src/*.js tools/*.mjs
+
+      - name: Run deterministic causal kernel unit tests
+        run: node tools/verify-kernel.mjs
 
       - name: Build single-file game and GitHub Pages output
         run: node tools/build.mjs --pages

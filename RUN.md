@@ -1,95 +1,83 @@
-# 星火字堡：移动炉心城堡 · Spark Hearth: Moving Word-Castle (RUN)
+# 词灵号：玩懂大模型 · TokenCraft v4.0 (RUN)
 
-> 3 幕闯关 + 8 站交互实验，把大语言模型与 Transformer 推理流程讲成一座会走、会吃、会煮、会飞的 3D 城堡。  
-> 3 playable chapters and 8 interactive labs turning LLM and Transformer inference into a 3D castle that walks, tastes words, cooks layers, and flies.
+> 6 座真因果研究岛 + 同船三档分级（9-11 / 12-15 / 16+） + 夜班盲盒急诊台 + 5 槽词灵造物台，打包为单个零联网离线可玩的 3D HTML 文件。  
+> 6 causal LLM research islands, 3 adaptive tiers, a Night-Shift Blind-Box Clinic, and a 5-Slot Agent Forge in a single zero-network offline 3D HTML file.
 
-MIT 开源交互科普游戏，全部 3D 场景、粒子特效与 Web Audio 音效均由代码实时生成，运行时零外部网络请求，打包为单个可离线运行的 HTML 文件。
+## 1. 快速启动 / Quick Start
 
-## 1. 快速打开 / Quick Start
-
-- **在线试玩 / Live Demo**：`https://jiangweiken22-cmd.github.io/spark-hearth/`
-- **直接离线游玩 / Local Offline**：双击打开 `game/index.html`（单文件自包含，内联 Three.js r187，零外网请求）。
+- **在线试玩 / Live Demo**：`https://jiangweiken22-cmd.github.io/tokencraft/`
+- **直接离线运行 / Offline HTML**：双击打开 `game/index.html`（内联 Three.js r187，零外网请求）。
 - **本地静态服务 / Local HTTP**：`python3 -m http.server 8765 --directory game --bind 127.0.0.1`，访问 `http://127.0.0.1:8765/?lang=zh-CN`。
 - **URL 启动参数 / URL Parameters**：
   - 语言：`?lang=zh-CN` 或 `?lang=en`
-  - 直达章节：`?chapter=1`、`?chapter=2`、`?chapter=3`
-  - 启动打开图鉴：`?codex=1`
+  - 分级档位：`?tier=t1`（9-11 岁）、`?tier=t2`（12-15 岁，默认）、`?tier=t3`（16+ 深度学习与代码）
+  - 直达 6 座研究岛：`?island=1..6`（第 1 岛可配 `?act=1..3`，同时兼容 `?chapter=1..3`）
+  - 直达夜班急诊台：`?mode=clinic`
+  - 直达 5 槽词灵造物台：`?mode=forge`
+  - 打开 8 站基础图鉴：`?codex=1`
+  - 载入分享谜题或智能体配方：`#challenge=<Base64URL>`
 
-## 2. 操作方式 / Controls
+## 2. 航线结构 / Islands & Finales
 
-| 操作 / Action | 键鼠与触屏 / Input |
-|---|---|
-| 移动与转向城堡 / Move & Turn | `W` `A` `S` `D`、`↑` `↓` `←` `→`，或直接点击/轻触地面自动走过去 |
-| 主操作（吃字 / 开煮 / 糊锅倒掉 / 起飞） | `Space`、`E` 或底部主按钮 |
-| 倒掉建材碗 / 飞行回起点 | `R` 或心愿牌「倒掉 (R)」按钮 |
-| 集满 3 点星火后起飞 | `F` 或 `Space` |
-| 云海飞行与调温 / Cloud Flight & Temperature | `←` `→`（`A` `D`）转向，`↑` `↓`（`W` `S`）升降；右侧实时滑杆调节炉温 `T=0.1..1.8`；触屏支持屏幕按键与拖动转向 |
-| 玩法帮助 / 8 站图鉴 / 进阶标签 / 静音 / 语言 | `?`、`F1`、顶栏按钮 `图鉴` / `进阶标签` / `音效` / `EN` / `中文` |
-
-## 3. 3 幕关卡与 8 站交互实验 / 3 Chapters & 8 Labs
-
-| 章节 / Chapter | 句子与目标 / Sentence & Winner | 核心机制 / Key Mechanics |
+| 航线 / Port | 3D 船体器官 / Hull Organ | 核心计算与交互 / Causal Kernel & Gameplay |
 |---|---|---|
-| 第 1 幕：饥饿的城堡 / The Hungry Castle | 城堡饿了，它想吃 -> 星火 / Castle is hungry now, it wants to eat -> Sparks | 开场切词卡片、门牌号位置编码、自注意力香味配比、FFN 锅炉单煮、残差钢梁、3 层堆叠、Softmax 星环 |
-| 第 2 幕：真假苹果大迷案 / The Two-Apples Mystery | 咬一口红苹果很甜，再打开苹果去拍照 -> 手机 / Bite red apple so sweet, then open Apple for photos -> Phone | 一词多义消歧、水果陷阱糊锅诊断、3D 因果遮罩未来迷雾墙、一键拆门牌号位置编码实验 |
-| 第 3 幕：失控的炉温与接力长句 / Runaway Furnace & Word Relay | 宇航员登上月球，抬头看见闪亮 -> 地球 / Astronaut lands on the Moon, looks up and sees glowing -> Earth | 默认 `T=1.8` 过热起飞、实时 `Softmax(z/T)` 炉温旋钮、触发与修复 AI 幻觉、终章自回归逐词接力 |
+| 第 1 岛 · 概率续写港 | 基础蒸汽炉心 (`transformer`) | 3 个委托 + 自输任意短句切词、零糊锅拦截、注意力权重与星环概率实时联动、算力 1-3 星账单、云海任意星环采样与翻车因果回放 |
+| 第 2 岛 · 礼仪与偏好罗盘 | 船首双指针罗盘 (`compass`) | SFT / DPO / 裸底座三栏并排回复对比、KL 惩罚系数 β 滑杆、迎合脏样本污染开关、讨好幻觉率与事实纠偏分 |
+| 第 3 岛 · 记忆水箱与档案飞艇 | 侧舷 KV 水箱与档案飞艇 (`ragAirship`) | KV Cache 解码计算步数与提速比、8 卷全塞上下文中间遗忘区 vs Top-k RAG 精准检索、插拔检修手册引用核验 |
+| 第 4 岛 · 慢思考回环副炉 | 船尾螺旋慢思考副炉 (`rlvrCoil`) | 测试时思考步数 `0..6`、RLVR 可验证奖励、过程胡扯蒙对答案样本注入与步骤一致性防作弊核验 |
+| 第 5 岛 · 百工机械臂与验权锁 | 船底双联机械臂与六边形护盾 (`mcpArms`) | 单 Agent 自写自审 vs 三分离架构、MCP 工具调用审计流、权限撤回拦截与证据不足主动拒派 100 分满分 |
+| 第 6 岛 · 群星分流塔与徒弟艇 | 塔顶 8 瓣分流灯塔与伴飞徒弟艇 (`moeTower`) | 稀疏 MoE `Top-k (1/2/4/8)` 激活、负载均衡关闭触发路由坍缩、蒸馏温度 `T_KD` 软标签拟合与提速 |
+| 终章 A · 夜班盲盒急诊台 | 6 大器官联合排障 (`?mode=clinic`) | 5 张无标签故障单：强制先押注病根器官 -> 单点修复 -> 自动运行第 2 张未见样本交叉复验 |
+| 终章 B · 5 槽词灵造物台 | 5 槽动态伸缩器官 (`?mode=forge`) | 4 套典型预设 + 5 槽混搭、30 步实时 `trainLoss/valLoss` 曲线、可编辑 RAG 故障规则、实测对话轨迹与 `#challenge=` 分享 |
 
-8 站图鉴涵盖：1. 切词、2. 词向量、3. 位置编码、4. 自注意力、5. 因果遮罩、6. FFN 与残差 `+x`、7. 温度与 Top-p 采样、8. 自回归接力，本地 `localStorage` 持久保存 8 枚徽章与章节通关状态。
-
-## 4. 目录结构 / Directory Structure
+## 3. 目录结构 / Directory Structure
 
 ```text
 spark-hearth-castle/
-├─ .github/workflows/          # CI 校验与 GitHub Pages 自动部署
 ├─ LICENSE                     # MIT 开源协议
 ├─ README.md                   # 英文主页说明
 ├─ README.zh-CN.md             # 简体中文主页说明
-├─ RUN.md                      # 本运行与开发说明
-├─ ga.json                     # 作品元数据与冒烟步骤
-├─ design/
-│  └─ knowledge.json           # K0-K8 教学规则与教学简化边界
-├─ docs/                       # GitHub Pages 静态发布目录
-│  ├─ index.html               # 含 SEO/GEO 元数据的可离线运行入口
-│  ├─ og-card.png              # 1280x640 社交预览卡片
-│  ├─ llms.txt                 # GEO 结构化说明
-│  ├─ robots.txt               # 爬虫指引
-│  ├─ sitemap.xml              # 站点地图
-│  └─ media/                   # 6 张 1600x1000 实机截图与社交卡片
+├─ RUN.md                      # 运行、架构与调试接口说明
 ├─ tools/
-│  └─ build.mjs                # 单文件打包器（--pages 同步 docs/index.html）+ 合规自检
+│  ├─ verify-kernel.mjs        # 离线因果计算核确定性与边界自检脚本
+│  └─ build.mjs                # 单文件打包器（--pages 同步 docs/index.html）+ 合规门禁
 └─ game/
-   ├─ index.html               # 离线单文件可玩版本
+   ├─ index.html               # 离线单文件可玩产物
    ├─ THIRD-PARTY-NOTICES.md   # Three.js r187 MIT 许可声明
    ├─ vendor/three/            # Three.js r187 源码
    └─ src/
-      ├─ i18n.js               # 双语词典、3 幕文案、8 站图鉴与进阶术语
-      ├─ data.js               # 3 幕数据、字堡槽位、数值稳定 Softmax 与图鉴数据
-      ├─ pedagogy.js           # 开场切词卡、微观小课堂浮条、糊锅诊断
-      ├─ codex.js              # 8 站离线交互实验与 localStorage 徽章系统
+      ├─ kernel.js             # 6 岛真因果数学核、急诊评估器、5 槽造物训练/推理核与 #challenge 编解码
+      ├─ cabin.js              # 三档星级/16+矩阵代码抽屉、第 2-6 岛甲板、夜班急诊台与 5 槽造物台 UI
+      ├─ i18n.js               # 中英双语词典、30 秒原创世界观、三档与全航线文案
+      ├─ data.js               # 词片屋坐标、航线目的地配置、数值稳定 Softmax 与图鉴数据
+      ├─ onboarding.js         # 3 页手绘 SVG 磁暴断信与 6 代飞船改装开场故事
+      ├─ pedagogy.js           # 残信切词登船卡、航行笔记浮条与线索偏移提示
+      ├─ codex.js              # 8 站基础原理微实验与 localStorage 徽章系统
       ├─ audio.js              # Web Audio 实时合成音效
-      ├─ helpers.js            # 2D Canvas 招牌与精灵贴图工具
-      ├─ fx.js                 # GPU 粒子系统
-      ├─ castle.js             # 移动炉心城堡 3D 模型与动画
-      ├─ world.js              # 暮色高地、注意力光带、未来迷雾墙、锅炉房、云海与星环
-      ├─ app.js                # 3 幕状态机、炉温 Softmax、双语与触控输入
-      ├─ styles.css            # 响应式暮色玻璃拟态样式
+      ├─ helpers.js            # 2D Canvas 手绘贴图与招牌精灵工具
+      ├─ fx.js                 # GPU 粒子系统与器官解锁星尘特效
+      ├─ castle.js             # 《词灵号》3D 船体与 6 大可生长机械器官动画
+      ├─ world.js              # 蒸汽导轨草甸、6 岛手绘气象主题、动态火苗权重、云海与星环
+      ├─ app.js                # 主状态机、第 1 岛真因果交互、8 航线调度与 window.__game 接口
+      ├─ styles.css            # 响应式黄铜羊皮纸玻璃驾驶台与移动端净空样式
       └─ index.template.html   # 单文件 HTML 模板
 ```
 
-## 5. 本地构建 / Build
-
-在仓库根目录执行：
+## 4. 本地构建与校验 / Build & Verification
 
 ```bash
+node tools/verify-kernel.mjs
 node tools/build.mjs
 node tools/build.mjs --pages
 ```
 
-`tools/build.mjs` 按以下顺序自动寻找 `esbuild`：`process.env.ESBUILD_BIN` -> 本地 `node_modules/.bin/esbuild` -> 全局 `PATH` 中的 `esbuild` -> `npx --yes esbuild`。写入前自动执行产物合规检查（零外部脚本与运行时 URL、零本机路径泄漏、零第三方 IP 残留、零破折号）。
+`tools/build.mjs` 在写入产物前自动执行合规门禁：零外部脚本与运行时 URL、零本机用户路径、零第三方 IP 词、零 `U+2014` 破折号。
 
-## 6. 调试接口与许可 / Debug Hook & License
+## 5. 自动化测试接口 / `window.__game` Hooks
 
-浏览器控制台可通过 `window.__game` 调用 `getSnapshot() / teleport(x,z,yaw) / setFlight(x,y,z,yaw) / start() / action() / resetBowl() / tryTakeoff() / selectChapter(idx, autoStart) / setTemperature(t) / openCodex(i) / closeCodex() / toggleProMode(on) / togglePosScramble(on) / dismissTokenize() / toggleMute() / setLang(lang) / toggleHelp(open) / resize()` 等辅助 QA 验证。
+浏览器控制台或 Playwright 测试脚本可直接调用 `window.__game`：
 
-- 本项目代码与程序化素材采用 MIT 协议（见 `LICENSE`）。
-- 附带的三方库 Three.js r187 采用 MIT 协议（见 `game/THIRD-PARTY-NOTICES.md`）。
+- **三档与航线切换**：`setTier('t1'|'t2'|'t3')`、`getTier()`、`goToIsland(1..6)`、`openClinic(caseIdx)`、`openForge(presetId)`、`setDockCollapsed(bool)`
+- **第 1 岛真因果实验**：`selectIsland1Act(0..2)`、`setCustomSentence(text)`、`setSelectedSlots(['e','le'])`、`toggleSlotClue(slotId)`、`quickRefineAndFly()`、`setTemperature(t)`、`togglePosScramble(on)`、`toggleCausalMask(on)`、`toggleResidualBeam(on)`
+- **急诊台、造物台与分享**：`runClinicAttempt(caseId, guessedOrgan, fixActionId)`、`trainForge()`、`testForgeQuery(query)`、`exportChallengeUrl()`、`loadChallengeHash(hashStr)`
+- **状态快照与通用控制**：`getSnapshot()`、`start()`、`action()`、`resetBowl()`、`tryTakeoff()`、`teleport(x,z,yaw)`、`setFlight(x,y,z,yaw)`、`setCameraView(0..2)`、`setCameraOrbit(yaw,pitch,zoom)`、`openCodex(i)`、`closeCodex()`、`setLang('zh-CN'|'en')`、`toggleMute()`、`resize()`

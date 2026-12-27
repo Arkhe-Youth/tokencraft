@@ -1,15 +1,22 @@
-// 《星火字堡：移动炉心城堡》 v3.0 / Spark Hearth: Moving Word-Castle v3.0
-// 主程序：3 页插画故事引导、首步金光导航、原生移动端摇杆与紧凑 HUD、3 幕状态机、实时炉温 Softmax、双语本地化与 8 站图鉴
+// 《词灵号：玩懂大模型》 TokenCraft v4.0
+// 主程序：原创磁暴断信世界观、同船三档分级（9-11 / 12-15 / 16+）、第 1 岛零糊锅真因果推理、第 2-6 岛 3D 机械器官实验室、夜班盲盒急诊台、5 槽词灵造物台与 #challenge 分享
 
 import * as THREE from '../vendor/three/three.module.js';
 import {
   SLOT_IDS, TOKENS, TOKEN_BY_ID, CHAPTERS, getChapter,
+  DESTINATIONS, CABIN_SHOWCASE_POSE,
   RINGS, RING_Z, FLIGHT_START, softmaxProbs, softmaxPercents, pipsFor, pctText,
 } from './data.js';
 import {
   detectInitialLang, getPack, getChapterPack, tokenChar, tokenSign, ringChar, layerInfo,
   formatQuote, joinList, buildRingUpdates, buildWorldLabels, buildCastleLabels, buildHelpLiveHint,
 } from './i18n.js';
+import {
+  TIERS, tokenizeText, computeIsland1Causal,
+} from './kernel.js';
+import {
+  createCabin, renderStarMeterEl, renderDlDrawerEl, renderShareBarEl, safeBuildChallengeHash,
+} from './cabin.js';
 import { createAudio } from './audio.js';
 import { createCastle, FLOOR_BASE_Y, FLOOR_H, CASTLE_SCALE } from './castle.js';
 import { createWorld } from './world.js';
@@ -19,6 +26,14 @@ import { createCodex } from './codex.js';
 import { createOnboarding } from './onboarding.js';
 
 const $ = id => document.getElementById(id);
+const TIER_STORAGE_KEY = 'tokencraft_v4_tier';
+
+// 自适应检测 kernel.js 中 computeIsland1Causal 的 selectedSlots 参数使用槽位 ID 字符串还是下标
+let SLOTS_USE_INDEX = false;
+try {
+  const probe = computeIsland1Causal({ actIdx: 0, selectedSlots: ['castle'], lang: 'zh-CN' });
+  if (probe && Number(probe.budgetUsed) === 0) SLOTS_USE_INDEX = true;
+} catch (_) {}
 
 // ---------- DOM 引用 ----------
 const stageEl = $('stage'), hudEl = $('hud'), introEl = $('intro'), finaleEl = $('finale'), fatalEl = $('fatal');
@@ -27,26 +42,36 @@ const camBtn = $('camBtn'), finaleCardEl = $('finaleCard');
 const finaleCamBtn = camBtn?.cloneNode(false);
 if (finaleCamBtn) {
   finaleCamBtn.id = 'finaleCamBtn';
-  $('replay').after(finaleCamBtn);
+  $('replay')?.after(finaleCamBtn);
 }
-// The open space around the finale card still belongs to the canvas.
 finaleEl.style.pointerEvents = 'none';
 finaleCardEl.style.pointerEvents = 'auto';
+
 const langBtn = $('langBtn'), helpBtn = $('helpBtn'), helpModalEl = $('helpModal'), helpCloseBtn = $('helpClose');
 const helpTourBtn = $('helpTourBtn');
-const chapterBadgeBtn = $('chapterBadgeBtn'), codexBtn = $('codexBtn'), proModeBtn = $('proModeBtn');
-const introTourBtn = $('introTourBtn'), introCodexBtn = $('introCodexBtn'), introLangBtn = $('introLangBtn'), chapterPickerEl = $('chapterPicker');
+const chapterBadgeBtn = $('chapterBadgeBtn'), tierBtn = $('tierBtn'), codexBtn = $('codexBtn'), proModeBtn = $('proModeBtn');
+const quickNavBarEl = $('quickNavBar');
+const introTourBtn = $('introTourBtn'), introCodexBtn = $('introCodexBtn'), introLangBtn = $('introLangBtn');
+const tierPickerEl = $('tierPicker'), chapterPickerEl = $('chapterPicker');
 const mobileMenuBtn = $('mobileMenuBtn'), topbtnsEl = $('topbtns'), mobileDrawerBackdropEl = $('mobileDrawerBackdrop');
 const wishCardEl = $('wishCard'), wishToggleBtn = $('wishToggleBtn'), wishMiniStatusEl = $('wishMiniStatus');
 const mobileJoystickEl = $('mobileJoystick'), joyBaseEl = $('joyBase'), joyKnobEl = $('joyKnob');
-const posToggleBtn = $('posToggleBtn');
+
+const i1ActRowEl = $('i1ActRow'), i1CustomRowEl = $('i1CustomRow'), i1CustomInputEl = $('i1CustomInput');
+const i1CustomApplyBtn = $('i1CustomApplyBtn'), i1CustomResetBtn = $('i1CustomResetBtn');
+const i1DetectiveBoxEl = $('i1DetectiveBox'), i1TokenChipsLabelEl = $('i1TokenChipsLabel'), i1TokenChipsEl = $('i1TokenChips');
+const i1StarMeterEl = $('i1StarMeter'), quickFlyBtn = $('quickFlyBtn');
+const posToggleBtn = $('posToggleBtn'), maskToggleBtn = $('maskToggleBtn'), resToggleBtn = $('resToggleBtn');
+const i1ShareBtn = $('i1ShareBtn'), i1ShareBoxEl = $('i1ShareBox');
+const i1DlToggleRowEl = $('i1DlToggleRow'), i1DlToggleBtn = $('i1DlToggleBtn'), i1DlDrawerEl = $('i1DlDrawer');
+
 const tempPanelEl = $('tempPanel'), tempTitleEl = $('tempTitle'), tempValueEl = $('tempValue');
 const tempSliderEl = $('tempSlider'), tempHintEl = $('tempHint');
 const helpKickerEl = $('helpKicker'), helpTitleEl = $('helpTitle'), helpLiveHintEl = $('helpLiveHint');
 const helpStepsEl = $('helpSteps'), helpControlsTitleEl = $('helpControlsTitle'), helpControlsEl = $('helpControls');
 const helpMapTitleEl = $('helpMapTitle'), helpRecapEl = $('helpRecap');
 const resetBtn = $('resetBtn'), actionBtn = $('actionBtn'), flightHintEl = $('flightHint'), touchFlightEl = $('touchFlight');
-const sentenceBarEl = $('sentenceBar'), sparkCountEl = $('sparkCount'), windowCountEl = $('windowCount');
+const sentenceBarEl = $('sentenceBar'), statsEl = $('stats'), sparkCountEl = $('sparkCount'), windowCountEl = $('windowCount');
 const sparkLabelEl = $('sparkLabel'), windowLabelEl = $('windowLabel');
 const floorLabelEl = $('floorLabel'), wishQuestionEl = $('wishQuestion'), wishHintEl = $('wishHint');
 const bowlBoxEl = $('bowlBox'), bowlTitleEl = $('bowlTitle'), bowlListEl = $('bowlList'), bowlStatusEl = $('bowlStatus');
@@ -54,9 +79,11 @@ const nearInfoEl = $('nearInfo'), coachEl = $('coach'), sparkStatEl = $('sparkSt
 const introKickerEl = $('introKicker'), introT1El = $('introT1'), introT2El = $('introT2');
 const introTaglineEl = $('introTagline'), introHowtoEl = $('introHowto'), introStorylineEl = $('introStoryline'), introFootnoteEl = $('introFootnote');
 const finaleKickerEl = $('finaleKicker'), finaleTitleEl = $('finaleTitle'), finaleSentenceEl = $('finaleSentence');
+const finaleStarMeterEl = $('finaleStarMeter'), finaleCausalBoxEl = $('finaleCausalBox');
+const finaleDlToggleRowEl = $('finaleDlToggleRow'), finaleDlToggleBtn = $('finaleDlToggleBtn'), finaleDlDrawerEl = $('finaleDlDrawer');
 const finaleLeadEl = $('finaleLead'), finaleRecapEl = $('finaleRecap'), finaleNoteEl = $('finaleNote');
-const relayTitleEl = $('relayTitle'), relayStripEl = $('relayStrip'), relayNoteEl = $('relayNote'), relayStepBtn = $('relayStepBtn');
-const nextChapterBtn = $('nextChapterBtn');
+const relayBannerEl = $('relayBanner'), relayTitleEl = $('relayTitle'), relayStripEl = $('relayStrip'), relayNoteEl = $('relayNote'), relayStepBtn = $('relayStepBtn');
+const rewireCluesBtn = $('rewireCluesBtn'), threeStarBtn = $('threeStarBtn'), nextChapterBtn = $('nextChapterBtn'), goIsland2FinaleBtn = $('goIsland2FinaleBtn');
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -64,26 +91,67 @@ const smooth01 = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
 const easeInOutCubic = t => { t = clamp(t, 0, 1); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
 const wrapAngle = a => { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; };
 
+function loadSavedTier() {
+  try {
+    const saved = window.localStorage.getItem(TIER_STORAGE_KEY);
+    if (saved && TIERS.includes(saved)) return saved;
+  } catch (_) {}
+  return 't2';
+}
+
+function saveTier(t) {
+  try {
+    window.localStorage.setItem(TIER_STORAGE_KEY, t);
+  } catch (_) {}
+}
+
 function detectUrlOptions() {
   let chapterIdx = 0;
+  let destKey = 'island-1';
+  let autoBootDest = false;
   let openCodexOnBoot = false;
   let skipTour = false;
-  let hasChapterParam = false;
+  let tier = null;
   try {
     const sp = new URLSearchParams(window.location.search);
+    const tierParam = (sp.get('tier') || '').trim().toLowerCase();
+    if (TIERS.includes(tierParam)) tier = tierParam;
+
+    const modeParam = (sp.get('mode') || '').trim().toLowerCase();
+    const islandParam = parseInt(sp.get('island') || '', 10);
+    const actParam = parseInt(sp.get('act') || '', 10);
     const chParam = parseInt(sp.get('chapter') || '', 10);
-    if (!Number.isNaN(chParam) && chParam >= 1 && chParam <= CHAPTERS.length) {
+
+    if (modeParam === 'clinic') {
+      destKey = 'clinic';
+      autoBootDest = true;
+    } else if (modeParam === 'forge') {
+      destKey = 'forge';
+      autoBootDest = true;
+    } else if (!Number.isNaN(islandParam) && islandParam >= 1 && islandParam <= 6) {
+      destKey = 'island-' + islandParam;
+      autoBootDest = true;
+      if (islandParam === 1 && !Number.isNaN(actParam) && actParam >= 1 && actParam <= 3) {
+        chapterIdx = actParam - 1;
+      }
+    } else if (!Number.isNaN(chParam) && chParam >= 1 && chParam <= CHAPTERS.length) {
       chapterIdx = chParam - 1;
-      hasChapterParam = chParam >= 2;
+      destKey = 'island-1';
+      if (chParam >= 2) skipTour = true;
+    } else if (!Number.isNaN(actParam) && actParam >= 1 && actParam <= CHAPTERS.length) {
+      chapterIdx = actParam - 1;
+      destKey = 'island-1';
+      autoBootDest = true;
     }
+
     const cxParam = (sp.get('codex') || '').trim().toLowerCase();
     if (cxParam === '1' || cxParam === 'true') openCodexOnBoot = true;
     const stParam = (sp.get('skipTour') || '').trim().toLowerCase();
-    if (stParam === '1' || stParam === 'true' || hasChapterParam || openCodexOnBoot) {
+    if (stParam === '1' || stParam === 'true' || autoBootDest || openCodexOnBoot) {
       skipTour = true;
     }
   } catch (_) {}
-  return { chapterIdx, openCodexOnBoot, skipTour };
+  return { chapterIdx, destKey, autoBootDest, openCodexOnBoot, skipTour, tier };
 }
 
 function isCompactViewport() {
@@ -96,6 +164,7 @@ function isTouchOrNarrow() {
 
 const initialLang = detectInitialLang();
 const urlOpts = detectUrlOptions();
+const initialTier = urlOpts.tier || loadSavedTier();
 
 // ---------- 渲染器 ----------
 let renderer;
@@ -133,11 +202,10 @@ clickMarker.position.y = 0.14;
 clickMarker.visible = false;
 scene.add(clickMarker);
 
-// 开煮飞出的小团子共享几何体
 const blobGeo = new THREE.SphereGeometry(0.5, 18, 14);
 const blobCubeGeo = new THREE.BoxGeometry(0.66, 0.66, 0.66);
 
-// ---------- 玩家与状态 ----------
+// ---------- 玩家与全局状态 ----------
 const INTRO_SPAWN = CHAPTERS[0].spawn;
 const player = { x: INTRO_SPAWN.x, z: INTRO_SPAWN.z, yaw: wrapAngle(INTRO_SPAWN.yaw), speed: 0, stride: 0 };
 const keys = new Set();
@@ -149,17 +217,27 @@ const joystick = { active: false, pointerId: null, x: 0, y: 0 };
 
 const state = {
   lang: initialLang,
+  tier: initialTier,
+  destKey: urlOpts.destKey || 'island-1',
   chapterIdx: urlOpts.chapterIdx,
+  customSentence: '',
+  customInputVisible: false,
+  selectedSlots: [],
+  causalMaskOn: true,
+  residualOn: true,
   temperature: getChapter(urlOpts.chapterIdx).defaultTemp,
-  proMode: false,
+  proMode: initialTier === 't3',
   posScrambled: false,
+  i1DlManualOpen: null,
+  finaleDlManualOpen: null,
+  quickNavOpen: false,
   codexOpen: false,
   onboardOpen: false,
   drawerOpen: false,
   wishCollapsed: isCompactViewport(),
   guideTarget: null,
   relayStep: 0,
-  phase: 'intro', // intro | ground | boiling | flying | finale
+  phase: 'intro', // intro | ground | boiling | flying | finale | cabin
   started: false,
   helpOpen: false,
   time: 0,
@@ -168,20 +246,26 @@ const state = {
   windows: 0,
   bowl: [],
   burnt: false,
-  burntDiag: null, // { wrongId, eatenSnapshot }
+  burntDiag: null,
   eaten: new Set(),
   sparkPending: false,
   sparkLandedNoted: false,
   sentenceCompleted: false,
+  lastSampled: null, // { ringId, word, pctStr, isHit, isTargetTop }
+  causal: null,
+  dynamicTokens: null,
+  causalRings: null,
+  installedOrgans: [],
+  focusedOrgan: null,
   muted: false,
   turnTickCd: 0,
-  coachSpec: null, // { key, data }
+  coachSpec: null,
   timers: [],
 };
 
 const flight = {
   stage: 'none', // takeoff | cruise | result | finale
-  result: null, // spark | wrong | miss
+  result: null, // spark | derail | miss
   resultT: 0, t: 0, x: 0, y: 0, z: 0, yaw: 0, orbitA: 0,
   fromX: 0, fromZ: 0, fromYaw: 0, ringId: null,
 };
@@ -215,14 +299,213 @@ function curChapter() { return getChapter(state.chapterIdx); }
 function curChapterPack() { return getChapterPack(state.lang, state.chapterIdx); }
 function curLayers() { return curChapter().layers; }
 function curLayer(idx0 = Math.min(state.builtLayers, 2)) { return curLayers()[Math.max(0, Math.min(2, idx0))]; }
-function curProbs() { return softmaxProbs(curChapter().ringLogits, state.temperature); }
-function curPercents() { return softmaxPercents(curProbs()); }
+
+function curSlotChar(slotId) {
+  if (state.dynamicTokens && state.dynamicTokens[slotId] && state.dynamicTokens[slotId].char) {
+    return state.dynamicTokens[slotId].char;
+  }
+  return tokenChar(state.lang, slotId, state.chapterIdx);
+}
+
+function curSlotSign(slotId) {
+  if (state.dynamicTokens && state.dynamicTokens[slotId] && state.dynamicTokens[slotId].sign !== undefined) {
+    return state.dynamicTokens[slotId].sign;
+  }
+  return tokenSign(state.lang, slotId, state.chapterIdx);
+}
+
+function isSlotEmpty(slotId) {
+  return !!(state.dynamicTokens && state.dynamicTokens[slotId] && state.dynamicTokens[slotId].empty);
+}
+
+function curRingChar(ringId) {
+  if (Array.isArray(state.causalRings)) {
+    const found = state.causalRings.find(r => r.id === ringId);
+    if (found && found.char) return found.char;
+  }
+  return ringChar(state.lang, ringId, state.chapterIdx);
+}
+
+function curProbs() {
+  if (Array.isArray(state.causalRings) && state.causalRings.length === 3) {
+    const out = {};
+    state.causalRings.forEach(r => { out[r.id] = r.prob; });
+    return out;
+  }
+  if (state.causal && state.causal.ringLogits) {
+    return softmaxProbs(state.causal.ringLogits, state.temperature);
+  }
+  return softmaxProbs(curChapter().ringLogits, state.temperature);
+}
+
+function curPercents() {
+  return softmaxPercents(curProbs());
+}
 
 function isPaused() {
   return state.helpOpen || state.codexOpen || state.onboardOpen;
 }
 
+// ---------- 第 1 岛真因果核心计算 ----------
+function normalizeClueWeightsMap(rawMap) {
+  const out = { castle: 0, e: 0, le: 0, ta: 0, xiang: 0, chi: 0 };
+  if (!rawMap || typeof rawMap !== 'object') return out;
+  let matchedNamed = false;
+  SLOT_IDS.forEach(id => {
+    if (id in rawMap) {
+      out[id] = clamp(Number(rawMap[id]) || 0, 0, 1);
+      matchedNamed = true;
+    }
+  });
+  if (!matchedNamed) {
+    SLOT_IDS.forEach((id, idx) => {
+      if (idx in rawMap || String(idx) in rawMap) {
+        out[id] = clamp(Number(rawMap[idx] ?? rawMap[String(idx)]) || 0, 0, 1);
+      }
+    });
+  }
+  return out;
+}
+
+function buildDynamicTokensFromCausal(causalRes) {
+  const cp = curChapterPack();
+  const ch = curChapter();
+  const rawList = Array.isArray(causalRes && causalRes.tokens) ? causalRes.tokens : [];
+  if (!rawList.length) {
+    const fallback = {};
+    SLOT_IDS.forEach(id => {
+      fallback[id] = {
+        char: cp.tokens[id].char,
+        sign: cp.tokens[id].sign,
+        tokenId: ch.tokenIds && ch.tokenIds[id],
+        empty: false,
+      };
+    });
+    return fallback;
+  }
+  const hasNamedSlots = rawList.some(t => t && SLOT_IDS.includes(t.slotId || t.id));
+  const out = {};
+  if (hasNamedSlots) {
+    SLOT_IDS.forEach((id, idx) => {
+      const found = rawList.find(t => t && (t.slotId === id || t.id === id)) || rawList[idx];
+      if (found) {
+        out[id] = {
+          char: String(found.char || found.text || cp.tokens[id].char),
+          sign: String(found.sign ?? (state.customSentence ? '' : cp.tokens[id].sign)),
+          tokenId: String(found.tokenId || (String(found.id || '').startsWith('#') ? found.id : (ch.tokenIds && ch.tokenIds[id]) || '')),
+          empty: false,
+        };
+      } else {
+        out[id] = { char: '·', sign: '', tokenId: '', empty: true };
+      }
+    });
+    return out;
+  }
+
+  const sliced = rawList.length > 6 ? rawList.slice(rawList.length - 6) : rawList;
+  SLOT_IDS.forEach((id, idx) => {
+    const item = sliced[idx];
+    if (item) {
+      out[id] = {
+        char: String(item.char || item.text || ''),
+        sign: String(item.sign ?? (state.customSentence ? (item.kind || 'Token') : cp.tokens[id].sign)),
+        tokenId: String(item.tokenId || item.id || (ch.tokenIds && ch.tokenIds[id]) || ''),
+        empty: false,
+      };
+    } else {
+      out[id] = { char: '·', sign: '', tokenId: '', empty: true };
+    }
+  });
+  return out;
+}
+
+function recomputeIsland1(opts = {}) {
+  const validSlots = state.selectedSlots.filter(id => SLOT_IDS.includes(id) && !isSlotEmpty(id));
+  const passedSlots = SLOTS_USE_INDEX
+    ? validSlots.map(id => SLOT_IDS.indexOf(id)).filter(i => i >= 0)
+    : [...validSlots];
+
+  const res = computeIsland1Causal({
+    actIdx: state.chapterIdx,
+    customSentence: state.customSentence,
+    selectedSlots: passedSlots,
+    slotWeights: null,
+    layerIdx: Math.min(2, state.builtLayers),
+    posScrambled: state.posScrambled,
+    causalMask: state.causalMaskOn,
+    residualOn: state.residualOn,
+    temperature: state.temperature,
+    topP: 0.95,
+    lang: state.lang,
+  });
+
+  state.causal = res;
+  state.dynamicTokens = buildDynamicTokensFromCausal(res);
+  const weightsMap = normalizeClueWeightsMap(res && res.clueWeightsMap);
+  state.causal.normalizedWeights = weightsMap;
+
+  const localProbs = res && res.ringLogits ? softmaxProbs(res.ringLogits, state.temperature) : null;
+  state.causalRings = buildRingUpdates(state.lang, state.chapterIdx, localProbs, state.proMode, res && res.rings);
+
+  // 同步线索篮，零糊锅拦截
+  state.burnt = false;
+  state.burntDiag = null;
+  state.bowl = validSlots.map(id => ({
+    id,
+    weight: weightsMap[id] > 0 ? weightsMap[id] : (1 / Math.max(1, validSlots.length)),
+  }));
+
+  if (state.phase !== 'cabin') {
+    world.setTokenClueWeights?.(validSlots.length > 0 ? weightsMap : weightsMap);
+    syncRingProbs();
+    world.applyLabels?.(buildWorldLabels(state.lang, state.chapterIdx, state.proMode, localProbs, state.dynamicTokens, res && res.rings));
+    const targetRing = state.causalRings.find(r => r.id === (res?.targetRingId || 'spark')) || state.causalRings[2];
+    castle.applyLabels?.(buildCastleLabels(state.lang, state.chapterIdx, state.proMode, targetRing?.char));
+  }
+
+  if (!opts.skipUI) {
+    renderIsland1Controls();
+    renderSentence();
+    updateWishUI();
+    updateBowlUI();
+    updateBowlVisual();
+    syncAttentionBeams();
+    if (state.phase === 'ground') updateActionUIForce();
+  }
+  return res;
+}
+
 // ---------- 移动端抽屉、心愿牌折叠与虚拟摇杆 ----------
+function toggleQuickNav(forceOpen) {
+  const next = typeof forceOpen === 'boolean' ? forceOpen : !state.quickNavOpen;
+  state.quickNavOpen = next;
+  if (!quickNavBarEl) return;
+  quickNavBarEl.classList.toggle('hidden', !next);
+  if (next) renderQuickNavBar();
+}
+
+function renderQuickNavBar() {
+  if (!quickNavBarEl) return;
+  const V = pack().v4;
+  quickNavBarEl.innerHTML = '';
+  const row = document.createElement('div');
+  row.className = 'tc-chip-row';
+  V.destinations.forEach(d => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tc-mode-pill' + (state.destKey === d.key && state.phase !== 'intro' ? ' active' : '');
+    btn.textContent = d.num + ' · ' + d.shortTitle;
+    btn.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      toggleQuickNav(false);
+      audio.ui();
+      navigateDestination(d.key);
+    });
+    row.appendChild(btn);
+  });
+  quickNavBarEl.appendChild(row);
+}
+
 function toggleMobileDrawer(forceOpen) {
   const next = typeof forceOpen === 'boolean' ? forceOpen : !state.drawerOpen;
   state.drawerOpen = next;
@@ -266,11 +549,6 @@ function updateWishMiniStatus() {
     wishMiniStatusEl.className = 'warn';
     return;
   }
-  if (state.burnt) {
-    wishMiniStatusEl.textContent = H.miniBurnt;
-    wishMiniStatusEl.className = 'burnt';
-    return;
-  }
   if (lockedToSpark()) {
     wishMiniStatusEl.textContent = H.miniSpark;
     wishMiniStatusEl.className = 'ok';
@@ -281,19 +559,14 @@ function updateWishMiniStatus() {
     wishMiniStatusEl.className = 'ok';
     return;
   }
-  if (state.bowl.length === 0) {
+  const used = state.selectedSlots.length;
+  if (used === 0) {
     wishMiniStatusEl.textContent = H.miniEmpty;
     return;
   }
-  const layer = curLayer(Math.min(state.builtLayers, 2));
-  const missing = layer.recipe.filter(id => !state.eaten.has(id));
-  if (missing.length === 0) {
-    wishMiniStatusEl.textContent = H.miniReady;
-    wishMiniStatusEl.className = 'ok';
-  } else {
-    wishMiniStatusEl.textContent = state.bowl.length + '/' + layer.recipe.length;
-    wishMiniStatusEl.className = 'warn';
-  }
+  const isTop = !!(state.causal && state.causal.isTargetTop);
+  wishMiniStatusEl.textContent = used + '/6 · ' + (state.causal?.stars || 1) + '★';
+  wishMiniStatusEl.className = isTop ? 'ok' : 'warn';
 }
 
 function updateJoyVisual() {
@@ -343,14 +616,15 @@ function syncMobileJoystickVisibility() {
 // ---------- 首步实时金光导航 ----------
 function getNextGuideTarget() {
   if (state.phase !== 'ground' || pedagogy.isTokenizeOpen()) return null;
-  if (state.burnt) return 'reset';
   if (world.sparkState.active && world.sparkState.landed) return 'spark';
   if (state.sparkPending || world.sparkState.active) return null;
   if (state.builtLayers >= 3 && state.sparks >= 3) return 'fly';
-  if (state.builtLayers >= 3) return null;
-  const layer = curLayer(state.builtLayers);
-  const nextId = layer.recipe.find(id => !state.eaten.has(id));
-  return nextId || 'boiler';
+  if (!state.customSentence && state.selectedSlots.length === 0) {
+    const rec = curChapter().minStarSlots || curLayer(state.builtLayers).recipe;
+    return rec[0] || null;
+  }
+  if (state.selectedSlots.length > 0 && state.builtLayers < 3) return 'boiler';
+  return null;
 }
 
 function syncGuideTarget(force = false) {
@@ -363,18 +637,16 @@ function syncGuideTarget(force = false) {
   }
   if (actionBtn) {
     const near = computeNear();
-    const layer = curLayer(Math.min(state.builtLayers, 2));
     const shouldPulse = state.phase === 'ground' && !pedagogy.isTokenizeOpen() && (
-      state.burnt
-      || near.type === 'fly'
-      || (near.type === 'token' && (layer.weights[near.token.id] || 0) > 0)
-      || (near.type === 'boiler' && target === 'boiler')
+      near.type === 'fly'
+      || near.type === 'token'
+      || (near.type === 'boiler' && state.selectedSlots.length > 0)
     );
     actionBtn.classList.toggle('guide-pulse', shouldPulse);
   }
 }
 
-// ---------- 3 页插画故事新手引导模块 ----------
+// ---------- 子模块初始化：新手引导、图鉴、教学、船舱实验甲板 ----------
 const onboarding = createOnboarding({
   els: {
     onboardModal: $('onboardModal'),
@@ -396,6 +668,7 @@ const onboarding = createOnboarding({
       resetJoystick();
       auto.active = false;
       pedagogy.hideLesson();
+      toggleQuickNav(false);
       if (state.drawerOpen) toggleMobileDrawer(false);
       if (state.helpOpen) setHelpOpen(false);
       if (state.codexOpen) codex.close();
@@ -404,14 +677,11 @@ const onboarding = createOnboarding({
   },
   onComplete: ({ completed, source }) => {
     if (source === 'intro' && completed && state.phase === 'intro') {
-      startGame(false, { skipOnboard: true, skipTokenize: true });
+      navigateDestination(state.destKey, { skipOnboard: true, skipTokenize: true });
       return;
     }
     if (state.phase === 'ground') {
-      const firstId = curLayer(Math.min(state.builtLayers, 2)).recipe.find(id => !state.eaten.has(id));
-      if (state.builtLayers === 0 && state.bowl.length === 0 && !state.burnt && firstId) {
-        showCoachKey('guideStep1', { tokenId: firstId });
-      }
+      showCoachKey('startLayer1', { keyStart: true });
       syncGuideTarget(true);
       updateActionUIForce();
     }
@@ -420,7 +690,6 @@ const onboarding = createOnboarding({
   audio,
 });
 
-// ---------- 教学与 8 站交互图鉴模块 ----------
 const codex = createCodex({
   els: {
     codexModal: $('codexModal'),
@@ -441,6 +710,7 @@ const codex = createCodex({
       resetJoystick();
       auto.active = false;
       pedagogy.hideLesson();
+      toggleQuickNav(false);
       if (state.drawerOpen) toggleMobileDrawer(false);
       if (state.helpOpen) setHelpOpen(false);
     }
@@ -482,27 +752,301 @@ const pedagogy = createPedagogy({
   audio,
 });
 
+const cabin = createCabin({
+  els: {
+    cabinDock: $('cabinDock'),
+    cabinKicker: $('cabinKicker'),
+    cabinTitle: $('cabinTitle'),
+    cabinNavPills: $('cabinNavPills'),
+    cabinShareBtn: $('cabinShareBtn'),
+    cabinToggleBtn: $('cabinToggleBtn'),
+    cabinShareBox: $('cabinShareBox'),
+    cabinBody: $('cabinBody'),
+    challengeBanner: $('challengeBanner'),
+    challengeBannerText: $('challengeBannerText'),
+    challengeLoadBtn: $('challengeLoadBtn'),
+    challengeDismissBtn: $('challengeDismissBtn'),
+  },
+  getLang: () => state.lang,
+  getTier: () => state.tier,
+  onNavigate: (destKey, subOpts) => navigateDestination(destKey, subOpts),
+  onMarkDone: (chId) => {
+    codex.markChapterDone(chId);
+    renderChapterPicker();
+  },
+  onTelemetry: ({ installedOrgans, focusOrgan, telemetry, burstColor }) => {
+    state.installedOrgans = [...(installedOrgans || [])];
+    state.focusedOrgan = focusOrgan || null;
+    castle.setInstalledOrgans?.(state.installedOrgans);
+    castle.focusOrgan?.(state.focusedOrgan);
+    castle.setOrganTelemetry?.(telemetry || {});
+    if (burstColor !== null && burstColor !== undefined) {
+      fx.organBurst?.({ x: player.x, y: 4.5, z: player.z }, burstColor);
+    }
+    if (state.phase === 'cabin') renderCabinStatusBar();
+  },
+  onLoadIsland1Challenge: (decoded) => {
+    if (decoded.tier && TIERS.includes(decoded.tier)) setTier(decoded.tier, { silent: true });
+    const actIdx = clamp(Number(decoded.actIdx) || 0, 0, CHAPTERS.length - 1);
+    state.chapterIdx = actIdx;
+    state.customSentence = typeof decoded.customSentence === 'string' ? decoded.customSentence.slice(0, 48) : '';
+    state.customInputVisible = !!state.customSentence;
+    if (i1CustomInputEl) i1CustomInputEl.value = state.customSentence;
+    state.posScrambled = !!decoded.posScrambled;
+    state.causalMaskOn = decoded.causalMask !== undefined ? !!decoded.causalMask : true;
+    state.residualOn = decoded.residualOn !== undefined ? !!decoded.residualOn : true;
+    const nextTemp = Number(decoded.temperature);
+    state.temperature = Number.isFinite(nextTemp) ? clamp(nextTemp, 0.1, 1.8) : getChapter(actIdx).defaultTemp;
+    const incomingSlots = Array.isArray(decoded.selectedSlots)
+      ? decoded.selectedSlots.map(s => (typeof s === 'number' ? SLOT_IDS[s] : String(s))).filter(s => SLOT_IDS.includes(s))
+      : [];
+    navigateDestination('island-1', { skipOnboard: true, skipTokenize: true, preserveChallengeState: true, initialSlots: incomingSlots });
+  },
+  audio,
+});
+
 function maybeOpenLesson(stationIdx) {
-  if (state.codexOpen || state.helpOpen || state.onboardOpen) return;
+  if (state.codexOpen || state.helpOpen || state.onboardOpen || state.phase === 'cabin') return;
   if (state.phase === 'flying' && (window.innerWidth <= 760 || window.innerHeight <= 640)) return;
   pedagogy.openLesson(stationIdx);
 }
 
+// ---------- 三档分级切换 (t1 / t2 / t3) ----------
+function setTier(nextTier, opts = {}) {
+  const valid = TIERS.includes(nextTier) ? nextTier : 't2';
+  state.tier = valid;
+  state.proMode = valid === 't3';
+  state.i1DlManualOpen = null;
+  state.finaleDlManualOpen = null;
+  saveTier(valid);
+  syncTierUI();
+  syncProModeUI();
+  if (state.phase !== 'cabin') {
+    recomputeIsland1({ skipUI: false });
+    if (state.phase === 'finale') renderFinaleStatic();
+  } else {
+    cabin.refresh();
+    renderCabinStatusBar();
+  }
+  pedagogy.refreshLanguage();
+  codex.refreshLanguage();
+  if (!opts.silent) audio.ui();
+}
+
+function cycleTier() {
+  const idx = TIERS.indexOf(state.tier);
+  const next = TIERS[(idx + 1) % TIERS.length];
+  setTier(next);
+}
+
+function syncTierUI() {
+  const V = pack().v4;
+  const info = V.tiers[state.tier] || V.tiers.t2;
+  if (tierBtn) {
+    tierBtn.dataset.tier = state.tier;
+    tierBtn.textContent = info.pill;
+  }
+  if (tierPickerEl) {
+    tierPickerEl.innerHTML = '';
+    TIERS.forEach(tk => {
+      const ti = V.tiers[tk];
+      const card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'tc-tier-card' + (state.tier === tk ? ' active' : '');
+      card.dataset.tier = tk;
+      card.setAttribute('role', 'radio');
+      card.setAttribute('aria-checked', String(state.tier === tk));
+      const age = document.createElement('div');
+      age.className = 'tc-tier-age';
+      age.textContent = ti.age;
+      const name = document.createElement('div');
+      name.className = 'tc-tier-name';
+      name.textContent = ti.name;
+      const desc = document.createElement('div');
+      desc.className = 'tc-tier-desc';
+      desc.textContent = ti.desc;
+      card.appendChild(age);
+      card.appendChild(name);
+      card.appendChild(desc);
+      card.addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        setTier(tk);
+      });
+      tierPickerEl.appendChild(card);
+    });
+  }
+}
+
+// ---------- 第 1 岛面板控件渲染 ----------
+function renderIsland1Controls() {
+  const lang = state.lang;
+  const V = pack().v4;
+  const I1 = V.island1;
+  const H = pack().hud;
+  const causal = state.causal;
+
+  if (i1ActRowEl) {
+    i1ActRowEl.innerHTML = '';
+    I1.actNames.forEach((lbl, idx) => {
+      const active = !state.customSentence && state.chapterIdx === idx;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'tc-chip' + (active ? ' active' : '');
+      btn.textContent = lbl;
+      btn.addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        state.customSentence = '';
+        state.customInputVisible = false;
+        if (i1CustomRowEl) i1CustomRowEl.classList.add('hidden');
+        selectChapter(idx, { autoStart: state.phase !== 'intro' });
+      });
+      i1ActRowEl.appendChild(btn);
+    });
+    const custBtn = document.createElement('button');
+    custBtn.type = 'button';
+    custBtn.className = 'tc-chip' + (state.customSentence || state.customInputVisible ? ' active' : '');
+    custBtn.textContent = I1.customBtn;
+    custBtn.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      state.customInputVisible = !state.customInputVisible;
+      if (i1CustomRowEl) i1CustomRowEl.classList.toggle('hidden', !state.customInputVisible);
+      if (state.customInputVisible && i1CustomInputEl) i1CustomInputEl.focus();
+      audio.ui();
+    });
+    i1ActRowEl.appendChild(custBtn);
+  }
+
+  if (i1CustomRowEl) {
+    i1CustomRowEl.classList.toggle('hidden', !state.customInputVisible && !state.customSentence);
+  }
+  if (i1CustomInputEl) i1CustomInputEl.placeholder = I1.customPlaceholder;
+  if (i1CustomApplyBtn) i1CustomApplyBtn.textContent = I1.customApply;
+  if (i1CustomResetBtn) i1CustomResetBtn.textContent = I1.customReset;
+  if (i1TokenChipsLabelEl) i1TokenChipsLabelEl.textContent = I1.quickCluesTitle;
+
+  const weights = (causal && causal.normalizedWeights) || {};
+  if (i1TokenChipsEl) {
+    i1TokenChipsEl.innerHTML = '';
+    SLOT_IDS.forEach((slotId, idx) => {
+      const empty = isSlotEmpty(slotId);
+      const selected = state.selectedSlots.includes(slotId);
+      const w = weights[slotId] || 0;
+      const ch = curSlotChar(slotId);
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.disabled = empty;
+      btn.className = 'tc-chip' + (selected ? ' active' : '');
+      const numTag = state.posScrambled ? '?' : String(idx + 1);
+      const pctSuffix = (state.tier !== 't1' && (selected || w >= 0.05)) ? (' ' + Math.round(w * 100) + '%') : '';
+      btn.textContent = '#' + numTag + ' ' + ch + pctSuffix;
+      btn.addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        toggleSlotClue(slotId);
+      });
+      i1TokenChipsEl.appendChild(btn);
+    });
+  }
+
+  const topId = (causal && causal.topRingId) || 'spark';
+  const topRing = (state.causalRings || []).find(r => r.id === topId) || (state.causalRings && state.causalRings[2]) || { char: '?', pct: '0%' };
+
+  if (i1DetectiveBoxEl) {
+    const showT1 = state.tier === 't1' && state.phase !== 'flying';
+    i1DetectiveBoxEl.classList.toggle('hidden', !showT1);
+    if (showT1) {
+      i1DetectiveBoxEl.textContent = V.tiers.t1.detectivePrefix + ' ' + I1.t1Prompt(topRing.char, topRing.pct);
+    }
+  }
+
+  renderStarMeterEl(i1StarMeterEl, {
+    stars: causal ? causal.stars : 0,
+    budgetUsed: causal ? causal.budgetUsed : state.selectedSlots.length,
+    budgetMax: causal ? causal.budgetMax : 6,
+    savingsPct: causal ? causal.savingsPct : 100,
+    extraText: I1.topPredText(topRing.char, topRing.pct, !!(causal && causal.isTargetTop)),
+    tier: state.tier,
+    lang,
+  });
+
+  if (quickFlyBtn) quickFlyBtn.textContent = I1.quickFlyBtn;
+  if (posToggleBtn) {
+    posToggleBtn.classList.remove('hidden');
+    posToggleBtn.classList.toggle('active', state.posScrambled);
+    posToggleBtn.textContent = state.posScrambled ? H.posOnBtn : H.posOffBtn;
+  }
+  if (maskToggleBtn) {
+    maskToggleBtn.classList.toggle('active', state.causalMaskOn);
+    maskToggleBtn.textContent = state.causalMaskOn ? I1.maskOn : I1.maskOff;
+  }
+  if (resToggleBtn) {
+    resToggleBtn.classList.toggle('active', state.residualOn);
+    resToggleBtn.textContent = state.residualOn ? I1.resOn : I1.resOff;
+  }
+  if (i1ShareBtn) {
+    i1ShareBtn.textContent = I1.shareBtn;
+    i1ShareBtn.classList.toggle('hidden', state.tier === 't1');
+  }
+
+  renderDlDrawerEl(i1DlDrawerEl, i1DlToggleRowEl, i1DlToggleBtn, {
+    dlInspector: causal && causal.dlInspector,
+    extraMetrics: causal ? [
+      { k: V.dl.norm, v: typeof causal.residualNorm === 'number' ? causal.residualNorm.toFixed(3) : causal.residualNorm },
+      { k: 'Top-1', v: topRing.char + ' (' + topRing.pct + ')' },
+    ] : [],
+    tier: state.tier,
+    manualOpen: state.i1DlManualOpen,
+    lang,
+  });
+}
+
+function toggleSlotClue(slotId) {
+  if (state.phase !== 'ground' || !SLOT_IDS.includes(slotId) || isSlotEmpty(slotId)) return;
+  const idx = state.selectedSlots.indexOf(slotId);
+  if (idx >= 0) {
+    state.selectedSlots.splice(idx, 1);
+    state.eaten.delete(slotId);
+    world.restoreTokens();
+    state.eaten.forEach(id => world.eatToken(id));
+    audio.ui();
+  } else {
+    state.selectedSlots.push(slotId);
+    state.eaten.add(slotId);
+    world.eatToken(slotId);
+    const tk = TOKEN_BY_ID[slotId];
+    const anchor = world.tokenAnchor(slotId, tmpV);
+    audio.munch(tk.num - 1);
+    fx.burst({ x: anchor.x, y: 4.2, z: anchor.z }, [tk.accent, tk.color, 0xffffff], 20, { speed: 4.5, up: 2.4, life: 0.85, size: 0.58 });
+  }
+  recomputeIsland1();
+  syncGuideTarget(true);
+}
+
+function applyCustomSentence(rawText) {
+  const clean = String(rawText || '').trim().slice(0, 48);
+  state.customSentence = clean;
+  state.selectedSlots = [];
+  state.eaten.clear();
+  world.restoreTokens();
+  recomputeIsland1();
+  if (clean) {
+    const pieces = tokenizeText(clean).slice(-6).map((p, i) => ({
+      num: i + 1,
+      text: p.text,
+      id: p.id,
+    }));
+    pedagogy.openTokenizeCard(curChapter(), { rawText: clean, pieces });
+  }
+  audio.chime();
+}
+
 // ---------- 文本与双语格式化辅助 ----------
 function bowlWordList(ids) {
-  return joinList(state.lang, ids.map(id => formatQuote(state.lang, tokenChar(state.lang, id, state.chapterIdx))));
+  return joinList(state.lang, ids.map(id => formatQuote(state.lang, curSlotChar(id))));
 }
 
-function bowlWordWeights(ids, layer) {
-  return joinList(
-    state.lang,
-    ids.map(id => formatQuote(state.lang, tokenChar(state.lang, id, state.chapterIdx)) + ' ' + pctText(layer.weights[id]))
-  );
-}
-
-function bowlSummary(layerIdx = Math.min(state.builtLayers, 2)) {
-  const layer = curLayer(layerIdx);
-  return layer.recipe.map(id => formatQuote(state.lang, tokenChar(state.lang, id, state.chapterIdx)) + ' ' + pctText(layer.weights[id])).join(' + ');
+function bowlSummary() {
+  const weights = (state.causal && state.causal.normalizedWeights) || {};
+  return state.selectedSlots.map(id => formatQuote(state.lang, curSlotChar(id)) + ' ' + pctText(weights[id] || 0)).join(' + ');
 }
 
 function renderCoachFromSpec(spec) {
@@ -518,18 +1062,17 @@ function renderCoachFromSpec(spec) {
     const diag = diagnoseBurntBowl(curChapter(), curLayer(d.diag.layerIdx), d.diag.eatenSnapshot, d.diag.wrongId, state.lang);
     args.text = diag.text;
   }
-  if (d.tokenId) args.ch = tokenChar(state.lang, d.tokenId, state.chapterIdx);
+  if (d.tokenId) args.ch = curSlotChar(d.tokenId);
   if (d.ringId) {
-    args.ch = ringChar(state.lang, d.ringId, state.chapterIdx);
+    args.ch = d.ringWord || curRingChar(d.ringId);
     const pcts = curPercents();
     args.pct = d.pctStr || ((pcts[d.ringId] ?? 0) + '%');
   }
   if (d.weight !== undefined) args.pct = pctText(d.weight);
   if (d.missingIds) {
-    const layer = curLayer(d.layerIdx !== undefined ? d.layerIdx : Math.min(state.builtLayers, 2));
-    args.names = d.withWeights ? bowlWordWeights(d.missingIds, layer) : bowlWordList(d.missingIds);
+    args.names = bowlWordList(d.missingIds);
   }
-  if (d.summaryLayerIdx !== undefined) args.summary = bowlSummary(d.summaryLayerIdx);
+  if (d.summaryLayerIdx !== undefined) args.summary = bowlSummary();
   if (d.layerIdx !== undefined) {
     args.layerIdx = d.layerIdx;
     args.boilLine = layerInfo(state.lang, d.layerIdx, state.chapterIdx).boilLine;
@@ -546,21 +1089,42 @@ function showCoachKey(key, data = null) {
   state.coachSpec = key ? { key, data } : null;
   const msg = renderCoachFromSpec(state.coachSpec);
   coachEl.textContent = msg;
-  coachEl.style.display = msg ? '' : 'none';
+  coachEl.style.display = (msg && state.phase !== 'cabin') ? '' : 'none';
   lastNearText = null;
 }
 
 function refreshCoach() {
+  if (state.phase === 'cabin') {
+    coachEl.style.display = 'none';
+    return;
+  }
   const msg = renderCoachFromSpec(state.coachSpec);
   coachEl.textContent = msg;
   coachEl.style.display = msg ? '' : 'none';
 }
 
-// ---------- 句子条 ----------
+// ---------- 顶部句子条 / 船体器官状态条 ----------
 const chipRefs = {};
 let nextChip = null, periodEl = null;
 
+function renderCabinStatusBar() {
+  if (!sentenceBarEl) return;
+  const V = pack().v4;
+  const destMeta = V.destinations.find(d => d.key === state.destKey) || V.destinations[1];
+  const organTotal = 1 + (state.installedOrgans ? state.installedOrgans.length : 0);
+  sentenceBarEl.innerHTML = '';
+  const pill = document.createElement('span');
+  pill.className = 'chip done';
+  pill.style.cssText = 'padding:5px 12px;font-weight:800;font-size:13px';
+  pill.textContent = V.cabin.shipStatusBar(organTotal, destMeta.title);
+  sentenceBarEl.appendChild(pill);
+}
+
 function renderSentence() {
+  if (state.phase === 'cabin') {
+    renderCabinStatusBar();
+    return;
+  }
   const p = pack();
   const ch = curChapter();
   const cp = curChapterPack();
@@ -568,19 +1132,20 @@ function renderSentence() {
   sentenceBarEl.innerHTML = '';
   Object.keys(chipRefs).forEach(k => delete chipRefs[k]);
 
-  SLOT_IDS.forEach((id, idx) => {
+  SLOT_IDS.forEach((id) => {
+    if (isSlotEmpty(id)) return;
     const t = TOKEN_BY_ID[id];
     const chip = document.createElement('span');
-    chip.className = 'chip';
+    chip.className = 'chip' + (state.selectedSlots.includes(id) ? ' focus' : '');
     chip.dataset.id = id;
-    const tid = ch.tokenIds && ch.tokenIds[id];
+    const tid = (state.dynamicTokens && state.dynamicTokens[id] && state.dynamicTokens[id].tokenId) || (ch.tokenIds && ch.tokenIds[id]);
     if (tid) chip.title = tid;
     const num = document.createElement('span');
     num.className = 'chip-num';
     num.textContent = state.posScrambled ? '?' : String(t.num);
     const charEl = document.createElement('span');
     charEl.className = 'chip-char';
-    charEl.textContent = tokenChar(state.lang, id, state.chapterIdx);
+    charEl.textContent = curSlotChar(id);
     chip.appendChild(num);
     chip.appendChild(charEl);
     if (state.proMode && tid) {
@@ -589,10 +1154,14 @@ function renderSentence() {
       idBadge.textContent = tid;
       chip.appendChild(idBadge);
     }
+    chip.style.cursor = state.phase === 'ground' ? 'pointer' : '';
+    chip.addEventListener('click', () => {
+      if (state.phase === 'ground') toggleSlotClue(id);
+    });
     sentenceBarEl.appendChild(chip);
     chipRefs[id] = chip;
 
-    if (ch.commaAfter === id) {
+    if (!state.customSentence && ch.commaAfter === id) {
       const c = document.createElement('span');
       c.className = 'comma';
       c.textContent = p.comma;
@@ -600,6 +1169,7 @@ function renderSentence() {
     }
   });
 
+  const finalWord = state.lastSampled ? state.lastSampled.word : cp.starToken;
   nextChip = document.createElement('span');
   nextChip.className = state.sentenceCompleted ? 'chip next done' : 'chip next';
   nextChip.id = 'nextChip';
@@ -608,7 +1178,7 @@ function renderSentence() {
   nn.textContent = state.sentenceCompleted ? '7' : '?';
   const nc = document.createElement('span');
   nc.className = 'chip-char';
-  nc.textContent = state.sentenceCompleted ? cp.starToken : p.qMark;
+  nc.textContent = state.sentenceCompleted ? finalWord : p.qMark;
   nextChip.appendChild(nn);
   nextChip.appendChild(nc);
   sentenceBarEl.appendChild(nextChip);
@@ -621,11 +1191,11 @@ function renderSentence() {
 
 function setSentenceFocus(ids) {
   Object.entries(chipRefs).forEach(([id, chip]) => {
-    chip.classList.toggle('focus', ids.includes(id));
+    chip.classList.toggle('focus', state.selectedSlots.includes(id) || ids.includes(id));
   });
 }
 
-function completeSentence() {
+function completeSentence(sampledWord = '') {
   state.sentenceCompleted = true;
   if (!nextChip) return;
   const p = pack();
@@ -633,14 +1203,14 @@ function completeSentence() {
   nextChip.classList.remove('next');
   nextChip.classList.add('done');
   nextChip.querySelector('.chip-num').textContent = '7';
-  nextChip.querySelector('.chip-char').textContent = cp.starToken;
+  nextChip.querySelector('.chip-char').textContent = sampledWord || cp.starToken;
   if (periodEl) {
     periodEl.textContent = p.period;
     periodEl.classList.remove('hidden');
   }
 }
 
-// ---------- 顶栏章节/图鉴/进阶模式 + 标题页选关 ----------
+// ---------- 顶栏航线徽章、图鉴与封面 8 航线网格 ----------
 function syncCodexBadgesUI() {
   const n = codex.getBadges().length;
   const H = pack().hud;
@@ -662,44 +1232,67 @@ function syncProModeUI() {
 }
 
 function syncChapterBadgeUI() {
-  const cp = curChapterPack();
   if (!chapterBadgeBtn) return;
-  chapterBadgeBtn.textContent = cp.badge;
+  const V = pack().v4;
+  if (state.destKey === 'island-1') {
+    chapterBadgeBtn.textContent = curChapterPack().badge;
+  } else {
+    const d = V.destinations.find(item => item.key === state.destKey) || V.destinations[0];
+    chapterBadgeBtn.textContent = d.badge;
+  }
   chapterBadgeBtn.setAttribute('aria-label', pack().hud.chapterBtnAria);
 }
 
 function renderChapterPicker() {
   if (!chapterPickerEl) return;
   const p = pack();
+  const V = p.v4;
   const doneList = codex.getCompletedChapters();
-  chapterPickerEl.querySelectorAll('.ch-opt').forEach(btn => {
-    const idx = Number(btn.dataset.chapter);
-    const cp = getChapterPack(state.lang, idx);
-    const ch = getChapter(idx);
-    const isActive = idx === state.chapterIdx;
-    const isDone = doneList.includes(ch.id);
-    btn.classList.toggle('active', isActive);
-    btn.classList.toggle('done', isDone);
-    btn.innerHTML = '';
+  chapterPickerEl.innerHTML = '';
+
+  V.destinations.forEach((dest) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    const isActive = state.destKey === dest.key;
+    const doneId = dest.key.startsWith('island-') ? ('ch' + dest.key.slice(7)) : dest.key;
+    const isDone = doneList.includes(doneId);
+    btn.className = 'ch-opt' + (isActive ? ' active' : '') + (isDone ? ' done' : '');
+    btn.dataset.dest = dest.key;
+
     const num = document.createElement('span');
     num.className = 'ch-num';
-    num.textContent = isDone ? (cp.pickerNum + ' · ' + p.intro.doneBadge) : cp.pickerNum;
+    num.textContent = isDone ? (dest.num + ' · ' + p.intro.doneBadge) : dest.num;
     const title = document.createElement('span');
     title.className = 'ch-title';
-    title.textContent = cp.shortTitle;
+    title.textContent = dest.shortTitle;
     const sub = document.createElement('span');
     sub.className = 'ch-sub';
-    sub.textContent = cp.subtitle;
+    sub.textContent = dest.subtitle;
+
     btn.appendChild(num);
     btn.appendChild(title);
     btn.appendChild(sub);
+
+    btn.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      state.destKey = dest.key;
+      renderChapterPicker();
+      syncChapterBadgeUI();
+      audio.ui();
+    });
+    btn.addEventListener('dblclick', (e) => {
+      e.currentTarget.blur();
+      navigateDestination(dest.key);
+    });
+    chapterPickerEl.appendChild(btn);
   });
 }
 
 // ---------- 炉温旋钮与 3D 联动 ----------
 function syncRingProbs() {
-  const probs = curProbs();
-  const updates = buildRingUpdates(state.lang, state.chapterIdx, probs, state.proMode);
+  const updates = Array.isArray(state.causalRings) && state.causalRings.length
+    ? state.causalRings
+    : buildRingUpdates(state.lang, state.chapterIdx, curProbs(), state.proMode);
   if (typeof world.setRingProbs === 'function') {
     world.setRingProbs(updates, state.temperature);
   } else {
@@ -739,7 +1332,7 @@ function setTemperature(val, opts = {}) {
   const next = Math.round(clamp(Number(val) || 0.7, 0.1, 1.8) * 10) / 10;
   state.temperature = next;
   updateTempUI();
-  syncRingProbs();
+  recomputeIsland1({ skipUI: state.phase === 'cabin' });
   castle.setTemperatureMood?.(next);
   if (state.phase === 'flying') {
     updateWishUI();
@@ -750,31 +1343,18 @@ function setTemperature(val, opts = {}) {
   if (!opts.silent) audio.dialTick?.(next);
 }
 
-// ---------- 第 2 幕：因果遮罩 & 位置编码拆门牌号 ----------
+// ---------- 因果遮罩、门牌号与残差开关 ----------
 function syncCausalMask() {
-  const ch = curChapter();
   const cp = curChapterPack();
-  const active = !!ch.hasCausalMask && state.phase === 'ground';
+  const active = state.causalMaskOn && state.phase === 'ground';
   world.setCausalMaskActive?.(active, cp.causalMaskLabel);
-}
-
-function syncPosToggleUI() {
-  if (!posToggleBtn) return;
-  const ch = curChapter();
-  const H = pack().hud;
-  const show = !!ch.hasPosDemo && state.phase === 'ground';
-  posToggleBtn.classList.toggle('hidden', !show);
-  posToggleBtn.classList.toggle('active', state.posScrambled);
-  posToggleBtn.textContent = state.posScrambled ? H.posOnBtn : H.posOffBtn;
 }
 
 function togglePosScramble(forceVal) {
   const next = typeof forceVal === 'boolean' ? forceVal : !state.posScrambled;
   state.posScrambled = next;
   world.setPosNumbersScrambled?.(next);
-  syncPosToggleUI();
-  renderSentence();
-  updateWishUI();
+  recomputeIsland1();
   audio.ui();
   if (next) {
     showCoachKey('posScrambledOn');
@@ -784,29 +1364,47 @@ function togglePosScramble(forceVal) {
   }
 }
 
+function toggleCausalMask(forceVal) {
+  state.causalMaskOn = typeof forceVal === 'boolean' ? forceVal : !state.causalMaskOn;
+  syncCausalMask();
+  recomputeIsland1();
+  audio.ui();
+  if (!state.causalMaskOn) maybeOpenLesson(4);
+}
+
+function toggleResidualBeam(forceVal) {
+  state.residualOn = typeof forceVal === 'boolean' ? forceVal : !state.residualOn;
+  recomputeIsland1();
+  audio.ui();
+  if (!state.residualOn) maybeOpenLesson(5);
+}
+
 function syncChapterVisuals() {
+  if (state.phase === 'cabin') return;
   const ch = curChapter();
   world.applyChapterTheme?.(ch.theme);
-  world.applyLabels?.(buildWorldLabels(state.lang, state.chapterIdx, state.proMode, curProbs()));
-  castle.applyLabels?.(buildCastleLabels(state.lang, state.chapterIdx, state.proMode));
-  syncRingProbs();
+  recomputeIsland1({ skipUI: true });
   castle.setTemperatureMood?.(state.temperature);
   syncCausalMask();
-  syncPosToggleUI();
+  renderIsland1Controls();
 }
 
 function selectChapter(idx, opts = {}) {
   const nextIdx = clamp(Math.floor(Number(idx) || 0), 0, CHAPTERS.length - 1);
+  state.destKey = 'island-1';
   state.chapterIdx = nextIdx;
+  state.customSentence = '';
   state.temperature = curChapter().defaultTemp;
   state.posScrambled = false;
+  state.causalMaskOn = true;
+  state.residualOn = true;
   state.relayStep = 0;
   world.setPosNumbersScrambled?.(false);
   syncChapterBadgeUI();
   renderChapterPicker();
   updateTempUI();
   if (opts.autoStart || (state.phase !== 'intro' && opts.autoStart !== false)) {
-    startGame(true, { skipOnboard: true });
+    startGame(true, { skipOnboard: true, skipTokenize: nextIdx > 0 });
     return;
   }
   world.setLayer(curLayer(0));
@@ -821,13 +1419,116 @@ function selectChapter(idx, opts = {}) {
 function toggleProMode(forceVal) {
   state.proMode = typeof forceVal === 'boolean' ? forceVal : !state.proMode;
   syncProModeUI();
-  renderSentence();
-  updateWishUI();
+  if (state.phase !== 'cabin') {
+    recomputeIsland1();
+  }
   updateTempUI();
-  syncChapterVisuals();
   pedagogy.refreshLanguage();
   codex.refreshLanguage();
   audio.ui();
+}
+
+// ---------- 8 航线总控路由 (Island 1 vs Islands 2-6 / Clinic / Forge) ----------
+function navigateDestination(destKey, subOpts = {}) {
+  const target = DESTINATIONS.find(d => d.key === destKey) || DESTINATIONS[0];
+  state.destKey = target.key;
+  toggleQuickNav(false);
+  if (state.drawerOpen) toggleMobileDrawer(false);
+  if (state.onboardOpen) onboarding.close({ completed: false, markSeen: true, silent: true });
+  if (state.helpOpen) setHelpOpen(false);
+  if (state.codexOpen) codex.close();
+
+  if (target.key === 'island-1') {
+    cabin.close();
+    state.installedOrgans = [];
+    state.focusedOrgan = null;
+    castle.setInstalledOrgans?.([]);
+    castle.focusOrgan?.(null);
+    castle.setOrganTelemetry?.({});
+    if (statsEl) statsEl.classList.remove('hidden');
+    if (wishCardEl) wishCardEl.classList.remove('hidden');
+    startGame(true, {
+      skipOnboard: subOpts.skipOnboard !== undefined ? subOpts.skipOnboard : true,
+      skipTokenize: subOpts.skipTokenize !== undefined ? subOpts.skipTokenize : (state.chapterIdx > 0),
+      preserveChallengeState: !!subOpts.preserveChallengeState,
+      initialSlots: subOpts.initialSlots || null,
+    });
+    return;
+  }
+
+  // 进入第 2-6 岛 / 夜班急诊台 / 5 槽词灵造物台
+  audio.init();
+  audio.setMuted(state.muted);
+  clearTimers();
+  clearBoil();
+  pedagogy.dismissTokenize(true);
+  pedagogy.hideLesson();
+  auto.active = false;
+  keys.clear();
+  clearFlyInputs();
+  resetJoystick();
+  fx.clear();
+
+  state.phase = 'cabin';
+  state.started = true;
+  introEl.classList.add('hidden');
+  finaleEl.classList.add('hidden');
+  hudEl.classList.remove('hidden');
+  if (wishCardEl) wishCardEl.classList.add('hidden');
+  if (statsEl) statsEl.classList.add('hidden');
+  if (tempPanelEl) tempPanelEl.classList.add('hidden');
+  actionBtn.classList.add('hidden');
+  flightHintEl.classList.add('hidden');
+  touchFlightEl.classList.add('hidden');
+  nearInfoEl.style.display = 'none';
+  coachEl.style.display = 'none';
+  clickMarker.visible = false;
+  syncMobileJoystickVisibility();
+
+  world.reset();
+  world.setGuideTarget?.(null);
+  world.setRingsVisible(false);
+  world.setPosNumbersScrambled?.(false);
+  world.setCausalMaskActive?.(false, '');
+  world.setTokenClueWeights?.(null);
+  world.setAttentionBeams?.(attnOrigin, []);
+  world.applyChapterTheme?.(target.themeId);
+  world.setAurora(target.key === 'island-6' || target.key === 'forge' ? 0.45 : 0);
+
+  // 将 3D《词灵号》置为完整 3 层船体展示姿态，居中停泊在视野上半屏开阔草甸
+  castle.reset();
+  castle.setFlightVisualMode?.(false);
+  for (let i = 0; i < 3; i++) {
+    castle.addFloor(i, CHAPTERS[0].layers[i]);
+    castle.setWindowLit(i, true);
+    castle.setWindowLitAt(i, state.time);
+  }
+  castle.setWindowLit(3, true);
+  castle.setWindowLitAt(3, state.time);
+  castle.setHeads(3, 3);
+  castle.furnaceLight.color.set(0xff9a42);
+  state.builtLayers = 3;
+  state.sparks = 3;
+  state.windows = 4;
+
+  player.x = CABIN_SHOWCASE_POSE.x;
+  player.z = CABIN_SHOWCASE_POSE.z;
+  player.yaw = CABIN_SHOWCASE_POSE.yaw;
+  player.speed = 0;
+  player.stride = 0;
+  castle.group.position.set(player.x, 0, player.z);
+  castle.group.rotation.y = -player.yaw;
+
+  camMode = 0;
+  setCameraOrbit(0, 0, 1);
+  camSnap = true;
+
+  syncChapterBadgeUI();
+  renderChapterPicker();
+  cabin.openMode(target.key, subOpts);
+  renderCabinStatusBar();
+  fx.organBurst?.({ x: player.x, y: 4.6, z: player.z }, 0xffcf6a);
+  audio.chime();
 }
 
 // ---------- HUD 与核心 UI 更新 ----------
@@ -841,6 +1542,7 @@ function updateHUD() {
 function lockedToSpark() {
   return world.sparkState.active || state.sparkPending;
 }
+
 function isReadyToFly() {
   return state.phase === 'ground' && state.builtLayers >= 3 && state.sparks >= 3 && !lockedToSpark();
 }
@@ -853,17 +1555,29 @@ function syncHeads() {
 function syncTokensForLayer() {
   if (state.builtLayers >= 3) world.setLayer({ weights: {} });
   else world.setLayer(curLayer(state.builtLayers));
+  if (state.causal && state.causal.normalizedWeights) {
+    world.setTokenClueWeights?.(state.causal.normalizedWeights);
+  }
 }
 
 function syncAttentionBeams() {
   if (!world.setAttentionBeams) return;
+  if (state.phase === 'cabin') {
+    world.setAttentionBeams(attnOrigin, []);
+    return;
+  }
   attnOrigin.set(player.x, (FLOOR_BASE_Y + castle.builtFloors * FLOOR_H + 0.85) * CASTLE_SCALE, player.z);
-  if (state.phase === 'ground' && !lockedToSpark() && !isReadyToFly() && state.builtLayers < 3 && !state.burnt) {
-    const layer = curLayer(state.builtLayers);
+  if (state.phase === 'ground' && !lockedToSpark()) {
+    const weights = (state.causal && state.causal.normalizedWeights) || {};
     const targets = [];
-    for (const [id, weight] of Object.entries(layer.weights)) {
-      if (weight > 0) targets.push({ id, weight, active: !state.eaten.has(id) });
-    }
+    SLOT_IDS.forEach(id => {
+      if (isSlotEmpty(id)) return;
+      const w = weights[id] || 0;
+      const picked = state.selectedSlots.includes(id);
+      if (picked || w >= 0.08) {
+        targets.push({ id, weight: Math.max(0.15, w), active: picked });
+      }
+    });
     world.setAttentionBeams(attnOrigin, targets);
   } else {
     world.setAttentionBeams(attnOrigin, []);
@@ -871,6 +1585,7 @@ function syncAttentionBeams() {
 }
 
 function updateWishUI() {
+  if (state.phase === 'cabin') return;
   const H = pack().hud;
   if (state.phase === 'flying') {
     floorLabelEl.textContent = H.flightFloor;
@@ -907,64 +1622,67 @@ function updateWishUI() {
     wishHintEl.textContent = H.pickSparkHint;
   } else {
     floorLabelEl.textContent = H.floorTag(layer.index, state.proMode ? info.proName : info.name);
-    wishQuestionEl.textContent = info.question;
+    wishQuestionEl.textContent = state.customSentence
+      ? (state.lang === 'en' ? 'Custom unfinished letter: wire clues to predict the next token!' : '自定义残信：自由勾选前文词片线索，升空查看概率续写结果！')
+      : info.question;
     wishHintEl.textContent = info.hint;
   }
-  const focus = (state.phase === 'ground' && !lockedToSpark() && !isReadyToFly() && state.builtLayers < 3) ? layer.focus : [];
+  const focus = (state.phase === 'ground' && !lockedToSpark() && state.builtLayers < 3) ? layer.focus : [];
   setSentenceFocus(focus);
   updateWishMiniStatus();
 }
 
 function updateBowlUI() {
+  if (state.phase === 'cabin') return;
   const H = pack().hud;
   bowlStatusEl.className = '';
   bowlListEl.className = '';
   if (state.phase === 'boiling') {
-    bowlListEl.textContent = bowlSummary();
+    bowlListEl.textContent = bowlSummary() || H.bowlEmptyList;
     bowlStatusEl.textContent = H.bowlBoiling;
     bowlStatusEl.className = 'warn';
     updateWishMiniStatus();
     return;
   }
-  if (state.burnt) {
-    bowlListEl.textContent = H.bowlBurntList;
-    bowlListEl.className = 'burnt';
-    bowlStatusEl.textContent = H.bowlBurntStatus;
-    bowlStatusEl.className = 'burnt';
-  } else if (state.bowl.length === 0) {
+  if (state.selectedSlots.length === 0) {
     bowlListEl.textContent = H.bowlEmptyList;
     if (state.phase === 'ground' && lockedToSpark()) bowlStatusEl.textContent = H.bowlEmptySpark;
     else if (state.phase === 'ground' && state.builtLayers >= 3 && state.sparks >= 3) bowlStatusEl.textContent = H.bowlEmptyFly;
     else bowlStatusEl.textContent = H.bowlEmptyDefault;
   } else {
-    const layer = curLayer(Math.min(state.builtLayers, 2));
-    bowlListEl.textContent = state.bowl.map(e => formatQuote(state.lang, tokenChar(state.lang, e.id, state.chapterIdx)) + ' ' + pctText(e.weight)).join(' + ');
-    const missing = layer.recipe.filter(id => !state.eaten.has(id));
-    if (missing.length) {
-      bowlStatusEl.textContent = H.bowlMissing(bowlWordList(missing));
-      bowlStatusEl.className = 'warn';
-    } else {
+    const weights = (state.causal && state.causal.normalizedWeights) || {};
+    bowlListEl.textContent = state.selectedSlots
+      .map(id => formatQuote(state.lang, curSlotChar(id)) + ' ' + pctText(weights[id] || 0))
+      .join(' + ');
+    if (state.causal && state.causal.isTargetTop) {
       bowlStatusEl.textContent = H.bowlReadyBoil;
       bowlStatusEl.className = 'ok';
+    } else {
+      const refSlots = (curChapter().minStarSlots || ['ta', 'chi']).filter(id => !isSlotEmpty(id));
+      bowlStatusEl.textContent = H.bowlMissing(bowlWordList(refSlots));
+      bowlStatusEl.className = 'warn';
     }
   }
   updateWishMiniStatus();
 }
 
 function updateBowlVisual() {
-  if (state.burnt) { castle.setBowlVisual({ state: 'burnt' }); return; }
-  if (state.bowl.length === 0 || state.phase === 'boiling') { castle.setBowlVisual({ state: 'empty' }); return; }
+  if (state.selectedSlots.length === 0 || state.phase === 'boiling') {
+    castle.setBowlVisual({ state: 'empty' });
+    return;
+  }
   const c = new THREE.Color(0, 0, 0);
   let sum = 0;
-  state.bowl.forEach(e => {
-    const tc = new THREE.Color(TOKEN_BY_ID[e.id].accent);
-    c.r += tc.r * e.weight; c.g += tc.g * e.weight; c.b += tc.b * e.weight;
-    sum += e.weight;
+  const weights = (state.causal && state.causal.normalizedWeights) || {};
+  state.selectedSlots.forEach(id => {
+    const w = Math.max(0.1, weights[id] || 0.25);
+    const tc = new THREE.Color(TOKEN_BY_ID[id].accent);
+    c.r += tc.r * w; c.g += tc.g * w; c.b += tc.b * w;
+    sum += w;
   });
   if (sum > 0) c.multiplyScalar(1 / sum);
-  const layer = curLayer(Math.min(state.builtLayers, 2));
-  const complete = layer.recipe.every(id => state.eaten.has(id));
-  castle.setBowlVisual({ state: complete ? 'complete' : 'partial', color: c.getHex() });
+  const isTop = !!(state.causal && state.causal.isTargetTop);
+  castle.setBowlVisual({ state: isTop ? 'complete' : 'partial', color: c.getHex() });
 }
 
 function clearFlyInputs() {
@@ -977,8 +1695,12 @@ function clearFlyInputs() {
 function setFlightUI(on) {
   if (on) {
     bowlBoxEl.classList.add('hidden');
+    if ($('i1TokenChipsWrap')) $('i1TokenChipsWrap').classList.add('hidden');
+    if (quickFlyBtn) quickFlyBtn.classList.add('hidden');
     resetBtn.classList.add('hidden');
     if (posToggleBtn) posToggleBtn.classList.add('hidden');
+    if (maskToggleBtn) maskToggleBtn.classList.add('hidden');
+    if (resToggleBtn) resToggleBtn.classList.add('hidden');
     actionBtn.classList.add('hidden');
     flightHintEl.classList.remove('hidden');
     touchFlightEl.classList.remove('hidden');
@@ -987,13 +1709,17 @@ function setFlightUI(on) {
     updateTempUI();
   } else {
     bowlBoxEl.classList.remove('hidden');
+    if ($('i1TokenChipsWrap')) $('i1TokenChipsWrap').classList.remove('hidden');
+    if (quickFlyBtn) quickFlyBtn.classList.remove('hidden');
     resetBtn.classList.remove('hidden');
-    actionBtn.classList.remove('hidden');
+    if (posToggleBtn) posToggleBtn.classList.remove('hidden');
+    if (maskToggleBtn) maskToggleBtn.classList.remove('hidden');
+    if (resToggleBtn) resToggleBtn.classList.remove('hidden');
+    if (state.phase !== 'cabin') actionBtn.classList.remove('hidden');
     actionBtn.disabled = false;
     flightHintEl.classList.add('hidden');
     touchFlightEl.classList.add('hidden');
     if (tempPanelEl) tempPanelEl.classList.add('hidden');
-    syncPosToggleUI();
     clearFlyInputs();
   }
   syncMobileJoystickVisibility();
@@ -1001,7 +1727,7 @@ function setFlightUI(on) {
   lastActionLabel = null;
 }
 
-// ---------- 终章自回归接力条 ----------
+// ---------- 终章结算与真因果翻车回放 ----------
 function renderFinaleRelay() {
   if (!relayStripEl) return;
   const p = pack();
@@ -1010,17 +1736,21 @@ function renderFinaleRelay() {
   if (relayTitleEl) relayTitleEl.textContent = F.relayTitle;
   relayStripEl.innerHTML = '';
 
-  const allPrefix = [...cp.relayPrefix];
-  allPrefix.forEach(w => {
+  const prefixWords = state.customSentence
+    ? SLOT_IDS.filter(id => !isSlotEmpty(id)).map(id => curSlotChar(id))
+    : [...cp.relayPrefix];
+
+  prefixWords.forEach(w => {
     const sp = document.createElement('span');
     sp.className = 'relay-chip';
     sp.textContent = w;
     relayStripEl.appendChild(sp);
   });
 
+  const sampledWord = (state.lastSampled && state.lastSampled.word) || cp.relayWinner;
   const win = document.createElement('span');
   win.className = 'relay-chip winner';
-  win.textContent = cp.relayWinner;
+  win.textContent = sampledWord;
   relayStripEl.appendChild(win);
 
   const steps = cp.relayNext || [];
@@ -1051,22 +1781,83 @@ function renderFinaleRelay() {
 function renderFinaleActions() {
   const p = pack();
   const F = p.finale;
+  const I1 = p.v4.island1;
   if (replayBtn) replayBtn.textContent = F.replayBtn;
+  if (rewireCluesBtn) rewireCluesBtn.textContent = I1.rewireBtn;
+  if (threeStarBtn) {
+    const earnedStars = (state.lastSampled && state.lastSampled.isHit && state.causal) ? state.causal.stars : 0;
+    threeStarBtn.textContent = I1.threeStarBtn;
+    threeStarBtn.classList.toggle('hidden', earnedStars >= 3);
+  }
+  if (goIsland2FinaleBtn) {
+    goIsland2FinaleBtn.textContent = I1.goIsland2Btn;
+  }
   if (!nextChapterBtn) return;
   if (state.chapterIdx < CHAPTERS.length - 1) {
     const nextCp = getChapterPack(state.lang, state.chapterIdx + 1);
     nextChapterBtn.textContent = F.nextChapterBtn(state.chapterIdx + 2, nextCp.shortTitle);
   } else {
-    nextChapterBtn.textContent = F.openCodexFinaleBtn(codex.getBadges().length);
+    nextChapterBtn.textContent = I1.goIsland2Btn;
+    if (goIsland2FinaleBtn) goIsland2FinaleBtn.classList.add('hidden');
+  }
+  if (state.chapterIdx < CHAPTERS.length - 1 && goIsland2FinaleBtn) {
+    goIsland2FinaleBtn.classList.remove('hidden');
   }
 }
 
 function renderFinaleStatic() {
   const p = pack();
   const cp = curChapterPack();
-  finaleKickerEl.textContent = p.finale.kicker + ' · ' + cp.badge;
-  finaleTitleEl.textContent = p.finale.title;
-  finaleSentenceEl.innerHTML = cp.finaleSentenceHtml;
+  const V = p.v4;
+  const I1 = V.island1;
+  const sampled = state.lastSampled;
+  const isHit = sampled ? sampled.isHit : true;
+  const chosenWord = sampled ? sampled.word : cp.starToken;
+
+  finaleKickerEl.textContent = (isHit ? I1.finaleHitKicker : I1.finaleDerailKicker) + ' · ' + cp.badge;
+  finaleTitleEl.textContent = isHit ? I1.finaleHitTitle : I1.finaleDerailTitle;
+
+  const prefixText = state.customSentence
+    ? SLOT_IDS.filter(id => !isSlotEmpty(id)).map(id => curSlotChar(id)).join(' ')
+    : cp.relayPrefix.join(' ');
+  const emStyle = isHit ? '' : ' style="color:#ff9472;text-decoration:underline wavy rgba(255,148,114,.7)"';
+  finaleSentenceEl.innerHTML = prefixText + ' <em' + emStyle + '>' +
+    String(chosenWord).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') +
+    '</em> ' + p.period;
+
+  const causal = state.causal;
+  const earnedStars = isHit ? (causal && causal.isTargetTop ? (causal.stars || 2) : 1) : 0;
+  renderStarMeterEl(finaleStarMeterEl, {
+    stars: earnedStars,
+    budgetUsed: causal ? causal.budgetUsed : state.selectedSlots.length,
+    budgetMax: causal ? causal.budgetMax : 6,
+    savingsPct: causal ? causal.savingsPct : 0,
+    extraText: sampled ? (chosenWord + ' · ' + sampled.pctStr) : '',
+    tier: state.tier === 't1' ? 't2' : state.tier,
+    lang: state.lang,
+  });
+
+  if (finaleCausalBoxEl) {
+    const explainStr = (causal && typeof causal.causalExplain === 'string' && causal.causalExplain)
+      ? causal.causalExplain
+      : (causal && causal.causalExplain && causal.causalExplain.text) || '';
+    const lowProbExtra = (isHit && causal && !causal.isTargetTop) ? (' ' + I1.finaleLowProbHitNote) : '';
+    finaleCausalBoxEl.textContent = (explainStr + lowProbExtra).trim();
+    finaleCausalBoxEl.style.borderColor = isHit ? 'rgba(127,224,207,.48)' : 'rgba(255,138,106,.58)';
+    finaleCausalBoxEl.classList.toggle('hidden', !finaleCausalBoxEl.textContent);
+  }
+
+  renderDlDrawerEl(finaleDlDrawerEl, finaleDlToggleRowEl, finaleDlToggleBtn, {
+    dlInspector: causal && causal.dlInspector,
+    extraMetrics: causal ? [
+      { k: V.dl.norm, v: typeof causal.residualNorm === 'number' ? causal.residualNorm.toFixed(3) : causal.residualNorm },
+    ] : [],
+    tier: state.tier,
+    manualOpen: state.finaleDlManualOpen,
+    lang: state.lang,
+  });
+
+  if (relayBannerEl) relayBannerEl.classList.toggle('hidden', !isHit);
   finaleLeadEl.innerHTML = cp.finaleLeadHtml;
   finaleRecapEl.innerHTML = '';
   p.recap.forEach(item => {
@@ -1089,13 +1880,8 @@ function renderFinaleStatic() {
 // ---------- 帮助弹窗 ----------
 function updateHelpLiveHint() {
   if (!helpLiveHintEl) return;
-  const layer = curLayer(Math.min(state.builtLayers, 2));
-  const missing = state.builtLayers < 3 ? layer.recipe.filter(id => !state.eaten.has(id)) : [];
-  const bowlReady = state.phase === 'ground' && !state.burnt && state.bowl.length > 0 && missing.length === 0;
-  const missingNames = state.phase === 'ground' && !state.burnt && state.bowl.length > 0 && missing.length > 0
-    ? bowlWordList(missing)
-    : '';
-  const pcts = curPercents();
+  const topId = (state.causal && state.causal.topRingId) || 'spark';
+  const topRing = (state.causalRings || []).find(r => r.id === topId) || { char: curRingChar('spark'), pct: '62%' };
   helpLiveHintEl.textContent = buildHelpLiveHint(state.lang, {
     chapterIdx: state.chapterIdx,
     phase: state.phase,
@@ -1103,14 +1889,15 @@ function updateHelpLiveHint() {
     tokenizeOpen: pedagogy.isTokenizeOpen(),
     builtLayers: state.builtLayers,
     sparks: state.sparks,
-    burnt: state.burnt,
+    burnt: false,
     sparkPending: state.sparkPending,
     sparkActive: world.sparkState.active,
     readyToFly: isReadyToFly(),
-    bowlReady,
-    missingNames,
+    bowlReady: state.selectedSlots.length > 0 && !!(state.causal && state.causal.isTargetTop),
+    missingNames: '',
     temperature: state.temperature,
-    winnerPct: (pcts.spark ?? 62) + '%',
+    topRingChar: topRing.char,
+    winnerPct: topRing.pct,
   });
 }
 
@@ -1189,6 +1976,7 @@ function setHelpOpen(open) {
     resetJoystick();
     auto.active = false;
     pedagogy.hideLesson();
+    toggleQuickNav(false);
     if (state.drawerOpen) toggleMobileDrawer(false);
     if (state.codexOpen) codex.close();
     updateHelpLiveHint();
@@ -1221,7 +2009,6 @@ function applyLanguage(lang) {
   if (btnU) btnU.setAttribute('aria-label', p.touchClimb);
   if (btnD) btnD.setAttribute('aria-label', p.touchDive);
 
-  // HUD 静态文字
   sparkLabelEl.textContent = p.hud.sparkLabel;
   windowLabelEl.textContent = p.hud.windowLabel;
   if (mobileMenuBtn) {
@@ -1240,13 +2027,12 @@ function applyLanguage(lang) {
   resetBtn.textContent = p.hud.resetBtn;
   flightHintEl.textContent = p.hud.flightHint;
   setMuteLabel();
+  syncTierUI();
   syncChapterBadgeUI();
   syncCodexBadgesUI();
   syncProModeUI();
-  syncPosToggleUI();
   updateTempUI();
 
-  // Intro 卡片
   introKickerEl.textContent = p.intro.kicker;
   introT1El.textContent = p.intro.t1;
   introT2El.textContent = p.intro.t2;
@@ -1285,14 +2071,15 @@ function applyLanguage(lang) {
   if (introLangBtn) introLangBtn.textContent = p.intro.langBtn;
   introFootnoteEl.textContent = p.intro.footnote;
 
-  // Finale + 帮助 + 新手引导 + 教学浮条 + 8 站图鉴
+  recomputeIsland1({ skipUI: state.phase === 'cabin' });
   renderFinaleStatic();
   renderHelpStatic();
   onboarding.refreshLanguage();
   pedagogy.refreshLanguage();
   codex.refreshLanguage();
+  cabin.refresh();
+  if (state.quickNavOpen) renderQuickNavBar();
 
-  // 句子条 + 动态面板 + 教练提示 + 3D 标签
   renderSentence();
   updateHUD();
   updateWishUI();
@@ -1300,7 +2087,7 @@ function applyLanguage(lang) {
   if (state.phase === 'boiling') {
     actionBtn.textContent = p.action.boiling;
     lastActionLabel = p.action.boiling;
-  } else {
+  } else if (state.phase === 'ground') {
     updateActionUIForce();
   }
   if (state.phase === 'flying' && flight.stage === 'takeoff') {
@@ -1317,14 +2104,14 @@ function toggleLanguage() {
   audio.ui();
 }
 
-// ---------- 导航信息与操作按钮 ----------
+// ---------- 第 1 岛导航信息与零拦截操作按钮 ----------
 function computeNear() {
   if (state.phase !== 'ground') return { type: null };
   if (lockedToSpark()) return { type: 'spark' };
   if (isReadyToFly()) return { type: 'fly' };
   let best = null, bd = 1e9;
   for (const t of TOKENS) {
-    if (state.eaten.has(t.id)) continue;
+    if (state.eaten.has(t.id) || isSlotEmpty(t.id)) continue;
     const d = Math.hypot(player.x - t.pos[0], player.z - t.pos[1]);
     if (d <= 9.5 && d < bd) { bd = d; best = t; }
   }
@@ -1341,11 +2128,9 @@ function tickNearUI() {
   const A = p.action;
   const near = computeNear();
   let text = '', label = A.default;
+  const weights = (state.causal && state.causal.normalizedWeights) || {};
 
-  if (state.burnt) {
-    text = near.type === 'boiler' ? N.boilerBurnt : N.burnt;
-    label = A.dumpBurntGuide || A.dumpRetry;
-  } else if (near.type === 'spark') {
+  if (near.type === 'spark') {
     text = (state.sparkPending && !world.sparkState.active) ? N.sparkPending : N.sparkLanded;
     label = A.pickSpark;
   } else if (near.type === 'fly') {
@@ -1353,11 +2138,10 @@ function tickNearUI() {
     label = A.takeoff;
   } else if (near.type === 'token') {
     const tk = near.token;
-    const layer = curLayer(Math.min(state.builtLayers, 2));
-    const w = layer.weights[tk.id] || 0;
-    const ch = tokenChar(state.lang, tk.id, state.chapterIdx);
-    const sign = tokenSign(state.lang, tk.id, state.chapterIdx);
-    if (w > 0) {
+    const w = weights[tk.id] || 0;
+    const ch = curSlotChar(tk.id);
+    const sign = curSlotSign(tk.id);
+    if (w >= 0.08) {
       const pips = '✦'.repeat(pipsFor(w)) + '·'.repeat(3 - pipsFor(w));
       text = N.tokenGood(ch, sign, pips, pctText(w));
     } else {
@@ -1365,17 +2149,17 @@ function tickNearUI() {
     }
     label = A.eatToken(ch);
   } else if (near.type === 'boiler') {
-    const layer = curLayer(Math.min(state.builtLayers, 2));
-    if (state.bowl.length === 0) text = N.boilerEmpty;
+    if (state.selectedSlots.length === 0) text = N.boilerEmpty;
+    else if (state.causal && state.causal.isTargetTop) text = N.boilerReady;
     else {
-      const missing = layer.recipe.filter(id => !state.eaten.has(id));
-      text = missing.length ? N.boilerMissing(bowlWordList(missing)) : N.boilerReady;
+      const ref = (curChapter().minStarSlots || ['ta', 'chi']).filter(id => !isSlotEmpty(id));
+      text = N.boilerMissing(bowlWordList(ref));
     }
     label = A.boil;
-  } else if (state.bowl.length) {
-    const layer = curLayer(Math.min(state.builtLayers, 2));
-    const missing = layer.recipe.filter(id => !state.eaten.has(id));
-    text = missing.length ? N.openMissing(bowlWordList(missing)) : N.openReady;
+  } else if (state.selectedSlots.length) {
+    text = (state.causal && state.causal.isTargetTop)
+      ? N.openReady
+      : N.openMissing(bowlWordList((curChapter().minStarSlots || ['ta', 'chi']).filter(id => !isSlotEmpty(id))));
   }
 
   if (text !== lastNearText) {
@@ -1417,7 +2201,6 @@ function tickTimers(dt) {
   for (const tm of due) tm.fn();
 }
 
-// ---------- 音效与 UI 按钮 ----------
 function setMuteLabel() {
   const H = pack().hud;
   muteBtn.textContent = state.muted ? H.muteOff : H.muteOn;
@@ -1430,7 +2213,7 @@ function toggleMute() {
   audio.ui();
 }
 
-// ---------- 吃 / 倒掉 / 开煮 ----------
+// ---------- 收集词片 / 清空线索 / 零拦截进炉提炼 / 一键升空 ----------
 function doAction() {
   if (isPaused()) return;
   if (pedagogy.isTokenizeOpen()) {
@@ -1438,10 +2221,6 @@ function doAction() {
     return;
   }
   if (state.phase !== 'ground') return;
-  if (state.burnt) {
-    resetBowl();
-    return;
-  }
   const near = computeNear();
   if (near.type === 'spark') {
     audio.ui();
@@ -1453,18 +2232,9 @@ function doAction() {
   if (near.type === 'token') { tryEat(near.token.id); return; }
   if (near.type === 'boiler') { tryBoil(); return; }
   if (state.sparks < 3) {
-    if (state.bowl.length) {
-      const layer = curLayer(Math.min(state.builtLayers, 2));
-      const missing = layer.recipe.filter(id => !state.eaten.has(id));
-      if (missing.length) showCoachKey('missingOpen', { missingIds: missing });
-      else showCoachKey('readyBoilOpen');
-    } else if (state.builtLayers === 0) {
-      audio.ui();
-      showCoachKey('nudgeFirst', { keyStart: true });
-    } else {
-      audio.ui();
-      showCoachKey('goFindScent');
-    }
+    if (state.selectedSlots.length) showCoachKey('guideBoiler');
+    else showCoachKey('nudgeFirst', { keyStart: true });
+    audio.ui();
   } else {
     showCoachKey('readyFlyPrompt');
   }
@@ -1472,49 +2242,30 @@ function doAction() {
 
 function tryEat(id) {
   if (state.phase !== 'ground' || lockedToSpark() || isReadyToFly()) return;
-  if (state.eaten.has(id)) return;
-  if (state.burnt) {
-    resetBowl();
-    return;
-  }
-  const layerIdx = Math.min(state.builtLayers, 2);
-  const layer = curLayer(layerIdx);
+  if (state.eaten.has(id) || isSlotEmpty(id)) return;
   const tk = TOKEN_BY_ID[id];
-  const weight = layer.weights[id] || 0;
   state.eaten.add(id);
+  if (!state.selectedSlots.includes(id)) {
+    state.selectedSlots.push(id);
+  }
   world.eatToken(id);
   const anchor = world.tokenAnchor(id, tmpV);
-  if (weight <= 0) {
-    const eatenSnapshot = [...state.eaten];
-    state.bowl = [{ id, weight: 0 }];
-    state.burnt = true;
-    state.burntDiag = { wrongId: id, layerIdx, eatenSnapshot };
-    audio.wrong();
-    fx.burst({ x: anchor.x, y: 3.6, z: anchor.z }, [0x6a4a3a, 0x9a6a3a, 0x40302a], 18, { speed: 3.6, up: 1.6, life: 0.9, size: 0.55 });
-    updateBowlVisual();
-    updateBowlUI();
-    updateActionUIForce();
-    syncAttentionBeams();
-    syncGuideTarget(true);
-    showCoachKey('burntCustom', { diag: state.burntDiag });
-    return;
-  }
-  state.bowl.push({ id, weight });
   audio.munch(tk.num - 1);
   fx.burst({ x: anchor.x, y: 4.2, z: anchor.z }, [tk.accent, tk.color, 0xffffff], 24, { speed: 4.8, up: 2.6, life: 0.9, size: 0.62 });
-  updateBowlVisual();
-  updateBowlUI();
-  updateActionUIForce();
-  syncAttentionBeams();
+
+  recomputeIsland1();
   syncGuideTarget(true);
-  const missing = layer.recipe.filter(rid => !state.eaten.has(rid));
-  if (missing.length === 0) {
+
+  const weights = (state.causal && state.causal.normalizedWeights) || {};
+  const ch = curChapter();
+  if (Array.isArray(ch.fruitTrapIds) && ch.fruitTrapIds.includes(id)) {
+    showCoachKey('burntCustom', { diag: { wrongId: id, layerIdx: Math.min(state.builtLayers, 2), eatenSnapshot: [...state.selectedSlots] } });
+  } else if (state.causal && state.causal.isTargetTop) {
     audio.chime();
-    showCoachKey('guideBoiler');
-    if (layer.recipe.length >= 2) maybeOpenLesson(3);
-    else maybeOpenLesson(1);
+    showCoachKey('eatComplete', { summaryLayerIdx: Math.min(state.builtLayers, 2) });
+    if (state.selectedSlots.length >= 2) maybeOpenLesson(3);
   } else {
-    showCoachKey('eatPartial', { tokenId: id, weight, missingIds: missing });
+    showCoachKey('eatPartial', { tokenId: id, weight: weights[id] || 0 });
     maybeOpenLesson(1);
   }
 }
@@ -1525,12 +2276,13 @@ function resetBowl() {
     return;
   }
   if (state.phase !== 'ground') return;
-  if (state.bowl.length === 0 && !state.burnt) {
+  if (state.selectedSlots.length === 0 && state.bowl.length === 0) {
     audio.ui();
     showCoachKey('resetEmpty');
     return;
   }
-  if (lockedToSpark() || isReadyToFly()) return;
+  if (lockedToSpark()) return;
+  state.selectedSlots = [];
   state.bowl = [];
   state.burnt = false;
   state.burntDiag = null;
@@ -1538,38 +2290,43 @@ function resetBowl() {
   bowlShake = 0;
   world.restoreTokens();
   audio.reset();
-  castle.setBowlVisual({ state: 'empty' });
-  updateBowlUI();
-  updateBowlVisual();
-  updateActionUIForce();
-  syncAttentionBeams();
+  recomputeIsland1();
   syncGuideTarget(true);
   showCoachKey('resetDone');
 }
 
 function tryBoil() {
   if (state.phase !== 'ground' || lockedToSpark() || isReadyToFly()) return;
-  const layerIdx = Math.min(state.builtLayers, 2);
-  const layer = curLayer(layerIdx);
-  if (state.burnt) {
-    audio.ui();
-    showCoachKey('boilBurnt');
-    return;
-  }
-  if (state.bowl.length === 0) {
+  if (state.selectedSlots.length === 0) {
     audio.ui();
     showCoachKey('boilEmpty');
     return;
   }
-  const missing = layer.recipe.filter(id => !state.eaten.has(id));
-  if (missing.length) {
-    audio.leak();
-    bowlShake = 1;
-    showCoachKey('boilLeak', { missingIds: missing, withWeights: true, layerIdx });
-    fx.burst(castle.bowlAnchorWorld(tmpV), [0x7f8fa8, 0xbfd0e0], 8, { speed: 2.6, up: 1.2, life: 0.6, size: 0.4 });
-    return;
-  }
   startBoil();
+}
+
+function quickRefineAndFly() {
+  if (isPaused()) return;
+  if (pedagogy.isTokenizeOpen()) pedagogy.dismissTokenize(true);
+  if (state.phase !== 'ground') return;
+  clearTimers();
+  if (world.sparkState.active) world.collectSpark();
+  state.sparkPending = false;
+  recomputeIsland1();
+
+  for (let i = state.builtLayers; i < 3; i++) {
+    castle.addFloor(i, curLayer(i));
+  }
+  for (let w = 0; w < 3; w++) {
+    castle.setWindowLit(w, true);
+    castle.setWindowLitAt(w, state.time);
+  }
+  state.builtLayers = 3;
+  state.sparks = 3;
+  state.windows = Math.max(state.windows, 3);
+  syncHeads();
+  updateHUD();
+  startTakeoff();
 }
 
 function removeBoilBlobs() {
@@ -1598,11 +2355,13 @@ function startBoil() {
   removeBoilBlobs();
   syncAttentionBeams();
   syncGuideTarget(true);
+
   const startPos = castle.bowlAnchorWorld(new THREE.Vector3());
   const topPos = new THREE.Vector3(0, 4.9, 0);
   const endPos = new THREE.Vector3(player.x, (FLOOR_BASE_Y + castle.builtFloors * FLOOR_H + 0.95) * CASTLE_SCALE, player.z);
   boil.endPos = endPos;
-  state.bowl.forEach((entry, i) => {
+  const entries = state.bowl.length ? state.bowl : state.selectedSlots.map(id => ({ id, weight: 0.5 }));
+  entries.forEach((entry, i) => {
     const accent = TOKEN_BY_ID[entry.id].accent;
     const matS = new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.96 });
     const matC = new THREE.MeshBasicMaterial({ color: 0xffe2a0 });
@@ -1614,7 +2373,7 @@ function startBoil() {
       id: entry.id, weight: entry.weight, accent, sphere, cube, start: startPos.clone(), top: topPos.clone(), end: endPos.clone(),
       midIn: new THREE.Vector3((startPos.x + topPos.x) / 2, Math.max(startPos.y, topPos.y) + 2.6, (startPos.z + topPos.z) / 2),
       midOut: new THREE.Vector3((topPos.x + endPos.x) / 2, Math.max(topPos.y, endPos.y) + 3.2, (topPos.z + endPos.z) / 2),
-      offset: i * 0.22, gurgled: false,
+      offset: i * 0.2, gurgled: false,
     });
   });
   audio.gurgle();
@@ -1629,7 +2388,7 @@ function startBoil() {
 function updateBoil(dt) {
   boil.t += dt;
   world.setBoilerSurge(1);
-  const n = boil.blobs.length;
+  const n = Math.max(1, boil.blobs.length);
   boil.blobs.forEach(b => {
     const l = boil.t - b.offset;
     b.sphere.visible = false; b.cube.visible = false;
@@ -1669,7 +2428,7 @@ function updateBoil(dt) {
       b.cube.scale.setScalar(0.66 + 0.12 * Math.sin(k * Math.PI));
     }
   });
-  const total = 2.05 + (n - 1) * 0.22 + 0.25;
+  const total = 2.05 + (n - 1) * 0.2 + 0.22;
   if (boil.t >= total) finishBoil();
 }
 
@@ -1679,34 +2438,27 @@ function finishBoil() {
   removeBoilBlobs();
   state.phase = 'ground';
   state.builtLayers = layer.index;
-  state.bowl = [];
-  state.burnt = false;
-  state.burntDiag = null;
+  // 保留 state.selectedSlots 作为全船残差线索集合，仅恢复草甸词片屋以便继续补充新词片
   state.eaten.clear();
   state.sparkPending = true;
   world.restoreTokens();
   castle.addFloor(layer.index - 1, layer);
-  castle.setBowlVisual({ state: 'empty' });
   syncHeads();
   actionBtn.disabled = false;
   lastActionLabel = null;
   const layerIdx = layer.index - 1;
   const deckWorld = { x: player.x, y: (FLOOR_BASE_Y + layerIdx * FLOOR_H + 0.95) * CASTLE_SCALE, z: player.z };
   fx.burst(deckWorld, [0xffd36a, 0xffb347, 0xffffff], 36, { speed: 5.6, up: 3.2, life: 1.0, size: 0.7 });
-  fx.burst(castle.bowlAnchorWorld(tmpV), [0xffd36a, 0xffe9b0], 12, { speed: 2.6, up: 1.8, life: 0.7, size: 0.42 });
   audio.build();
   showCoachKey('floorDone', { idx: layer.index });
   if (layer.index === 1) maybeOpenLesson(5);
+  recomputeIsland1();
   updateHUD();
-  updateWishUI();
-  updateBowlUI();
-  updateBowlVisual();
-  updateActionUIForce();
-  syncAttentionBeams();
   syncGuideTarget(true);
   syncMobileJoystickVisibility();
+
   const idx = layerIdx;
-  schedule(1.25, () => {
+  schedule(1.1, () => {
     if (state.phase !== 'ground') return;
     state.sparkPending = false;
     state.sparkLandedNoted = false;
@@ -1734,15 +2486,13 @@ function collectSparkPickup() {
   castle.setWindowLit(winIdx, true);
   castle.setWindowLitAt(winIdx, state.time);
   fx.burst({ x: px, y: 2.2, z: pz }, [0xffd36a, 0xfff2b0, 0xffb347], 34, { speed: 5.5, up: 3.8, life: 1.1, size: 0.7 });
-  fx.burst({ x: player.x, y: (FLOOR_BASE_Y + state.builtLayers * FLOOR_H + 1.2) * CASTLE_SCALE, z: player.z }, [0xffd36a, 0xffb347], 14, { speed: 4.2, up: 2.6, life: 0.9, size: 0.55 });
   audio.sparkle();
   if (state.sparks >= 3) {
     syncHeads();
     fx.burst({ x: player.x, y: 4.6, z: player.z }, [0xffd36a, 0xff8a2e, 0xfff2b0], 40, { speed: 6.2, up: 3.6, life: 1.2, size: 0.68 });
     showCoachKey('sparkAllReady');
   } else {
-    const nextTokId = curLayer(Math.min(state.builtLayers, 2)).recipe[0];
-    showCoachKey('sparkCollected', { sparks: state.sparks, nextLayer: state.builtLayers + 1, tokenId: nextTokId });
+    showCoachKey('sparkCollected', { sparks: state.sparks, nextLayer: state.builtLayers + 1 });
     if (state.builtLayers === 1 && state.chapterIdx === 0) maybeOpenLesson(2);
   }
   syncTokensForLayer();
@@ -1755,28 +2505,28 @@ function collectSparkPickup() {
   syncGuideTarget(true);
 }
 
-// ---------- 起飞与飞行 ----------
+// ---------- 起飞与云海真因果采样 ----------
 function tryTakeoff() {
   if (isPaused()) return;
   if (state.phase !== 'ground') return;
-  if (!isReadyToFly()) {
-    const left = Math.max(0, 3 - state.sparks);
-    audio.wingFail();
-    showCoachKey('wingFail', { left });
+  if (isReadyToFly()) {
+    startTakeoff();
     return;
   }
-  startTakeoff();
+  if (state.selectedSlots.length > 0 || state.builtLayers >= 1) {
+    quickRefineAndFly();
+    return;
+  }
+  const left = Math.max(1, 3 - state.sparks);
+  audio.wingFail();
+  showCoachKey('wingFail', { left });
 }
 
 function startTakeoff() {
   if (state.phase !== 'ground') return;
   clearTimers();
   pedagogy.dismissTokenize(true);
-  if (state.posScrambled) {
-    state.posScrambled = false;
-    world.setPosNumbersScrambled?.(false);
-    renderSentence();
-  }
+  recomputeIsland1({ skipUI: true });
   state.phase = 'flying';
   flight.stage = 'takeoff';
   flight.result = null;
@@ -1809,19 +2559,35 @@ function startTakeoff() {
 
 function resolveRing(ring) {
   const ch = curChapter();
-  const pcts = curPercents();
-  const pctStr = (pcts[ring.id] ?? 0) + '%';
+  const causal = state.causal;
+  const ringUpdate = (state.causalRings || []).find(r => r.id === ring.id);
+  const rawRing = (causal && Array.isArray(causal.rings)) ? causal.rings.find(r => r.id === ring.id) : null;
+  const chosenWord = (ringUpdate && ringUpdate.char) || (rawRing && rawRing.char) || curRingChar(ring.id);
+  const pctStr = (ringUpdate && ringUpdate.pct) || '33%';
+  const targetId = (causal && causal.targetRingId) || ch.winnerRingId || 'spark';
+  const isHit = (ring.id === targetId) || !!(rawRing && rawRing.isTarget);
+
   flight.stage = 'result';
   flight.resultT = 0;
   flight.ringId = ring.id;
   flight.orbitA = 0;
   clearFlyInputs();
 
-  if (ring.id === ch.winnerRingId) {
+  state.lastSampled = {
+    ringId: ring.id,
+    word: chosenWord,
+    pctStr,
+    isHit,
+    isTargetTop: !!(causal && causal.isTargetTop),
+  };
+
+  completeSentence(chosenWord);
+
+  if (isHit) {
     flight.result = 'spark';
     world.flashRing(ring.id);
     world.setAurora(0.85);
-    world.playAutoregressivePulse?.(ringChar(state.lang, ring.id, state.chapterIdx));
+    world.playAutoregressivePulse?.(chosenWord);
     fx.burst({ x: ring.x, y: 40, z: RING_Z }, [0xffd36a, 0xfff2b0, 0xff9a3a, 0xffffff], 76, { speed: 9, up: 2.6, life: 1.5, size: 0.82, gravity: -1.4, jitter: 1.8 });
     fx.burst({ x: flight.x, y: flight.y + 4.2, z: flight.z }, [0xffd36a, 0xfff2b0, 0xff9a3a], 44, { speed: 6, up: 3.2, life: 1.15, size: 0.68 });
     audio.ringGood();
@@ -1829,35 +2595,31 @@ function resolveRing(ring) {
     castle.setWindowLit(3, true);
     castle.setWindowLitAt(3, state.time);
     castle.attachStarToken();
-    castle.applyLabels?.(buildCastleLabels(state.lang, state.chapterIdx, state.proMode));
-    codex.markChapterDone(ch.id);
+    castle.applyLabels?.(buildCastleLabels(state.lang, state.chapterIdx, state.proMode, chosenWord));
+    if (!state.customSentence && state.chapterIdx === 0) codex.markChapterDone('ch1');
     renderChapterPicker();
     updateHUD();
-    completeSentence();
-    showCoachKey('ringSpark1', { ringId: ring.id, pctStr });
-    schedule(2.0, () => {
-      if (state.phase === 'flying' && flight.result === 'spark') {
-        showCoachKey('ringSpark2', { ringId: ring.id, pctStr });
-      }
-    });
-    schedule(3.5, () => {
+    showCoachKey('ringSpark1', { ringId: ring.id, ringWord: chosenWord, pctStr });
+    schedule(2.5, () => {
       if (state.phase === 'flying' && flight.result === 'spark') enterFinale();
     });
   } else {
-    flight.result = 'wrong';
+    // 真因果采样到偏航/陷阱词：把偏航词真实落回残信末尾，打开爆笑翻车因果回放结算卡！
+    flight.result = 'derail';
     world.wobbleRing(ring.id);
-    castle.furnaceLight.color.set(0x9be07a);
-    fx.burst({ x: flight.x, y: flight.y + 2.5, z: flight.z }, [ring.color, 0x6a5a4a, 0x4a3a2a], 28, { speed: 4.4, up: 1.6, life: 0.95, size: 0.58, gravity: -2 });
+    world.playAutoregressivePulse?.(chosenWord);
+    castle.furnaceLight.color.set(0xff8a5c);
+    castle.attachStarToken();
+    castle.applyLabels?.(buildCastleLabels(state.lang, state.chapterIdx, state.proMode, chosenWord));
+    fx.burst({ x: flight.x, y: flight.y + 2.5, z: flight.z }, [ring.color, 0xff9a6a, 0x6a4a3a], 36, { speed: 5.2, up: 2.0, life: 1.05, size: 0.64, gravity: -1.8 });
     audio.ringBad();
     if (state.temperature >= 1.35) {
-      showCoachKey('ringHallucinationHot', { ringId: ring.id, pctStr, temp: state.temperature.toFixed(1) });
+      showCoachKey('ringHallucinationHot', { ringId: ring.id, ringWord: chosenWord, pctStr, temp: state.temperature.toFixed(1) });
     } else {
-      showCoachKey('ringWrong', { ringId: ring.id, pctStr });
+      showCoachKey('ringWrong', { ringId: ring.id, ringWord: chosenWord, pctStr });
     }
-    schedule(2.4, () => {
-      if (state.phase === 'flying' && flight.stage === 'result' && flight.result === 'wrong') {
-        resetFlightStart('ringRetry');
-      }
+    schedule(2.1, () => {
+      if (state.phase === 'flying' && flight.result === 'derail') enterFinale();
     });
   }
 }
@@ -1871,7 +2633,7 @@ function resolveMiss() {
   castle.furnaceLight.color.set(0x9be07a);
   audio.ringBad();
   showCoachKey('ringMiss');
-  schedule(1.9, () => {
+  schedule(1.8, () => {
     if (state.phase === 'flying' && flight.stage === 'result' && flight.result === 'miss') {
       resetFlightStart('ringRetry');
     }
@@ -1898,15 +2660,17 @@ function resetFlightStart(coachKey) {
 
 function enterFinale() {
   if (state.phase === 'finale') return;
+  const isHit = !state.lastSampled || state.lastSampled.isHit;
   state.phase = 'finale';
   state.relayStep = 0;
   flight.stage = 'finale';
   flight.orbitA = -0.35;
-  world.setAurora(1);
+  world.setAurora(isHit ? 1 : 0.25);
   world.setRingsVisible(false);
   castle.setFlightVisualMode?.(true);
   clearFlyInputs();
   resetJoystick();
+  toggleQuickNav(false);
   if (state.drawerOpen) toggleMobileDrawer(false);
   setHelpOpen(false);
   pedagogy.hideLesson();
@@ -1919,14 +2683,45 @@ function enterFinale() {
   if (tempPanelEl) tempPanelEl.classList.add('hidden');
   introEl.classList.add('hidden');
   finaleEl.classList.remove('hidden');
-  audio.aurora();
-  fx.burst({ x: flight.x, y: flight.y + 4, z: flight.z - 2 }, [0x8ff2c8, 0xffe38a, 0xa9b8ff, 0xff9ad1], 60, { speed: 8, up: 3.4, life: 1.8, size: 0.8, gravity: -1.0, jitter: 2 });
+  if (isHit) {
+    audio.aurora();
+    fx.burst({ x: flight.x, y: flight.y + 4, z: flight.z - 2 }, [0x8ff2c8, 0xffe38a, 0xa9b8ff, 0xff9ad1], 60, { speed: 8, up: 3.4, life: 1.8, size: 0.8, gravity: -1.0, jitter: 2 });
+  } else {
+    audio.ui();
+  }
+}
+
+function returnToMeadowRewire(clearForThreeStar = false) {
+  clearTimers();
+  world.setRingsVisible(false);
+  world.setAurora(0);
+  castle.setFlightVisualMode?.(false);
+  state.sentenceCompleted = false;
+  state.lastSampled = null;
+  if (clearForThreeStar) {
+    state.selectedSlots = [];
+    state.eaten.clear();
+    world.restoreTokens();
+  }
+  state.phase = 'ground';
+  resetPlayer(false);
+  castle.group.position.set(player.x, 0, player.z);
+  castle.group.rotation.y = -player.yaw;
+  finaleEl.classList.add('hidden');
+  hudEl.classList.remove('hidden');
+  setFlightUI(false);
+  syncCausalMask();
+  recomputeIsland1();
+  syncGuideTarget(true);
+  camSnap = true;
+  showCoachKey('startLayer1', { keyStart: true });
+  audio.ui();
 }
 
 function updateFlight(dt) {
   if (state.phase === 'flying') {
     if (flight.stage === 'takeoff') {
-      flight.t = Math.min(1, flight.t + dt / 2.3);
+      flight.t = Math.min(1, flight.t + dt / 2.2);
       const k = smooth01(flight.t);
       flight.x = lerp(flight.fromX, FLIGHT_START.x, k);
       flight.z = lerp(flight.fromZ, FLIGHT_START.z, k);
@@ -1964,15 +2759,17 @@ function updateFlight(dt) {
           const d = Math.hypot(flight.x - r.x, flight.y - 40);
           if (d < bestD) { bestD = d; hit = r; }
         }
-        if (bestD <= 5.2) resolveRing(hit);
+        if (bestD <= 5.4) resolveRing(hit);
         else resolveMiss();
       }
     } else if (flight.stage === 'result') {
       flight.resultT += dt;
-      const sparkSlow = flight.result === 'spark' ? Math.max(0, 1 - flight.resultT / 1.5) : Math.max(0.12, 1 - flight.resultT * 1.15);
-      flight.x += Math.sin(flight.yaw) * 11.5 * dt * sparkSlow;
-      flight.z -= Math.cos(flight.yaw) * 11.5 * dt * sparkSlow;
-      if (flight.result === 'spark') {
+      const slow = (flight.result === 'spark' || flight.result === 'derail')
+        ? Math.max(0, 1 - flight.resultT / 1.5)
+        : Math.max(0.12, 1 - flight.resultT * 1.15);
+      flight.x += Math.sin(flight.yaw) * 11.5 * dt * slow;
+      flight.z -= Math.cos(flight.yaw) * 11.5 * dt * slow;
+      if (flight.result === 'spark' || flight.result === 'derail') {
         flight.orbitA += dt * 0.24;
         flight.y = lerp(flight.y, 40, Math.min(1, dt * 1.6));
       }
@@ -1980,14 +2777,16 @@ function updateFlight(dt) {
   } else if (state.phase === 'finale') {
     flight.resultT += dt;
     flight.orbitA += dt * 0.16;
-    finaleFxT -= dt;
-    if (finaleFxT <= 0) {
-      finaleFxT = 0.6;
-      fx.burst({
-        x: flight.x + (Math.random() - 0.5) * 22,
-        y: 41 + Math.random() * 10,
-        z: flight.z - 6 - Math.random() * 26,
-      }, [0xffd36a, 0x8ff2c8, 0xff9ad1, 0xa9b8ff, 0xfff2b0], 16, { speed: 3.4, up: 1.4, life: 1.7, size: 0.62, gravity: -0.8, jitter: 1.2 });
+    if (!state.lastSampled || state.lastSampled.isHit) {
+      finaleFxT -= dt;
+      if (finaleFxT <= 0) {
+        finaleFxT = 0.65;
+        fx.burst({
+          x: flight.x + (Math.random() - 0.5) * 22,
+          y: 41 + Math.random() * 10,
+          z: flight.z - 6 - Math.random() * 26,
+        }, [0xffd36a, 0x8ff2c8, 0xff9ad1, 0xa9b8ff, 0xfff2b0], 14, { speed: 3.4, up: 1.4, life: 1.7, size: 0.62, gravity: -0.8, jitter: 1.2 });
+      }
     }
   }
   castle.group.position.set(flight.x, flight.y, flight.z);
@@ -2020,7 +2819,7 @@ function updateGround(dt) {
   const fwdKey = (keys.has('ArrowUp') || keys.has('KeyW')) ? 1 : 0;
   const backKey = (keys.has('ArrowDown') || keys.has('KeyS')) ? 1 : 0;
   const turn = right - left;
-  let fwd = fwdKey - backKey;
+  const fwd = fwdKey - backKey;
   const joyMag = Math.hypot(joystick.x, joystick.y);
   const usingJoy = turn === 0 && fwd === 0 && joyMag > JOY_DEADZONE;
   if (turn !== 0 || fwd !== 0 || usingJoy) auto.active = false;
@@ -2114,16 +2913,16 @@ function updateGround(dt) {
   }
   if (bowlShake > 0) {
     bowlShake = Math.max(0, bowlShake - dt * 3.2);
-    castle.bowlGroup.rotation.z = (state.burnt ? 0.16 : 0) + Math.sin(state.time * 38) * 0.065 * bowlShake;
+    castle.bowlGroup.rotation.z = Math.sin(state.time * 38) * 0.065 * bowlShake;
   }
   tickNearUI();
 }
 
 function groundHeat() {
-  return clamp(0.12 + state.builtLayers * 0.24 + state.sparks * 0.08, 0, 1);
+  return clamp(0.15 + state.builtLayers * 0.22 + state.selectedSlots.length * 0.05, 0, 1);
 }
 
-// ---------- 镜头 ----------
+// ---------- 镜头控制（含第 2-6 岛船舱实验甲板上屏舒适机位） ----------
 function syncCameraUI() {
   const hud = pack().hud;
   const english = state.lang === 'en';
@@ -2167,10 +2966,36 @@ function updateCamera(dt) {
     const blend = camSnap ? 1 : 1 - Math.exp(-2 * dt);
     camPos.lerp(tmpP, blend);
     camLook.lerp(tmpL, blend);
+  } else if (state.phase === 'cabin') {
+    // 第 2-6 岛、急诊台、造物台：将 3D《词灵号》稳稳框定在上半屏视野中心，同时支持 360 度自由拖拽与 V 键切换
+    const narrow = Math.min(1, camera.aspect);
+    const dockExpanded = !cabin.isCollapsed();
+    const overview = camMode === 1;
+    const close = camMode === 2;
+    const baseYaw = 0.48 + Math.sin(state.time * 0.14) * 0.05;
+    const pitch = overview ? 0.50 : (close ? -0.15 : -0.05);
+    const distance = (overview ? 28 : (close ? 13.8 : 17.6)) / Math.max(0.74, narrow);
+    targetFov = close ? 46 : 50;
+
+    tmpP.set(player.x, 4.4, player.z);
+    const blend = camSnap ? 1 : 1 - Math.exp(-5.0 * dt);
+    const targetYaw = baseYaw + camYawOffset;
+    const targetPitch = clamp(pitch + camPitchOffset, CAM_MIN_PITCH, CAM_MAX_PITCH);
+    viewYaw = camSnap ? targetYaw : viewYaw + wrapAngle(targetYaw - viewYaw) * blend;
+    viewPitch = lerp(viewPitch, targetPitch, blend);
+    viewDistance = lerp(viewDistance, distance * camZoom, blend);
+    camAnchor.lerp(tmpP, blend);
+    const x = Math.sin(viewYaw), z = Math.cos(viewYaw);
+    const radius = Math.cos(viewPitch) * viewDistance;
+    camPos.set(camAnchor.x + x * radius, camAnchor.y + Math.sin(viewPitch) * viewDistance, camAnchor.z + z * radius);
+    camPos.y = Math.max(camPos.y, world.terrainHeight(camPos.x, camPos.z) + CAM_MIN_Y, CAM_MIN_Y);
+    const verticalShift = dockExpanded ? -0.85 : 0.95;
+    tmpL.set(camAnchor.x, camAnchor.y + verticalShift, camAnchor.z);
+    camLook.lerp(tmpL, blend);
   } else {
     const inFinale = state.phase === 'finale';
     const inAir = inFinale || state.phase === 'flying';
-    const orbitResult = inFinale || (flight.stage === 'result' && flight.result === 'spark' && flight.resultT > 0.9);
+    const orbitResult = inFinale || (flight.stage === 'result' && (flight.result === 'spark' || flight.result === 'derail') && flight.resultT > 0.9);
     const takeoff = flight.stage === 'takeoff' ? smooth01(flight.t) : 1;
     const overview = camMode === 1;
     const close = camMode === 2;
@@ -2181,7 +3006,6 @@ function updateCamera(dt) {
 
     tmpP.set(inAir ? flight.x : player.x, (inAir ? flight.y : 0) + 3.9 + towerHeight, inAir ? flight.z : player.z);
     if (overview && !inAir) {
-      // Leave room for the meadow on both portrait and landscape viewports.
       tmpP.set(0, 0, 0);
       yaw = 0;
       pitch = 1.16;
@@ -2238,21 +3062,27 @@ function updateCamera(dt) {
   }
 }
 
-// ---------- 重置 / 开始 ----------
+// ---------- 重置 / 启动第 1 岛 ----------
 function resetPlayer(forIntro = false) {
   const sp = forIntro ? INTRO_SPAWN : curChapter().spawn;
   player.x = sp.x; player.z = sp.z; player.yaw = wrapAngle(sp.yaw);
   player.speed = 0; player.stride = 0;
 }
 
-function resetStateVars() {
+function resetStateVars(preserveChallengeState = false) {
   state.sparks = 0; state.windows = 0; state.builtLayers = 0;
   state.bowl = []; state.burnt = false; state.burntDiag = null; state.eaten.clear();
   state.sparkPending = false; state.sparkLandedNoted = false;
   state.sentenceCompleted = false;
-  state.posScrambled = false;
+  state.lastSampled = null;
   state.relayStep = 0;
-  state.temperature = curChapter().defaultTemp;
+  if (!preserveChallengeState) {
+    state.selectedSlots = [];
+    state.posScrambled = false;
+    state.causalMaskOn = true;
+    state.residualOn = true;
+    state.temperature = curChapter().defaultTemp;
+  }
   state.turnTickCd = 0;
   state.coachSpec = null;
   flight.stage = 'none'; flight.result = null; flight.resultT = 0; flight.t = 0;
@@ -2274,6 +3104,8 @@ function clearBoil() {
 function resetToIntro() {
   clearTimers();
   clearBoil();
+  cabin.close();
+  toggleQuickNav(false);
   pedagogy.dismissTokenize(true);
   pedagogy.hideLesson();
   auto.active = false; keys.clear(); clearFlyInputs(); resetJoystick();
@@ -2289,15 +3121,21 @@ function resetToIntro() {
   world.setAurora(0);
   world.setPosNumbersScrambled?.(false);
   world.setCausalMaskActive?.(false, '');
+  world.setTokenClueWeights?.(null);
   castle.reset();
+  castle.setInstalledOrgans?.([]);
+  castle.focusOrgan?.(null);
+  castle.setOrganTelemetry?.({});
   castle.setFlightVisualMode?.(false);
   castle.setHeads(-1, 0);
   castle.furnaceLight.color.set(0xff8a3c);
   resetPlayer(true);
-  resetStateVars();
+  resetStateVars(false);
+  if (statsEl) statsEl.classList.remove('hidden');
+  if (wishCardEl) wishCardEl.classList.remove('hidden');
+  if (i1ShareBoxEl) i1ShareBoxEl.classList.add('hidden');
   state.wishCollapsed = isCompactViewport();
   applyWishCollapsedUI();
-  renderSentence();
   state.phase = 'intro';
   state.started = false;
   hudEl.classList.add('hidden');
@@ -2310,14 +3148,12 @@ function resetToIntro() {
   coachEl.style.display = 'none';
   lastNearText = null; lastActionLabel = null;
   setMuteLabel();
+  syncTierUI();
   syncChapterBadgeUI();
   renderChapterPicker();
   updateTempUI();
+  recomputeIsland1();
   updateHUD();
-  updateWishUI();
-  updateBowlUI();
-  updateBowlVisual();
-  syncAttentionBeams();
   syncGuideTarget(true);
   syncChapterVisuals();
   syncMobileJoystickVisibility();
@@ -2329,6 +3165,8 @@ function startGame(snap = false, opts = {}) {
   audio.setMuted(state.muted);
   clearTimers();
   clearBoil();
+  cabin.close();
+  toggleQuickNav(false);
   pedagogy.dismissTokenize(true);
   pedagogy.hideLesson();
   auto.active = false; keys.clear(); clearFlyInputs(); resetJoystick();
@@ -2343,16 +3181,29 @@ function startGame(snap = false, opts = {}) {
   world.setLayer(curLayer(0));
   world.setRingsVisible(false);
   world.setAurora(0);
-  world.setPosNumbersScrambled?.(false);
   castle.reset();
+  castle.setInstalledOrgans?.([]);
+  castle.focusOrgan?.(null);
+  castle.setOrganTelemetry?.({});
   castle.setFlightVisualMode?.(false);
   castle.setHeads(0, 0);
   castle.furnaceLight.color.set(0xff8a3c);
   resetPlayer(false);
-  resetStateVars();
+  resetStateVars(!!opts.preserveChallengeState);
+  if (Array.isArray(opts.initialSlots)) {
+    state.selectedSlots = opts.initialSlots.filter(id => SLOT_IDS.includes(id));
+    state.selectedSlots.forEach(id => {
+      state.eaten.add(id);
+      world.eatToken(id);
+    });
+  }
+  world.setPosNumbersScrambled?.(state.posScrambled);
+  if (statsEl) statsEl.classList.remove('hidden');
+  if (wishCardEl) wishCardEl.classList.remove('hidden');
+  if (i1ShareBoxEl) i1ShareBoxEl.classList.add('hidden');
   state.wishCollapsed = isCompactViewport();
   applyWishCollapsedUI();
-  renderSentence();
+  state.destKey = 'island-1';
   state.phase = 'ground';
   state.started = true;
   introEl.classList.add('hidden');
@@ -2361,16 +3212,11 @@ function startGame(snap = false, opts = {}) {
   setFlightUI(false);
   syncChapterBadgeUI();
   updateTempUI();
+  recomputeIsland1();
   updateHUD();
-  updateWishUI();
-  updateBowlUI();
-  updateBowlVisual();
   updateActionUIForce();
-  syncAttentionBeams();
   syncChapterVisuals();
-  const firstId = curLayer(0).recipe[0];
-  if (firstId) showCoachKey('guideStep1', { tokenId: firstId });
-  else showCoachKey('startLayer1', { keyStart: true });
+  showCoachKey('startLayer1', { keyStart: true });
 
   const shouldAutoOnboard = !opts.skipOnboard
     && state.chapterIdx === 0
@@ -2379,10 +3225,8 @@ function startGame(snap = false, opts = {}) {
 
   if (shouldAutoOnboard) {
     onboarding.open(0, { source: 'firstStart', silent: true });
-  } else if (curChapter().hasTokenizeBeat && !opts.skipTokenize) {
+  } else if (curChapter().hasTokenizeBeat && !opts.skipTokenize && !state.customSentence) {
     pedagogy.openTokenizeCard(curChapter());
-  } else if (curChapter().hasCausalMask) {
-    maybeOpenLesson(4);
   }
   syncGuideTarget(true);
   syncMobileJoystickVisibility();
@@ -2398,6 +3242,13 @@ function updateGame(dt) {
     castle.group.rotation.y = -wrapAngle(INTRO_SPAWN.yaw);
     castle.update(dt, { grounded: true, stride: 0, wingsTarget: 0, time: state.time, heat: 0.05 });
     audio.update(dt, { flying: false, finale: false, fire: 0.028, hum: 0.015 });
+    return;
+  }
+  if (state.phase === 'cabin') {
+    castle.group.position.set(player.x, 0, player.z);
+    castle.group.rotation.y = -player.yaw;
+    castle.update(dt, { grounded: true, stride: 0, wingsTarget: 0.18, time: state.time, heat: 0.72 });
+    audio.update(dt, { flying: false, finale: false, fire: 0.038, hum: 0.022 });
     return;
   }
   if (state.phase === 'ground') {
@@ -2436,7 +3287,7 @@ function updateGame(dt) {
   }
 }
 
-// ---------- 地面点击与飞行拖动输入 ----------
+// ---------- 地面点击与 360 度相机拖拽 ----------
 function screenToGround(clientX, clientY) {
   const rect = renderer.domElement.getBoundingClientRect();
   const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
@@ -2456,6 +3307,7 @@ const canUseCamera = () => state.phase !== 'intro' && !isPaused() && !state.draw
 
 canvas.addEventListener('pointerdown', (e) => {
   if (!canUseCamera() || ![0, 1, 2].includes(e.button)) return;
+  if (state.quickNavOpen) toggleQuickNav(false);
   if (pedagogy.isTokenizeOpen()) {
     if (e.button === 0) pedagogy.dismissTokenize(false);
     return;
@@ -2542,7 +3394,7 @@ touchFlightEl.querySelectorAll('[data-fly]').forEach(btn => {
   btn.addEventListener('lostpointercapture', () => setDir(false));
 });
 
-// 移动端 360° 虚拟摇杆
+// 移动端 360 度虚拟摇杆
 if (joyBaseEl) {
   const updateJoyFromPointer = (clientX, clientY) => {
     const rect = joyBaseEl.getBoundingClientRect();
@@ -2587,9 +3439,8 @@ if (joyBaseEl) {
 const MOVE_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'];
 
 window.addEventListener('keydown', (e) => {
-  // 在图鉴输入框打字时不抢快捷键（除 ESC 外）
   const tag = e.target && e.target.tagName;
-  const typing = tag === 'INPUT' || tag === 'TEXTAREA';
+  const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
   const code = e.code;
 
   if (onboarding.isOpen()) {
@@ -2598,6 +3449,7 @@ window.addEventListener('keydown', (e) => {
   }
 
   if (code === 'Escape') {
+    if (state.quickNavOpen) { e.preventDefault(); toggleQuickNav(false); return; }
     if (state.drawerOpen) { e.preventDefault(); toggleMobileDrawer(false); return; }
     if (state.codexOpen) { e.preventDefault(); codex.close(); return; }
     if (state.helpOpen) { e.preventDefault(); setHelpOpen(false); return; }
@@ -2621,6 +3473,7 @@ window.addEventListener('keydown', (e) => {
     if (!e.repeat) setCameraView();
     return;
   }
+  if (state.phase === 'cabin') return;
 
   if (pedagogy.isTokenizeOpen()) {
     if ((code === 'Space' || code === 'Enter') && !e.repeat) {
@@ -2636,7 +3489,7 @@ window.addEventListener('keydown', (e) => {
   if (code === 'Space' || MOVE_KEYS.includes(code)) e.preventDefault();
   if (state.phase === 'intro') {
     if ((code === 'Space' || code === 'Enter') && !e.repeat) {
-      startGame(false);
+      navigateDestination(state.destKey, { skipOnboard: false });
     }
     return;
   }
@@ -2666,7 +3519,11 @@ window.addEventListener('keyup', (e) => { keys.delete(e.code); });
 window.addEventListener('blur', () => { keys.clear(); clearFlyInputs(); resetJoystick(); cameraPointers.clear(); });
 
 // ---------- 按钮与控件绑定 ----------
-const closeDrawerIfOpen = () => { if (state.drawerOpen) toggleMobileDrawer(false); };
+const closeDrawerIfOpen = () => {
+  if (state.drawerOpen) toggleMobileDrawer(false);
+  if (state.quickNavOpen) toggleQuickNav(false);
+};
+
 for (const button of [camBtn, finaleCamBtn]) {
   if (!button) continue;
   button.addEventListener('click', (e) => {
@@ -2675,17 +3532,28 @@ for (const button of [camBtn, finaleCamBtn]) {
     } else if (e.detail === 0) {
       setCameraView();
     } else {
-      // A second click keeps the current view and recenters it.
       camClickTimer = setTimeout(() => setCameraView(), 450);
     }
   });
   button.addEventListener('dblclick', () => setCameraView(camMode));
 }
-startBtn.addEventListener('click', (e) => { e.currentTarget.blur(); startGame(false); });
+
+startBtn.addEventListener('click', (e) => {
+  e.currentTarget.blur();
+  if (state.destKey === 'island-1') startGame(false);
+  else navigateDestination(state.destKey);
+});
 replayBtn.addEventListener('click', (e) => { e.currentTarget.blur(); startGame(true, { skipOnboard: true }); });
 restartBtn.addEventListener('click', (e) => { e.currentTarget.blur(); closeDrawerIfOpen(); if (state.phase !== 'intro') resetToIntro(); });
 muteBtn.addEventListener('click', (e) => { e.currentTarget.blur(); closeDrawerIfOpen(); toggleMute(); });
 langBtn.addEventListener('click', (e) => { e.currentTarget.blur(); closeDrawerIfOpen(); toggleLanguage(); });
+if (tierBtn) {
+  tierBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    closeDrawerIfOpen();
+    cycleTier();
+  });
+}
 if (introLangBtn) introLangBtn.addEventListener('click', (e) => { e.currentTarget.blur(); toggleLanguage(); });
 if (introTourBtn) {
   introTourBtn.addEventListener('click', (e) => {
@@ -2707,10 +3575,97 @@ helpModalEl.addEventListener('click', (e) => { if (e.target === helpModalEl) set
 resetBtn.addEventListener('click', (e) => { e.currentTarget.blur(); resetBowl(); });
 actionBtn.addEventListener('click', (e) => { e.currentTarget.blur(); doAction(); });
 
+if (quickFlyBtn) {
+  quickFlyBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    quickRefineAndFly();
+  });
+}
+if (i1CustomApplyBtn && i1CustomInputEl) {
+  i1CustomApplyBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    applyCustomSentence(i1CustomInputEl.value);
+  });
+  i1CustomInputEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      applyCustomSentence(i1CustomInputEl.value);
+    }
+  });
+}
+if (i1CustomResetBtn) {
+  i1CustomResetBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    state.customSentence = '';
+    state.customInputVisible = false;
+    if (i1CustomInputEl) i1CustomInputEl.value = '';
+    state.selectedSlots = [];
+    state.eaten.clear();
+    world.restoreTokens();
+    recomputeIsland1();
+    audio.ui();
+  });
+}
+if (maskToggleBtn) {
+  maskToggleBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    toggleCausalMask();
+  });
+}
+if (resToggleBtn) {
+  resToggleBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    toggleResidualBeam();
+  });
+}
+if (i1ShareBtn) {
+  i1ShareBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    exportIsland1Challenge();
+  });
+}
+if (i1DlToggleBtn) {
+  i1DlToggleBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    const currentlyOpen = i1DlDrawerEl && !i1DlDrawerEl.classList.contains('hidden');
+    state.i1DlManualOpen = !currentlyOpen;
+    audio.ui();
+    renderIsland1Controls();
+  });
+}
+if (finaleDlToggleBtn) {
+  finaleDlToggleBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    const currentlyOpen = finaleDlDrawerEl && !finaleDlDrawerEl.classList.contains('hidden');
+    state.finaleDlManualOpen = !currentlyOpen;
+    audio.ui();
+    renderFinaleStatic();
+  });
+}
+if (rewireCluesBtn) {
+  rewireCluesBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    returnToMeadowRewire(false);
+  });
+}
+if (threeStarBtn) {
+  threeStarBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    returnToMeadowRewire(true);
+  });
+}
+if (goIsland2FinaleBtn) {
+  goIsland2FinaleBtn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    navigateDestination('island-2');
+  });
+}
+
 if (mobileMenuBtn) {
   mobileMenuBtn.addEventListener('click', (e) => {
     e.currentTarget.blur();
     e.stopPropagation();
+    toggleQuickNav(false);
     toggleMobileDrawer();
     audio.ui();
   });
@@ -2741,8 +3696,9 @@ if (wishCardEl) {
 if (chapterBadgeBtn) {
   chapterBadgeBtn.addEventListener('click', (e) => {
     e.currentTarget.blur();
-    closeDrawerIfOpen();
-    resetToIntro();
+    if (state.drawerOpen) toggleMobileDrawer(false);
+    toggleQuickNav();
+    audio.ui();
   });
 }
 if (codexBtn) {
@@ -2769,14 +3725,6 @@ if (posToggleBtn) {
   posToggleBtn.addEventListener('click', (e) => {
     e.currentTarget.blur();
     togglePosScramble();
-  });
-}
-if (chapterPickerEl) {
-  chapterPickerEl.querySelectorAll('.ch-opt').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      e.currentTarget.blur();
-      selectChapter(Number(btn.dataset.chapter), { autoStart: false });
-    });
   });
 }
 if (tempSliderEl) {
@@ -2812,10 +3760,45 @@ if (nextChapterBtn) {
     if (state.chapterIdx < CHAPTERS.length - 1) {
       selectChapter(state.chapterIdx + 1, { autoStart: true });
     } else {
-      codex.open(0);
+      navigateDestination('island-2');
     }
   });
 }
+
+function exportIsland1Challenge() {
+  const variants = [
+    {
+      v: 4,
+      type: 'island1',
+      kind: 'island1',
+      mode: 'island1',
+      island: 1,
+      tier: state.tier,
+      actIdx: state.chapterIdx,
+      customSentence: state.customSentence,
+      selectedSlots: [...state.selectedSlots],
+      temperature: state.temperature,
+      posScrambled: state.posScrambled,
+      causalMask: state.causalMaskOn,
+      residualOn: state.residualOn,
+    },
+    {
+      type: 'puzzle',
+      mode: 'island1',
+      actIdx: state.chapterIdx,
+      customSentence: state.customSentence,
+      selectedSlots: [...state.selectedSlots],
+      temperature: state.temperature,
+    },
+  ];
+  const hashStr = safeBuildChallengeHash(variants);
+  const url = renderShareBarEl(i1ShareBoxEl, { hashStr, lang: state.lang, audio });
+  return { hash: hashStr, url };
+}
+
+window.addEventListener('hashchange', () => {
+  cabin.inspectIncomingHash(window.location.hash, false);
+});
 
 function onResize() {
   const w = window.innerWidth, h = window.innerHeight;
@@ -2826,7 +3809,7 @@ function onResize() {
   const compact = isCompactViewport();
   sideFinale = w >= 1180 && h > 700;
   finaleEl.style.alignItems = sideFinale ? '' : 'flex-end';
-  finaleCardEl.style.maxHeight = sideFinale ? '' : '60%';
+  finaleCardEl.style.maxHeight = sideFinale ? '' : '68%';
   if (compact !== lastCompactMode) {
     lastCompactMode = compact;
     state.wishCollapsed = compact;
@@ -2838,10 +3821,15 @@ function onResize() {
 }
 window.addEventListener('resize', onResize);
 
-// ---------- 初始化与主循环 ----------
+// ---------- 初始化与 URL 直达路由 ----------
 resetToIntro();
 applyLanguage(state.lang);
 onResize();
+
+const loadedFromHash = cabin.inspectIncomingHash(window.location.hash, true);
+if (!loadedFromHash && urlOpts.autoBootDest) {
+  navigateDestination(urlOpts.destKey, { skipOnboard: true, skipTokenize: true });
+}
 if (urlOpts.openCodexOnBoot) codex.open(0);
 
 let lastT = performance.now();
@@ -2864,41 +3852,118 @@ function frame(now) {
 }
 requestAnimationFrame(frame);
 
-// ---------- 供验收与调试观测（保持 v1 / v2 全部方法与字段向后兼容 + v3 扩展） ----------
+// ---------- 自动化测试与 QA 调试观测接口 (v1-v3 兼容 + v4 全量扩展) ----------
 window.__game = {
+  version: '4.0.0',
   setCameraView,
   setCameraOrbit,
   getSnapshot() {
+    const cabinSnap = cabin.getCabinSnapshot();
+    const islandNum = state.destKey.startsWith('island-') ? parseInt(state.destKey.slice(7), 10) : 0;
     return {
-      lang: state.lang, helpOpen: state.helpOpen,
-      onboardOpen: state.onboardOpen, drawerOpen: state.drawerOpen,
-      wishCollapsed: state.wishCollapsed, guideTarget: state.guideTarget,
-      chapter: state.chapterIdx, chapterId: curChapter().id,
-      temperature: state.temperature, proMode: state.proMode,
-      posScrambled: state.posScrambled, codexOpen: state.codexOpen,
+      version: '4.0.0',
+      lang: state.lang,
+      tier: state.tier,
+      destKey: state.destKey,
+      mode: state.destKey === 'clinic' ? 'clinic' : (state.destKey === 'forge' ? 'forge' : 'island'),
+      island: islandNum,
+      helpOpen: state.helpOpen,
+      onboardOpen: state.onboardOpen,
+      drawerOpen: state.drawerOpen,
+      wishCollapsed: state.wishCollapsed,
+      guideTarget: state.guideTarget,
+      chapter: state.chapterIdx,
+      actIdx: state.chapterIdx,
+      chapterId: curChapter().id,
+      customSentence: state.customSentence,
+      selectedSlots: [...state.selectedSlots],
+      budgetUsed: state.causal ? state.causal.budgetUsed : state.selectedSlots.length,
+      stars: state.causal ? state.causal.stars : 0,
+      isTargetTop: !!(state.causal && state.causal.isTargetTop),
+      topRingId: state.causal ? state.causal.topRingId : null,
+      targetRingId: state.causal ? state.causal.targetRingId : 'spark',
+      lastSampled: state.lastSampled ? { ...state.lastSampled } : null,
+      temperature: state.temperature,
+      proMode: state.proMode,
+      posScrambled: state.posScrambled,
+      causalMaskOn: state.causalMaskOn,
+      residualOn: state.residualOn,
+      codexOpen: state.codexOpen,
       tokenizeOpen: pedagogy.isTokenizeOpen(),
-      badges: codex.getBadges(), completedChapters: codex.getCompletedChapters(),
+      badges: codex.getBadges(),
+      completedChapters: codex.getCompletedChapters(),
       ringProbs: curProbs(),
-      phase: state.phase, started: state.started, time: +state.time.toFixed(2),
+      rings: state.causalRings ? state.causalRings.map(r => ({ ...r })) : [],
+      phase: state.phase,
+      started: state.started,
+      time: +state.time.toFixed(2),
       camMode, camYawOffset, camPitchOffset, camZoom,
-      builtLayers: state.builtLayers, sparks: state.sparks, windows: state.windows,
-      bowl: state.bowl.map(b => ({ id: b.id, weight: b.weight })), burnt: state.burnt,
-      eaten: [...state.eaten], sparkPending: state.sparkPending,
-      muted: state.muted, timers: state.timers.length,
+      builtLayers: state.builtLayers,
+      sparks: state.sparks,
+      windows: state.windows,
+      bowl: state.bowl.map(b => ({ id: b.id, weight: b.weight })),
+      burnt: false,
+      eaten: [...state.eaten],
+      sparkPending: state.sparkPending,
+      installedOrgans: [...state.installedOrgans],
+      focusedOrgan: state.focusedOrgan,
+      cabin: cabinSnap,
+      muted: state.muted,
+      timers: state.timers.length,
       player: { x: +player.x.toFixed(2), z: +player.z.toFixed(2), yaw: +player.yaw.toFixed(3), speed: +player.speed.toFixed(2) },
       flight: { stage: flight.stage, result: flight.result, t: +flight.t.toFixed(2), x: +flight.x.toFixed(2), y: +flight.y.toFixed(2), z: +flight.z.toFixed(2), yaw: +flight.yaw.toFixed(3), resultT: +flight.resultT.toFixed(2), orbitA: +flight.orbitA.toFixed(2) },
       sparkWorld: { active: world.sparkState.active, landed: world.sparkState.landed, index: world.sparkState.index, x: world.sparkState.x, z: world.sparkState.z },
       castle: { floors: castle.floors.length, built: castle.builtFloors, windows: castle.windows.map(w => w.lit), wingDeploy: +castle.wingDeploy.toFixed(2), topY: +castle.getTopY().toFixed(2) },
-      ringsVisible: world.ringsGroup.visible, aurora: +world.getAurora().toFixed(2),
-      coach: coachEl.textContent, floorLabel: floorLabelEl.textContent,
-      nearInfo: nearInfoEl.textContent, actionLabel: actionBtn.textContent,
+      ringsVisible: world.ringsGroup.visible,
+      aurora: +world.getAurora().toFixed(2),
+      coach: coachEl.textContent,
+      floorLabel: floorLabelEl.textContent,
+      nearInfo: nearInfoEl.textContent,
+      actionLabel: actionBtn.textContent,
       sentenceNext: nextChip ? nextChip.querySelector('.chip-char').textContent : '',
-      hudHidden: hudEl.classList.contains('hidden'), introHidden: introEl.classList.contains('hidden'),
+      hudHidden: hudEl.classList.contains('hidden'),
+      introHidden: introEl.classList.contains('hidden'),
       finaleHidden: finaleEl.classList.contains('hidden'),
+      cabinHidden: !cabinSnap.open,
       touchFlightHidden: touchFlightEl.classList.contains('hidden'),
       joystickHidden: mobileJoystickEl ? mobileJoystickEl.classList.contains('hidden') : true,
     };
   },
+  setTier: (t) => setTier(t),
+  getTier: () => state.tier,
+  goToIsland: (n, opts = {}) => {
+    const num = clamp(Math.floor(Number(n) || 1), 1, 6);
+    navigateDestination('island-' + num, { skipOnboard: true, skipTokenize: true, ...opts });
+  },
+  selectIsland1Act: (actIdx) => selectChapter(actIdx, { autoStart: true }),
+  setCustomSentence: (txt) => {
+    if (state.destKey !== 'island-1' || state.phase === 'intro' || state.phase === 'cabin') {
+      navigateDestination('island-1', { skipOnboard: true, skipTokenize: true });
+    }
+    applyCustomSentence(txt);
+    pedagogy.dismissTokenize(true);
+  },
+  setSelectedSlots: (slots) => {
+    if (state.phase !== 'ground') navigateDestination('island-1', { skipOnboard: true, skipTokenize: true });
+    state.selectedSlots = (Array.isArray(slots) ? slots : []).filter(id => SLOT_IDS.includes(id) && !isSlotEmpty(id));
+    state.eaten.clear();
+    world.restoreTokens();
+    state.selectedSlots.forEach(id => {
+      state.eaten.add(id);
+      world.eatToken(id);
+    });
+    return recomputeIsland1();
+  },
+  toggleSlotClue: (slotId) => toggleSlotClue(slotId),
+  quickRefineAndFly: () => quickRefineAndFly(),
+  openClinic: (caseIdx = 0) => navigateDestination('clinic', { caseIdx }),
+  runClinicAttempt: (caseId, guessedOrgan, fixActionId) => cabin.runClinicAttempt(caseId, guessedOrgan, fixActionId),
+  openForge: (presetId) => navigateDestination('forge', { presetId }),
+  trainForge: () => cabin.trainForgeNow(),
+  testForgeQuery: (q) => cabin.runForgeQuery(q),
+  setDockCollapsed: (collapsed) => cabin.setCollapsed(collapsed),
+  exportChallengeUrl: () => (state.phase === 'cabin' ? cabin.exportCurrentChallenge() : exportIsland1Challenge()),
+  loadChallengeHash: (hashStr) => cabin.inspectIncomingHash(hashStr, true),
   teleport(x, z, yaw) {
     if (typeof x === 'number') player.x = x;
     if (typeof z === 'number') player.z = z;
@@ -2913,7 +3978,7 @@ window.__game = {
       if (typeof yaw === 'number') flight.yaw = yaw;
     }
   },
-  start: () => startGame(true, { skipOnboard: true }),
+  start: () => navigateDestination(state.destKey, { skipOnboard: true, skipTokenize: false }),
   action: () => doAction(),
   resetBowl: () => resetBowl(),
   tryTakeoff: () => tryTakeoff(),
@@ -2924,6 +3989,8 @@ window.__game = {
   setTemperature: (t) => setTemperature(t),
   toggleProMode: (on) => toggleProMode(on),
   togglePosScramble: (on) => togglePosScramble(on),
+  toggleCausalMask: (on) => toggleCausalMask(on),
+  toggleResidualBeam: (on) => toggleResidualBeam(on),
   openCodex: (stationIdx) => codex.open(stationIdx),
   closeCodex: () => codex.close(),
   openOnboarding: (slide) => onboarding.open(slide ?? 0, { source: 'manual' }),

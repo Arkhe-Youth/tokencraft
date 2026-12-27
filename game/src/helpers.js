@@ -496,8 +496,9 @@ export function makeBadgeSprite(text, opts = {}) {
   return sp;
 }
 
-// 小火焰标记（香味条/星火计数用）
-export function makeFlameSprite(color = 0xffb347, scale = 0.62) {
+let flameTex;
+function flameTexture() {
+  if (flameTex) return flameTex;
   const RES = 2;
   const c = document.createElement('canvas');
   c.width = 128 * RES; c.height = 128 * RES;
@@ -528,8 +529,13 @@ export function makeFlameSprite(color = 0xffb347, scale = 0.62) {
   flame();
   ctx.fillStyle = 'rgba(255,252,236,0.92)'; ctx.fill();
   ctx.restore();
-  const tex = signTexture(c);
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+  flameTex = signTexture(c);
+  return flameTex;
+}
+
+// 小火焰标记（香味条/星火计数用），共用画纹，各自控制淡入淡出。
+export function makeFlameSprite(color = 0xffb347, scale = 0.62) {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameTexture(), color, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
   sp.scale.set(scale, scale, 1);
   return sp;
 }

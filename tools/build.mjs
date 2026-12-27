@@ -19,17 +19,17 @@ const root = rootArg ? path.resolve(rootArg) : path.resolve(here, '..');
 const isWin = process.platform === 'win32';
 const binSuffix = isWin ? '.cmd' : '';
 
-const PAGES_BASE_URL = 'https://jiangweiken22-cmd.github.io/spark-hearth/';
-const REPO_URL = 'https://github.com/jiangweiken22-cmd/spark-hearth';
+const PAGES_BASE_URL = 'https://jiangweiken22-cmd.github.io/tokencraft/';
+const REPO_URL = 'https://github.com/jiangweiken22-cmd/tokencraft';
 const OG_IMAGE_URL = PAGES_BASE_URL + 'og-card.png';
 
 const PAGES_JSON_LD = {
   '@context': 'https://schema.org',
   '@type': ['VideoGame', 'EducationalApplication'],
-  name: 'Spark Hearth: Moving Word-Castle',
-  alternateName: '星火字堡：移动炉心城堡',
+  name: 'TokenCraft: Voyage of the Word-Ship',
+  alternateName: '词灵号：玩懂大模型',
   description:
-    'Interactive 3D WebGL game and 8-station lab for learning Large Language Model and Transformer principles across 3 playable chapters. Bilingual EN/ZH, MIT licensed, zero external scripts, runs offline.',
+    'Interactive 3D WebGL game and causal engineering workbench for learning Large Language Models across 6 research islands, 3 adaptive age/depth tiers (9-11, 12-15, 16+ Deep Learning), a Night-Shift Blind-Box Clinic, and a 5-Slot Agent Forge. Bilingual EN/ZH, MIT licensed, runs offline.',
   url: PAGES_BASE_URL,
   image: OG_IMAGE_URL,
   codeRepository: REPO_URL,
@@ -37,9 +37,9 @@ const PAGES_JSON_LD = {
   isAccessibleForFree: true,
   inLanguage: ['en', 'zh-CN'],
   applicationCategory: 'EducationalApplication',
-  genre: ['Educational', '3D Interactive Puzzle'],
+  genre: ['Educational', '3D Interactive Simulation', 'AI Engineering Lab'],
   operatingSystem: 'Any (WebGL2 Browser)',
-  softwareVersion: '2.0.0',
+  softwareVersion: '4.0.0',
   offers: {
     '@type': 'Offer',
     price: '0',
@@ -50,18 +50,18 @@ const PAGES_JSON_LD = {
 const PAGES_META_BLOCK = [
   `<link rel="canonical" href="${PAGES_BASE_URL}">`,
   `<link rel="alternate" type="text/plain" title="LLMs Context" href="./llms.txt">`,
-  `<meta name="description" content="Spark Hearth: Moving Word-Castle is a free MIT-licensed 3D WebGL game with 3 playable chapters and 8 interactive LLM labs covering Tokenization, Embeddings, Positional Encoding, Self-Attention, Causal Mask, FFN, Residual Connections, Temperature Softmax, and Autoregressive Generation.">`,
+  `<meta name="description" content="TokenCraft (词灵号：玩懂大模型) is a free MIT-licensed 3D WebGL game covering Transformer next-token prediction, SFT/DPO alignment, KV Cache & RAG, RLVR test-time compute, MCP tool guards, Sparse MoE & distillation, blind-box debugging, and a 5-slot Agent Forge across 3 learning tiers.">`,
   `<meta property="og:type" content="website">`,
-  `<meta property="og:title" content="Spark Hearth: Moving Word-Castle | 3D Interactive LLM Game & 8 Labs">`,
-  `<meta property="og:description" content="Drive a 3D Word-Castle through 3 chapters and 8 interactive labs to see how Transformers and LLMs predict the next word. Bilingual EN/ZH, zero API keys, runs offline.">`,
+  `<meta property="og:title" content="TokenCraft | 词灵号：玩懂大模型 · 3D Interactive LLM & Agent Workbench">`,
+  `<meta property="og:description" content="Pilot the 3D steam rail-ship TokenCraft across 6 research islands, upgrade 6 mechanical LLM organs, diagnose blind-box failures, and build custom agents offline in EN/ZH.">`,
   `<meta property="og:url" content="${PAGES_BASE_URL}">`,
   `<meta property="og:image" content="${OG_IMAGE_URL}">`,
   `<meta property="og:image:width" content="1280">`,
   `<meta property="og:image:height" content="640">`,
-  `<meta property="og:image:alt" content="Spark Hearth: Moving Word-Castle 3D WebGL interactive LLM learning game">`,
+  `<meta property="og:image:alt" content="TokenCraft 3D WebGL interactive LLM and Agent learning game">`,
   `<meta name="twitter:card" content="summary_large_image">`,
-  `<meta name="twitter:title" content="Spark Hearth: Moving Word-Castle | 3D Interactive LLM Game">`,
-  `<meta name="twitter:description" content="3 playable 3D chapters and 8 interactive LLM labs in one offline HTML file (Three.js r187, EN/ZH, MIT).">`,
+  `<meta name="twitter:title" content="TokenCraft | 词灵号：玩懂大模型 · 3D Interactive LLM Game">`,
+  `<meta name="twitter:description" content="6 causal LLM islands, 3 adaptive tiers (9-11 / 12-15 / 16+ PyTorch), blind-box clinic, and 5-slot Agent Forge in one offline HTML file.">`,
   `<meta name="twitter:image" content="${OG_IMAGE_URL}">`,
   `<script type="application/ld+json">${JSON.stringify(PAGES_JSON_LD)}</script>`,
 ].join('\n');
@@ -191,7 +191,7 @@ function runHygieneCheck(html, outFile, { allowPagesMeta = false } = {}) {
   }
 }
 
-const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'spark-hearth-build-'));
+const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'tokencraft-build-'));
 try {
   const bundle = path.join(tmpDir, 'bundle.js');
   const { cmd, prefixArgs } = resolveEsbuildCommand();

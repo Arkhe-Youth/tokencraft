@@ -1,8 +1,9 @@
-// 3 页插画故事新手引导（纯离线 DOM + 手绘风格内联 SVG，支持双语、键盘左右/回车/ESC 与触屏滑动）
+// 3 页插画故事开场：《词灵号：玩懂大模型》原创磁暴断信与蒸汽巡回船世界观
+// 纯离线 DOM + 手绘风格内联 SVG，支持双语、键盘左右/回车/ESC 与触屏滑动
 
 import { getPack } from './i18n.js';
 
-const SEEN_STORAGE_KEY = 'spark_hearth_v3_onboard_seen';
+const SEEN_STORAGE_KEY = 'tokencraft_v4_onboard_seen';
 let memorySeen = false;
 
 export function hasSeenOnboarding() {
@@ -29,84 +30,89 @@ function escapeXml(str) {
     .replace(/"/g, '&quot;');
 }
 
+// 第 1 页插画：磁暴切断电报桩 -> 半截残信拆成编号词片 -> 蒸汽轨道船《词灵号》 -> 云海强风选词轮
 function buildSlide1Svg(art) {
+  const stormLbl = escapeXml(art.stormLbl || '');
   const t0 = escapeXml(art.t0);
   const t1 = escapeXml(art.t1);
   const t2 = escapeXml(art.t2);
   const qm = escapeXml(art.qm);
+  const flowLbl = escapeXml(art.flowLbl);
   const castleLbl = escapeXml(art.castleLbl);
   const winWord = escapeXml(art.winWord);
   const winPct = escapeXml(art.winPct);
   const alt1 = escapeXml(art.alt1);
   const alt2 = escapeXml(art.alt2);
-  const flowLbl = escapeXml(art.flowLbl);
   return (
-    '<svg class="ob-svg ob-svg-hero" viewBox="0 0 560 156" role="img" aria-label="' + castleLbl + '">' +
+    '<svg class="ob-svg ob-svg-hero" viewBox="0 0 560 162" role="img" aria-label="' + castleLbl + '">' +
       '<defs>' +
         '<linearGradient id="obSky1" x1="0" y1="0" x2="0" y2="1">' +
-          '<stop offset="0%" stop-color="#246bc2"/>' +
-          '<stop offset="62%" stop-color="#68b6ec"/>' +
-          '<stop offset="100%" stop-color="#ffecc4"/>' +
+          '<stop offset="0%" stop-color="#1d4d94"/>' +
+          '<stop offset="58%" stop-color="#58a3dc"/>' +
+          '<stop offset="100%" stop-color="#ffe7bc"/>' +
         '</linearGradient>' +
         '<linearGradient id="obGold1" x1="0" y1="0" x2="1" y2="1">' +
           '<stop offset="0%" stop-color="#fff4b8"/>' +
-          '<stop offset="100%" stop-color="#ff9d3b"/>' +
+          '<stop offset="100%" stop-color="#ff9938"/>' +
         '</linearGradient>' +
         '<radialGradient id="obGlow1" cx="50%" cy="50%" r="50%">' +
-          '<stop offset="0%" stop-color="#ffe58c" stop-opacity="0.72"/>' +
+          '<stop offset="0%" stop-color="#ffe58c" stop-opacity="0.74"/>' +
           '<stop offset="100%" stop-color="#ffe58c" stop-opacity="0"/>' +
         '</radialGradient>' +
       '</defs>' +
-      '<rect x="2" y="2" width="556" height="152" rx="18" fill="url(#obSky1)" stroke="rgba(255,228,170,0.65)" stroke-width="2"/>' +
-      '<ellipse cx="96" cy="144" rx="130" ry="26" fill="#77bc65" opacity="0.92"/>' +
-      '<ellipse cx="288" cy="148" rx="190" ry="24" fill="#5da657" opacity="0.95"/>' +
-      '<ellipse cx="476" cy="144" rx="126" ry="24" fill="#82c472" opacity="0.9"/>' +
-      '<g fill="#fff8e8" opacity="0.88">' +
-        '<circle cx="72" cy="34" r="14"/><circle cx="88" cy="30" r="18"/><circle cx="106" cy="35" r="13"/>' +
-        '<circle cx="432" cy="28" r="12"/><circle cx="448" cy="24" r="16"/><circle cx="464" cy="29" r="11"/>' +
+      '<rect x="2" y="2" width="556" height="158" rx="18" fill="url(#obSky1)" stroke="rgba(255,228,170,0.65)" stroke-width="2"/>' +
+      '<ellipse cx="98" cy="148" rx="134" ry="25" fill="#6fb45e" opacity="0.93"/>' +
+      '<ellipse cx="290" cy="151" rx="196" ry="24" fill="#549d52" opacity="0.96"/>' +
+      '<ellipse cx="478" cy="147" rx="128" ry="23" fill="#78bd6a" opacity="0.9"/>' +
+      '<path d="M26 143 Q190 132 356 143" fill="none" stroke="#6c492f" stroke-width="3" stroke-dasharray="7 5"/>' +
+      '<g stroke="#3e2a1b" stroke-width="2">' +
+        '<line x1="26" y1="22" x2="26" y2="48"/>' +
+        '<line x1="20" y1="27" x2="32" y2="27"/>' +
+        '<path d="M32 27 Q44 33 50 25" fill="none" stroke="#ffd27d" stroke-width="1.6" stroke-dasharray="3 2"/>' +
+        '<polygon points="56,16 50,27 56,27 51,38 62,25 56,25" fill="#ffe082" stroke="none"/>' +
       '</g>' +
+      '<text x="68" y="29" font-size="10.5" font-weight="800" fill="#fff4d4">' + stormLbl + '</text>' +
       '<g transform="translate(18,46)">' +
-        '<rect x="0" y="0" width="46" height="28" rx="8" fill="#fff6df" stroke="#8c5b32" stroke-width="1.8"/>' +
-        '<text x="23" y="19" text-anchor="middle" font-size="13" font-weight="800" fill="#3a2314">' + t0 + '</text>' +
-        '<rect x="52" y="0" width="44" height="28" rx="8" fill="#fff6df" stroke="#8c5b32" stroke-width="1.8"/>' +
-        '<text x="74" y="19" text-anchor="middle" font-size="13" font-weight="800" fill="#3a2314">' + t1 + '</text>' +
-        '<rect x="102" y="0" width="54" height="28" rx="8" fill="#fff6df" stroke="#8c5b32" stroke-width="1.8"/>' +
-        '<text x="129" y="19" text-anchor="middle" font-size="12.5" font-weight="800" fill="#3a2314">' + t2 + '</text>' +
-        '<rect x="44" y="38" width="68" height="28" rx="9" fill="rgba(255,232,165,0.28)" stroke="#fff0b0" stroke-width="2" stroke-dasharray="4 3"/>' +
-        '<text x="78" y="57" text-anchor="middle" font-size="14" font-weight="900" fill="#3a2314">' + qm + '</text>' +
+        '<rect x="0" y="0" width="52" height="28" rx="7" fill="#fff6df" stroke="#8c5b32" stroke-width="1.8"/>' +
+        '<text x="26" y="18.5" text-anchor="middle" font-size="12" font-weight="800" fill="#3a2314">' + t0 + '</text>' +
+        '<rect x="57" y="0" width="44" height="28" rx="7" fill="#fff6df" stroke="#8c5b32" stroke-width="1.8"/>' +
+        '<text x="79" y="18.5" text-anchor="middle" font-size="12" font-weight="800" fill="#3a2314">' + t1 + '</text>' +
+        '<rect x="106" y="0" width="54" height="28" rx="7" fill="#fff6df" stroke="#8c5b32" stroke-width="1.8"/>' +
+        '<text x="133" y="18.5" text-anchor="middle" font-size="12" font-weight="800" fill="#3a2314">' + t2 + '</text>' +
+        '<rect x="42" y="37" width="76" height="28" rx="9" fill="rgba(255,232,165,0.28)" stroke="#fff0b0" stroke-width="2" stroke-dasharray="4 3"/>' +
+        '<text x="80" y="56" text-anchor="middle" font-size="13.5" font-weight="900" fill="#3a2314">' + qm + '</text>' +
       '</g>' +
-      '<path d="M180 78 C202 74, 212 74, 226 78" fill="none" stroke="#fff3be" stroke-width="3.2" stroke-linecap="round" stroke-dasharray="5 4"/>' +
-      '<polygon points="224,72 236,78 224,84" fill="#fff3be"/>' +
-      '<text x="204" y="64" text-anchor="middle" font-size="10.5" font-weight="800" fill="#2b2016">' + flowLbl + '</text>' +
+      '<path d="M184 80 C204 76, 214 76, 228 80" fill="none" stroke="#fff3be" stroke-width="3" stroke-linecap="round" stroke-dasharray="5 4"/>' +
+      '<polygon points="226,74 238,80 226,86" fill="#fff3be"/>' +
+      '<text x="208" y="66" text-anchor="middle" font-size="10.5" font-weight="800" fill="#2b2016">' + flowLbl + '</text>' +
       '<g transform="translate(242,26)">' +
-        '<circle cx="48" cy="58" r="46" fill="url(#obGlow1)"/>' +
-        '<circle cx="74" cy="14" r="6" fill="#fff9ea" opacity="0.88"/>' +
-        '<circle cx="82" cy="7" r="8" fill="#fff9ea" opacity="0.72"/>' +
-        '<rect x="64" y="18" width="11" height="24" rx="2" fill="#7c5642" stroke="#342318" stroke-width="1.6"/>' +
-        '<rect x="20" y="42" width="56" height="48" rx="8" fill="#f7ebd2" stroke="#342318" stroke-width="2"/>' +
-        '<line x1="20" y1="64" x2="76" y2="64" stroke="#855a36" stroke-width="2"/>' +
-        '<polygon points="14,44 48,14 82,44" fill="#c95b3c" stroke="#342318" stroke-width="2" stroke-linejoin="round"/>' +
-        '<path d="M36 90 L36 72 A12 12 0 0 1 60 72 L60 90 Z" fill="url(#obGold1)" stroke="#5b3416" stroke-width="1.8"/>' +
-        '<path d="M48 70 C53 76, 53 84, 48 87 C43 84, 43 76, 48 70 Z" fill="#fff9d6"/>' +
-        '<circle cx="17" cy="72" r="9" fill="#d99a4a" stroke="#342318" stroke-width="1.8"/>' +
-        '<circle cx="17" cy="72" r="3.2" fill="#4f331c"/>' +
-        '<line x1="32" y1="90" x2="26" y2="108" stroke="#4f3b2e" stroke-width="4" stroke-linecap="round"/>' +
-        '<line x1="64" y1="90" x2="70" y2="108" stroke="#4f3b2e" stroke-width="4" stroke-linecap="round"/>' +
-        '<rect x="10" y="104" width="76" height="19" rx="9.5" fill="rgba(34,26,56,0.82)" stroke="#ffd788" stroke-width="1.2"/>' +
-        '<text x="48" y="117" text-anchor="middle" font-size="10.5" font-weight="800" fill="#fff3d0">' + castleLbl + '</text>' +
+        '<circle cx="48" cy="60" r="46" fill="url(#obGlow1)"/>' +
+        '<circle cx="74" cy="12" r="5.5" fill="#fff9ea" opacity="0.88"/>' +
+        '<circle cx="83" cy="6" r="7.5" fill="#fff9ea" opacity="0.7"/>' +
+        '<rect x="64" y="16" width="11" height="24" rx="2" fill="#7c5642" stroke="#342318" stroke-width="1.6"/>' +
+        '<path d="M10 82 L22 94 L74 94 L86 82 Z" fill="#8b542f" stroke="#342318" stroke-width="2"/>' +
+        '<rect x="22" y="42" width="52" height="42" rx="7" fill="#f7ebd2" stroke="#342318" stroke-width="2"/>' +
+        '<line x1="22" y1="62" x2="74" y2="62" stroke="#855a36" stroke-width="2"/>' +
+        '<rect x="71" y="38" width="5" height="46" rx="2.5" fill="#7fe0cf" stroke="#1d564e" stroke-width="1.4"/>' +
+        '<polygon points="16,44 48,16 80,44" fill="#c95b3c" stroke="#342318" stroke-width="2" stroke-linejoin="round"/>' +
+        '<path d="M37 84 L37 68 A11 11 0 0 1 59 68 L59 84 Z" fill="url(#obGold1)" stroke="#5b3416" stroke-width="1.8"/>' +
+        '<circle cx="28" cy="96" r="6" fill="#d99a4a" stroke="#342318" stroke-width="1.8"/>' +
+        '<circle cx="68" cy="96" r="6" fill="#d99a4a" stroke="#342318" stroke-width="1.8"/>' +
+        '<rect x="8" y="106" width="80" height="19" rx="9.5" fill="rgba(26,22,48,0.86)" stroke="#ffd788" stroke-width="1.2"/>' +
+        '<text x="48" y="119" text-anchor="middle" font-size="10.5" font-weight="800" fill="#fff3d0">' + castleLbl + '</text>' +
       '</g>' +
-      '<path d="M332 76 C354 72, 366 64, 382 58" fill="none" stroke="#fff3be" stroke-width="3.2" stroke-linecap="round"/>' +
+      '<path d="M334 78 C354 74, 366 64, 382 58" fill="none" stroke="#fff3be" stroke-width="3" stroke-linecap="round"/>' +
       '<polygon points="379,52 392,55 382,64" fill="#fff3be"/>' +
-      '<g transform="translate(396,24)">' +
+      '<g transform="translate(396,26)">' +
         '<rect x="0" y="6" width="144" height="44" rx="22" fill="url(#obGold1)" stroke="#fff7d2" stroke-width="2.2"/>' +
         '<circle cx="24" cy="28" r="11" fill="#fff7d0" opacity="0.92"/>' +
         '<path d="M24 18 L27 25 L34 28 L27 31 L24 38 L21 31 L14 28 L21 25 Z" fill="#ff8a2a"/>' +
-        '<text x="44" y="33" font-size="16" font-weight="900" fill="#321908">' + winWord + '</text>' +
-        '<text x="132" y="33" text-anchor="end" font-size="15" font-weight="900" fill="#6b2f08">' + winPct + '</text>' +
-        '<rect x="10" y="60" width="124" height="24" rx="12" fill="rgba(26,24,52,0.74)" stroke="rgba(255,220,160,0.45)" stroke-width="1.2"/>' +
-        '<text x="72" y="76" text-anchor="middle" font-size="11.5" font-weight="700" fill="#efe2c4">' + alt1 + '</text>' +
-        '<rect x="18" y="90" width="108" height="22" rx="11" fill="rgba(26,24,52,0.58)" stroke="rgba(255,220,160,0.3)" stroke-width="1"/>' +
-        '<text x="72" y="105" text-anchor="middle" font-size="11" font-weight="700" fill="#d5cbe8">' + alt2 + '</text>' +
+        '<text x="42" y="33" font-size="15.5" font-weight="900" fill="#321908">' + winWord + '</text>' +
+        '<text x="132" y="33" text-anchor="end" font-size="14.5" font-weight="900" fill="#6b2f08">' + winPct + '</text>' +
+        '<rect x="10" y="59" width="124" height="24" rx="12" fill="rgba(22,20,46,0.76)" stroke="rgba(255,220,160,0.45)" stroke-width="1.2"/>' +
+        '<text x="72" y="75" text-anchor="middle" font-size="11.5" font-weight="700" fill="#efe2c4">' + alt1 + '</text>' +
+        '<rect x="18" y="89" width="108" height="22" rx="11" fill="rgba(22,20,46,0.6)" stroke="rgba(255,220,160,0.3)" stroke-width="1"/>' +
+        '<text x="72" y="104" text-anchor="middle" font-size="11" font-weight="700" fill="#d5cbe8">' + alt2 + '</text>' +
       '</g>' +
     '</svg>'
   );
@@ -131,11 +137,9 @@ function buildPartIconSvg(kind) {
   if (kind === 'attention') {
     return (
       '<svg ' + baseAttr + '>' +
-        '<path d="M10 35 Q22 25 34 35" fill="none" stroke="#ffd878" stroke-width="2.2" stroke-dasharray="3 2"/>' +
+        '<path d="M8 35 Q22 22 36 35" fill="none" stroke="#ffd878" stroke-width="2.2" stroke-dasharray="3 2"/>' +
         '<path d="M22 6 C28 14, 29 22, 22 28 C15 22, 16 14, 22 6 Z" fill="#ff9d3b" stroke="#5a2e10" stroke-width="1.5"/>' +
         '<path d="M22 13 C25 18, 25 22, 22 25 C19 22, 19 18, 22 13 Z" fill="#fff4bd"/>' +
-        '<path d="M11 15 C14 19, 14 24, 11 27 C8 24, 8 19, 11 15 Z" fill="#ffcf6a"/>' +
-        '<path d="M33 15 C36 19, 36 24, 33 27 C30 24, 30 19, 33 15 Z" fill="#ffcf6a"/>' +
         '<rect x="13" y="30" width="18" height="9" rx="4" fill="#fff2d4" stroke="#5a361b" stroke-width="1.5"/>' +
       '</svg>'
     );
@@ -143,68 +147,66 @@ function buildPartIconSvg(kind) {
   if (kind === 'boiler') {
     return (
       '<svg ' + baseAttr + '>' +
-        '<rect x="31" y="5" width="6" height="33" rx="3" fill="#7fe0cf" stroke="#1f5850" stroke-width="1.5"/>' +
-        '<text x="34" y="24" text-anchor="middle" font-size="8" font-weight="900" fill="#0f342e">+</text>' +
-        '<ellipse cx="17" cy="28" rx="12" ry="10" fill="#c9743b" stroke="#472714" stroke-width="1.8"/>' +
-        '<rect x="9" y="15" width="16" height="6" rx="3" fill="#e59c56" stroke="#472714" stroke-width="1.6"/>' +
-        '<circle cx="14" cy="10" r="3.2" fill="#ffe694"/>' +
-        '<circle cx="21" cy="8" r="2.4" fill="#fff4c4"/>' +
+        '<rect x="30" y="5" width="7" height="33" rx="3.5" fill="#7fe0cf" stroke="#1f5850" stroke-width="1.5"/>' +
+        '<text x="33.5" y="24" text-anchor="middle" font-size="8" font-weight="900" fill="#0f342e">+x</text>' +
+        '<ellipse cx="16" cy="28" rx="11" ry="10" fill="#c9743b" stroke="#472714" stroke-width="1.8"/>' +
+        '<rect x="8" y="15" width="16" height="6" rx="3" fill="#e59c56" stroke="#472714" stroke-width="1.6"/>' +
+        '<circle cx="14" cy="10" r="3" fill="#ffe694"/>' +
       '</svg>'
     );
   }
   return (
     '<svg ' + baseAttr + '>' +
-      '<circle cx="17" cy="22" r="11" fill="none" stroke="#ffd878" stroke-width="3.6"/>' +
-      '<circle cx="17" cy="22" r="6" fill="none" stroke="#fff4c2" stroke-width="1.4" stroke-dasharray="3 2"/>' +
-      '<circle cx="33" cy="25" r="8.5" fill="#29244f" stroke="#ffd878" stroke-width="1.6"/>' +
-      '<path d="M27 28 A7 7 0 0 1 39 28" fill="none" stroke="#ff7a42" stroke-width="2.2"/>' +
+      '<circle cx="17" cy="22" r="11" fill="none" stroke="#ffd878" stroke-width="3.4"/>' +
+      '<path d="M28 15 A11 11 0 1 1 20 33" fill="none" stroke="#7fe0cf" stroke-width="2" stroke-dasharray="3 2"/>' +
+      '<polygon points="18,30 23,35 17,36" fill="#7fe0cf"/>' +
+      '<circle cx="33" cy="25" r="8" fill="#29244f" stroke="#ffd878" stroke-width="1.5"/>' +
       '<line x1="33" y1="25" x2="38" y2="20" stroke="#fff3c2" stroke-width="2" stroke-linecap="round"/>' +
-      '<circle cx="33" cy="25" r="2" fill="#ffd878"/>' +
     '</svg>'
   );
 }
 
+// 第 3 页插画：从第 1 岛裸船续写 -> 第 2-6 岛加装五大现代大模型机械器官 -> 夜班急诊台与 5 槽词灵造物台
 function buildStepSvg(stepIndex) {
   const stepAttr = 'class="ob-step-svg" viewBox="0 0 112 58" aria-hidden="true"';
   if (stepIndex === 0) {
     return (
       '<svg ' + stepAttr + '>' +
-        '<rect x="1" y="1" width="110" height="56" rx="12" fill="rgba(50,122,196,0.34)" stroke="rgba(255,224,158,0.4)"/>' +
-        '<path d="M14 44 Q42 46 66 36" fill="none" stroke="#ffe184" stroke-width="3" stroke-dasharray="4 4" stroke-linecap="round"/>' +
-        '<circle cx="14" cy="44" r="5" fill="#ffcf6a" stroke="#472a14" stroke-width="1.5"/>' +
-        '<rect x="68" y="25" width="24" height="22" rx="4" fill="#fff2d4" stroke="#472d1b" stroke-width="1.8"/>' +
-        '<polygon points="64,26 80,14 96,26" fill="#c95b3c" stroke="#472d1b" stroke-width="1.8" stroke-linejoin="round"/>' +
-        '<path d="M80 4 C84 9, 84 13, 80 15 C76 13, 76 9, 80 4 Z" fill="#ff9e3b"/>' +
-        '<path d="M71 8 C74 11, 74 14, 71 16 C68 14, 68 11, 71 8 Z" fill="#ffd978"/>' +
-        '<path d="M89 8 C92 11, 92 14, 89 16 C86 14, 86 11, 89 8 Z" fill="#ffd978"/>' +
+        '<rect x="1" y="1" width="110" height="56" rx="12" fill="rgba(42,108,180,0.34)" stroke="rgba(255,224,158,0.4)"/>' +
+        '<path d="M14 42 Q40 44 62 34" fill="none" stroke="#ffe184" stroke-width="2.6" stroke-dasharray="4 3"/>' +
+        '<rect x="10" y="28" width="22" height="16" rx="4" fill="#f7ebd2" stroke="#472d1b" stroke-width="1.6"/>' +
+        '<polygon points="8,29 21,19 34,29" fill="#c95b3c" stroke="#472d1b" stroke-width="1.5"/>' +
+        '<circle cx="82" cy="26" r="14" fill="none" stroke="#ffd878" stroke-width="3.6"/>' +
+        '<text x="82" y="30" text-anchor="middle" font-size="9" font-weight="900" fill="#fff5cc">76%</text>' +
       '</svg>'
     );
   }
   if (stepIndex === 1) {
     return (
       '<svg ' + stepAttr + '>' +
-        '<rect x="1" y="1" width="110" height="56" rx="12" fill="rgba(70,118,144,0.34)" stroke="rgba(255,224,158,0.4)"/>' +
-        '<ellipse cx="34" cy="37" rx="15" ry="11" fill="#c9743b" stroke="#472714" stroke-width="1.8"/>' +
-        '<rect x="24" y="23" width="20" height="6" rx="3" fill="#e59c56" stroke="#472714" stroke-width="1.5"/>' +
-        '<path d="M48 26 Q62 12 74 22" fill="none" stroke="#ffe184" stroke-width="2.4" stroke-dasharray="3 3"/>' +
-        '<rect x="70" y="34" width="24" height="14" rx="3" fill="#f7e5c2" stroke="#472d1b" stroke-width="1.6"/>' +
-        '<rect x="72" y="21" width="20" height="13" rx="3" fill="#ffe29c" stroke="#472d1b" stroke-width="1.6"/>' +
-        '<path d="M97 12 L99 17 L104 19 L99 21 L97 26 L95 21 L90 19 L95 17 Z" fill="#fff2a6" stroke="#c2741a" stroke-width="1"/>' +
+        '<rect x="1" y="1" width="110" height="56" rx="12" fill="rgba(54,104,138,0.36)" stroke="rgba(255,224,158,0.4)"/>' +
+        '<circle cx="22" cy="30" r="9" fill="#23294a" stroke="#ffd57a" stroke-width="1.8"/>' +
+        '<line x1="22" y1="30" x2="27" y2="23" stroke="#ffd57a" stroke-width="2"/>' +
+        '<rect x="38" y="18" width="12" height="22" rx="3" fill="rgba(127,224,207,0.35)" stroke="#7fe0cf" stroke-width="1.6"/>' +
+        '<rect x="40" y="27" width="8" height="11" rx="2" fill="#7fe0cf"/>' +
+        '<path d="M58 38 C58 20, 72 20, 72 30 C72 38, 63 38, 63 28" fill="none" stroke="#ffb75e" stroke-width="2.2"/>' +
+        '<polygon points="90,14 97,22 94,32 86,32 83,22" fill="rgba(184,158,255,0.35)" stroke="#ffd878" stroke-width="1.5"/>' +
       '</svg>'
     );
   }
   return (
     '<svg ' + stepAttr + '>' +
-      '<rect x="1" y="1" width="110" height="56" rx="12" fill="rgba(34,62,130,0.42)" stroke="rgba(255,224,158,0.4)"/>' +
-      '<circle cx="24" cy="48" r="10" fill="#fff6e2" opacity="0.72"/>' +
-      '<circle cx="40" cy="49" r="12" fill="#fff6e2" opacity="0.65"/>' +
-      '<circle cx="88" cy="48" r="11" fill="#fff6e2" opacity="0.68"/>' +
-      '<polygon points="14,27 29,21 29,33" fill="#fff2d2" stroke="#472d1b" stroke-width="1.4"/>' +
-      '<polygon points="44,27 29,21 29,33" fill="#fff2d2" stroke="#472d1b" stroke-width="1.4"/>' +
-      '<rect x="24" y="22" width="10" height="13" rx="2" fill="#ffba5a" stroke="#472d1b" stroke-width="1.5"/>' +
-      '<path d="M46 28 L64 25" stroke="#fff0b0" stroke-width="2.2" stroke-dasharray="3 3"/>' +
-      '<circle cx="82" cy="24" r="14" fill="none" stroke="#ffd878" stroke-width="4"/>' +
-      '<text x="82" y="28" text-anchor="middle" font-size="9.5" font-weight="900" fill="#fff5cc">62%</text>' +
+      '<rect x="1" y="1" width="110" height="56" rx="12" fill="rgba(36,52,114,0.44)" stroke="rgba(255,224,158,0.4)"/>' +
+      '<rect x="10" y="13" width="40" height="32" rx="6" fill="rgba(255,244,218,0.14)" stroke="#ff9c7a" stroke-width="1.5"/>' +
+      '<text x="30" y="27" text-anchor="middle" font-size="8.5" font-weight="900" fill="#ffd7c8">E99 ?</text>' +
+      '<text x="30" y="39" text-anchor="middle" font-size="8" font-weight="800" fill="#9ff0c8">100 PTS</text>' +
+      '<g fill="rgba(255,216,120,0.24)" stroke="#ffd878" stroke-width="1.3">' +
+        '<rect x="58" y="13" width="18" height="14" rx="3"/>' +
+        '<rect x="80" y="13" width="18" height="14" rx="3"/>' +
+        '<rect x="58" y="31" width="12" height="14" rx="3"/>' +
+        '<rect x="73" y="31" width="12" height="14" rx="3"/>' +
+        '<rect x="88" y="31" width="12" height="14" rx="3"/>' +
+      '</g>' +
     '</svg>'
   );
 }
@@ -212,7 +214,7 @@ function buildStepSvg(stepIndex) {
 export function createOnboarding({ els, getLang, isTouchMode, onOpenChange, onComplete, audio }) {
   let open = false;
   let slide = 0;
-  let openSource = 'manual'; // firstStart | intro | help | manual
+  let openSource = 'manual';
   let touchStartX = 0;
   let touchStartY = 0;
   let touchTracking = false;

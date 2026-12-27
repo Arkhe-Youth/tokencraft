@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://jiangweiken22-cmd.github.io/spark-hearth/sitemap.xml
+Sitemap: https://jiangweiken22-cmd.github.io/tokencraft/sitemap.xml

@@ -1,51 +1,46 @@
-# Spark Hearth: Moving Word-Castle (星火字堡：移动炉心城堡)
+# TokenCraft: Voyage of the Word-Ship (词灵号：玩懂大模型)
 
-> A free, MIT-licensed 3D WebGL interactive game and 8-station laboratory that teaches Large Language Model (LLM) and Transformer inference step by step in a single offline HTML file.
+> A free, MIT-licensed 3D WebGL simulation and causal workbench for learning how modern Large Language Models and Agents operate across 3 adaptive depth tiers, 6 research islands, a blind-box diagnostic clinic, and a 5-slot DIY agent forge in a single offline HTML file.
 
 ## Live Demo & URL Parameters
 
-- Live Demo (GitHub Pages): https://jiangweiken22-cmd.github.io/spark-hearth/
-- English entry: https://jiangweiken22-cmd.github.io/spark-hearth/?lang=en
-- Simplified Chinese entry: https://jiangweiken22-cmd.github.io/spark-hearth/?lang=zh-CN
-- Direct chapter launch: `?chapter=1`, `?chapter=2`, `?chapter=3`
-- Direct 8-station Codex launch: `?codex=1`
-- Source repository: https://github.com/jiangweiken22-cmd/spark-hearth
+- Live Demo (GitHub Pages): https://jiangweiken22-cmd.github.io/tokencraft/
+- English entry: https://jiangweiken22-cmd.github.io/tokencraft/?lang=en
+- Simplified Chinese entry: https://jiangweiken22-cmd.github.io/tokencraft/?lang=zh-CN
+- Learner depth tiers: `?tier=t1` (ages 9-11), `?tier=t2` (ages 12-15, default), `?tier=t3` (ages 16+ & adult deep learning with 8D matrices and PyTorch/vLLM/RLVR/MCP snippets)
+- Direct research islands: `?island=1` .. `?island=6`
+- Night-Shift Blind-Box Clinic: `?mode=clinic`
+- 5-Slot DIY Agent Forge: `?mode=forge`
+- 8-Station Core LLM Codex: `?codex=1`
+- Shareable puzzle & custom agent links: `#challenge=<base64url>`
+- Source repository: https://github.com/jiangweiken22-cmd/tokencraft
 - License: MIT (vendored Three.js r187, MIT)
 
 ## Technical Profile
 
-- Runtime: Single self-contained HTML file (~886 KiB) with vendored Three.js r187, procedural 3D meshes, Canvas 2D signage, GPU particle effects, and Web Audio synthesis.
-- External network requests at runtime: 0 (no API keys, no CDN fonts, no analytics, runs offline from local disk or GitHub Pages).
-- Languages: Full runtime switching between English (`en`) and Simplified Chinese (`zh-CN`), plus a Story Mode / Pro Technical Terms (`Pro Terms` / `进阶标签`) toggle.
-- Platforms: Desktop keyboard/mouse (WASD, arrows, click-to-walk) and mobile/tablet touch flight controls.
+- Runtime: Single self-contained offline HTML file (~1.2 MiB) bundling Three.js r187, procedural 3D ship organs, hand-painted gouache textures, deterministic 8-dimensional causal math kernel (`kernel.js`), and Web Audio synthesis.
+- External network requests at runtime: 0 (no API keys, no external scripts or fonts, runs offline from disk or GitHub Pages).
+- Platforms: Desktop keyboard/mouse (360-degree camera orbit, zoom, 3 presets) and mobile/tablet (`375x667`, `390x844`, `844x390`) with compact single-row top bar, virtual joystick, and collapsible 40px cabin dock.
 
-## 3 Playable Chapters
+## 6 Research Islands (Growing 3D Ship Organs) & 2 Engineering Finales
 
-1. Chapter 1: The Hungry Castle (`饥饿的城堡`, `?chapter=1`)
-   - Prompt: `Castle is hungry now, it wants to eat -> Sparks` (`城堡饿了，它想吃 -> 星火`)
-   - Concepts: Opening Tokenization card with Token IDs, Embeddings, Positional Door Numbers (1 to 6), Self-Attention scent ribbons and weighted brick blending, per-token FFN Boiler processing, glowing Residual `+x` steel beams, 3-floor layer stacking, and Softmax Star Rings.
-
-2. Chapter 2: The Two-Apples Mystery (`真假苹果大迷案`, `?chapter=2`)
-   - Prompt: `Bite red apple so sweet, then open Apple for photos -> Phone` (`咬一口红苹果很甜，再打开苹果去拍照 -> 手机`)
-   - Concepts: Polysemy disambiguation separating `red apple` (fruit) from `Apple` (device), fruit-trap burnt-pot error diagnostics, 3D glowing Future Fog Wall for Causal Attention Masking, and a live Positional Encoding toggle that scrambles House #s into `?`.
-
-3. Chapter 3: Runaway Furnace & Word Relay (`失控的炉温与接力长句`, `?chapter=3`)
-   - Prompt: `Astronaut lands on the Moon, looks up and sees glowing -> Earth` (`宇航员登上月球，抬头看见闪亮 -> 地球`)
-   - Concepts: Starts overheated at `T=1.8` in the Cloud Sea so learners observe flat probabilities and AI hallucinations (`Pizza`, `Whale`), turn the live Furnace Temperature Dial (`T=0.1` to `1.8`, real `Softmax(z/T)`) down to stabilize predictions, and step through the Autoregressive next-token relay loop at the finale.
-
-## 8-Station Interactive LLM Codex (`?codex=1`)
-
-All 8 stations run locally in the browser and persist mastered badges in `localStorage`:
-
-1. Tokenization: Live EN/ZH subword splitter with deterministic Token IDs and piece counts.
-2. Embeddings: 2D semantic coordinate map highlighting the 2 nearest cosine-similarity neighbors.
-3. Positional Encoding: Toggle House #s ON/OFF to inspect bag-of-words collision between "Puppy chases Castle" and "Castle chases Puppy".
-4. Self-Attention: Interactive 5-token query selector displaying normalized attention weights summing to 100%.
-5. Causal Mask: Step slider (positions 1 to 6) illustrating lower-triangular masking of future tokens (`-infinity`).
-6. FFN & Residual `+x`: Layer depth slider (1 to 12 layers) comparing original signal vitality with residual beams ON vs OFF.
-7. Temperature & Top-p: Live `Softmax(z/T)` bar chart, Top-p nucleus cutoff, and interactive sampling history.
-8. Autoregressive Loop: Step-by-step next-token relay building a full sentence one token at a time.
+1. Island 1: Next-Token Steam Core (`?island=1`)
+   - Three broken-letter acts plus custom player-typed sentences. True causal 8D attention, RoPE rotation, causal mask, residual `+x` beam, and Softmax/Top-p sky wheel (selecting fruit-trap clues genuinely shifts sky probabilities to `Juice` instead of blocking play; 2-clue minimal context earns 3-Star compute efficiency).
+2. Island 2: Preference Calibration Compass (`?island=2`)
+   - Bow-mounted 3D dual-needle compass comparing `Raw Base`, `SFT`, and `DPO` (`beta` KL slider + sycophancy poison pair debugging).
+3. Island 3: KV Memory Tank & Archive Airship (`?island=3`)
+   - Portside calibrated KV tank and tethered RAG airship measuring decode FLOPs speedup, 8-scroll Lost-in-the-Middle recall drop, and hybrid Top-k chunk grounding.
+4. Island 4: Slow-Thinking Spiral Coil (`?island=4`)
+   - Stern spiral auxiliary furnace exploring Test-Time Compute (`0..6` thinking loops), verifiable-reward `RLVR` (GRPO group advantage), and step-consistency verification against reward hacking.
+5. Island 5: Brass MCP Arms & Permission Shield (`?island=5`)
+   - Under-hull twin mechanical arms comparing solo self-grading drift against 3-role multi-agent separation (`Diagnose + Dispatch + Auth Guard`), scoring honest abstention on incomplete evidence at 100/100.
+6. Island 6: MoE Prism Beacon & Apprentice Skiff (`?island=6`)
+   - Crown 8-petal `Top-k` MoE router (demonstrating FLOPs savings and load-imbalance collapse) paired with soft-target knowledge distillation to a companion student skiff.
+7. Finale A: Night-Shift Blind-Box Clinic (`?mode=clinic`)
+   - 5 unlabelled failure tickets requiring root-cause cabin hypothesis, single-knob repair, and automatic 2nd unseen holdout cross-verification.
+8. Finale B: 5-Slot DIY Agent Forge (`?mode=forge`)
+   - Combine corpus tanks (with live 30-step `trainLoss / valLoss` curves), alignment chips, reasoning gears, player-editable custom RAG appliance fault rules (`E04`, `E99`), and guarded MCP dispatch tools to test a Classical Poetry model alongside a Home-Appliance Diagnostics & Technician Dispatch Agent.
 
 ## Arkhe Ecosystem Relation
 
-Spark Hearth was created as an interactive AI literacy module for the ArkheCamp curriculum (`https://github.com/jiangweiken22-cmd/arkhe-camp`) and is published here as a standalone MIT project alongside ArkheOS (`https://github.com/jiangweiken22-cmd/arkhe-os`) and ArkheCoplay (`https://github.com/jiangweiken22-cmd/arkhe-coplay`).
+TokenCraft is a core interactive AI learning game in the ArkheCamp open-source community (`https://github.com/jiangweiken22-cmd/arkhe-camp`), published alongside ArkheOS (`https://github.com/jiangweiken22-cmd/arkhe-os`) and ArkheCoplay (`https://github.com/jiangweiken22-cmd/arkhe-coplay`).

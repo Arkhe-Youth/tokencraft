@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://jiangweiken22-cmd.github.io/spark-hearth/</loc>
+    <loc>https://jiangweiken22-cmd.github.io/tokencraft/</loc>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://jiangweiken22-cmd.github.io/spark-hearth/llms.txt</loc>
+    <loc>https://jiangweiken22-cmd.github.io/tokencraft/llms.txt</loc>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>

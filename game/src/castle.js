@@ -3,7 +3,7 @@ import * as THREE from '../vendor/three/three.module.js';
 import { TOKEN_BY_ID, LAYERS } from './data.js';
 import {
   makeTextSprite, makeGlowSprite, glowTexture, retextSprite, makeContactShadow,
-  toonMaterial, makeStuccoTex, makeShingleTex, makeWoodTex, makeCopperTex, makeGableGeometry, addInkOutline, makeHangingLantern,
+  toonMaterial, makeStuccoTex, makeShingleTex, makeWoodTex, makeCopperTex, makeGableGeometry, addInkOutline, makeHangingLantern, makeBalloonTex,
 } from './helpers.js';
 import { createFx } from './fx.js';
 
@@ -38,6 +38,328 @@ function sphere(r, mat, x = 0, y = 0, z = 0, ws = 16, hs = 12) {
   return m;
 }
 function hex(n) { return '#' + n.toString(16).padStart(6, '0'); }
+
+function buildOrgans(torso, terrace, brass, iron, wood) {
+  const cube = new THREE.BoxGeometry();
+  const round = new THREE.CylinderGeometry(1, 1, 1, 18);
+  const ball = new THREE.SphereGeometry(1, 16, 10);
+  const ring = new THREE.TorusGeometry(1, 0.044, 6, 32);
+  const prism = new THREE.OctahedronGeometry(1);
+  const gold = new THREE.MeshBasicMaterial({ color: 0xffd379 });
+  const silver = toonMaterial({ color: 0xd8e7e5, emissive: 0x7d969c, emissiveIntensity: 0.32 });
+  const pose = new THREE.Object3D();
+  const light = (color, opacity) => new THREE.MeshBasicMaterial({
+    color, opacity, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+  });
+  function part(parent, geo, mat, x, y, z, sx, sy, sz) {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    mesh.scale.set(sx, sy, sz);
+    parent.add(mesh);
+    return mesh;
+  }
+  function pivot(parent, x, y, z) {
+    const g = new THREE.Group();
+    g.position.set(x, y, z);
+    parent.add(g);
+    return g;
+  }
+  function link(parent, from, above, to, mat, radius) {
+    const path = new THREE.QuadraticBezierCurve3(from, above, to);
+    const mesh = new THREE.Mesh(new THREE.TubeGeometry(path, 24, radius, 6, false), mat);
+    parent.add(mesh);
+    return { path, mesh };
+  }
+
+  // Brass rail shoes and enamel marker lamps identify the base hull at every level.
+  const chassis = pivot(torso, 0, 0, 0);
+  for (const x of [-2.7, 2.7]) {
+    part(chassis, ball, brass, x, 2.38, 2.63, 0.62, 0.15, 0.54);
+    part(chassis, cube, iron, x, 2.49, 2.59, 0.86, 0.11, 0.57);
+    part(chassis, ball, gold, x, 2.48, 2.88, 0.16, 0.072, 0.075);
+  }
+
+  const installed = new Map();
+  function mount(id, parent, x, y, z) {
+    const g = pivot(parent, x, y, z);
+    g.name = id;
+    g.visible = false;
+    g.scale.setScalar(0);
+    installed.set(id, { g, progress: 0 });
+    return g;
+  }
+
+  const compass = mount('compass', terrace, -1.55, 0.40, 1.27);
+  part(compass, round, brass, 0, -0.12, -0.12, 0.27, 0.52, 0.29);
+  const dial = pivot(compass, 0, 0.20, 0.04);
+  dial.rotation.x = -1.02;
+  part(dial, round, brass, 0, 0, 0, 0.79, 0.24, 0.79).rotation.x = Math.PI / 2;
+  part(dial, round, iron, 0, 0, 0.13, 0.68, 0.036, 0.68).rotation.x = Math.PI / 2;
+  const tickMat = light(0xffdf9a, 0.67);
+  part(dial, ring, tickMat, 0, 0, 0.16, 0.70, 0.70, 0.70);
+  const ticks = new THREE.InstancedMesh(cube, tickMat, 16);
+  for (let i = 0; i < ticks.count; i++) {
+    const a = i * Math.PI / 8;
+    pose.position.set(-Math.sin(a) * 0.6, Math.cos(a) * 0.6, 0.166);
+    pose.rotation.z = a;
+    pose.scale.set(0.026, i % 4 === 0 ? 0.14 : 0.081, 0.018);
+    pose.updateMatrix();
+    ticks.setMatrixAt(i, pose.matrix);
+  }
+  dial.add(ticks);
+  const reference = pivot(dial, 0, 0, 0.19);
+  reference.name = 'compass-reference';
+  reference.rotation.z = 0.28;
+  part(reference, prism, silver, 0, 0.11, 0, 0.068, 0.39, 0.028);
+  const policy = pivot(dial, 0, 0, 0.23);
+  policy.name = 'compass-policy';
+  part(policy, prism, gold, 0, 0.15, 0, 0.086, 0.43, 0.035);
+  part(dial, ball, brass, 0, 0, 0.24, 0.085, 0.085, 0.055);
+
+  const rag = mount('ragAirship', torso, -4.45, 5.45, 0.84);
+  const waterMat = toonMaterial({ color: 0x5bddf0, emissive: 0x27aab9, emissiveIntensity: 0.35 });
+  const glass = new THREE.MeshBasicMaterial({ color: 0xb9f9ee, transparent: true, opacity: 0.21, depthWrite: false });
+  const water = part(rag, round, waterMat, 0, -0.22, 0, 0.50, 0, 0.50);
+  water.name = 'kv-liquid';
+  part(rag, round, glass, 0, -0.22, 0, 0.58, 1.72, 0.58);
+  for (const y of [-1.10, 0.65]) part(rag, round, brass, 0, y, 0, 0.63, 0.16, 0.63);
+  for (const x of [-0.40, 0.40]) part(rag, cube, brass, x, -0.22, 0.43, 0.075, 1.72, 0.055);
+  for (let i = 0; i < 6; i++) part(rag, cube, silver, 0.24, -0.92 + i * 0.28, 0.54, i % 2 ? 0.12 : 0.23, 0.022, 0.022);
+  const airship = pivot(rag, -2.07, 2.05, -0.09);
+  part(airship, ball, toonMaterial({ map: makeBalloonTex() }), 0, 1.15, 0, 1.30, 0.71, 0.71);
+  part(airship, cube, wood, 0, 0.14, 0, 0.77, 0.33, 0.57);
+  part(airship, cube, brass, 0, 0.27, 0, 0.80, 0.07, 0.58);
+  for (const x of [-0.32, 0.32]) {
+    part(airship, cube, brass, x, 0.43, 0.20, 0.027, 0.40, 0.027);
+    part(airship, round, silver, x * 0.61, 0.32, 0.08, 0.065, 0.39, 0.065).rotation.x = 1.16;
+  }
+  const cableMat = light(0x71e6e5, 0.27);
+  const tether = link(rag, new THREE.Vector3(-0.15, 0.66, 0.05), new THREE.Vector3(-1.69, 0.81, 0.68), airship.position, cableMat, 0.039);
+  const packet = part(rag, ball, gold, 0, 0, 0, 0.088, 0.088, 0.088);
+  packet.name = 'rag-packet';
+
+  const coil = mount('rlvrCoil', torso, 1.94, 4.08, -2.48);
+  part(coil, round, iron, 0, 0, -0.35, 0.66, 1.10, 0.66).rotation.x = Math.PI / 2;
+  part(coil, round, brass, 0, 0, -0.91, 0.71, 0.14, 0.71).rotation.x = Math.PI / 2;
+  const coilPath = new THREE.CatmullRomCurve3(Array.from({ length: 49 }, (_, i) => {
+    const a = i * Math.PI / 8, r = 0.71 + i * 0.004;
+    return new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, -0.02 - i * 0.023);
+  }));
+  coil.add(new THREE.Mesh(new THREE.TubeGeometry(coilPath, 84, 0.077, 7, false), brass));
+  const beadMat = new THREE.MeshBasicMaterial({ color: 0xffd379 });
+  const dimBead = new THREE.Color(0xe98e36), brightBead = new THREE.Color(0xffeb9a);
+  const beads = Array.from({ length: 4 }, () => {
+    const bead = part(coil, ball, beadMat, 0, 0, 0, 0.10, 0.10, 0.10);
+    bead.name = 'coil-energy-bead';
+    return bead;
+  });
+  const verifierMat = toonMaterial({ emissiveIntensity: 0.25 });
+  const verifier = part(coil, ball, verifierMat, 0, 0.13, -1.19, 0.23, 0.24, 0.11);
+  verifier.name = 'verifier-lamp';
+  const verifierColors = { idle: 0x967547, pass: 0x71f2b1, fail: 0xff746d, hack: 0xca83ff };
+
+  const arms = mount('mcpArms', torso, 0, 1.71, 0.42);
+  const joints = [-1, 1].map(side => {
+    const shoulder = pivot(arms, side * 3.00, 0, 0.48);
+    const elbow = pivot(shoulder, 0, -0.93, 0);
+    for (const joint of [shoulder, elbow]) {
+      part(joint, round, iron, 0, 0, 0, 0.24, 0.41, 0.24).rotation.z = Math.PI / 2;
+      part(joint, round, brass, side * 0.22, 0, 0, 0.16, 0.11, 0.16).rotation.z = Math.PI / 2;
+      part(joint, cube, brass, 0, -0.49, 0, 0.23, 0.84, 0.24);
+      part(joint, cube, iron, 0, -0.51, 0.11, 0.09, 0.58, 0.09);
+    }
+    part(elbow, cube, brass, 0, -0.92, 0, 0.43, 0.10, 0.22);
+    for (const finger of [-1, 1]) {
+      part(elbow, cube, brass, finger * 0.18, -1.04, 0, 0.090, 0.28, 0.15).rotation.z = -finger * 0.24;
+    }
+    return { shoulder, elbow, side };
+  });
+  const shield = pivot(arms, 0, 1.54, 3.45);
+  shield.name = 'permission-shield';
+  const shieldRim = light(0x80e7d2, 0);
+  const shieldPane = light(0xb9d68b, 0);
+  shieldRim.side = shieldPane.side = THREE.DoubleSide;
+  part(shield, new THREE.RingGeometry(0.92, 1, 6), shieldRim, 0, 0, 0, 1.70, 1.42, 1);
+  part(shield, new THREE.CircleGeometry(1, 6), shieldPane, 0, 0, 0, 1.57, 1.31, 1);
+
+  const moe = mount('moeTower', torso, 0, 0, -0.75);
+  part(moe, round, wood, 0, 0.67, 0, 0.27, 1.51, 0.27);
+  part(moe, round, brass, 0, 1.40, 0, 0.94, 0.13, 0.94);
+  part(moe, ring, brass, 0, 1.78, 0, 1.05, 1.05, 1.05).rotation.x = Math.PI / 2;
+  const petals = [0xff967e, 0xffc867, 0xd9e982, 0x83ead1, 0x79d6fc, 0xa2aefc, 0xd3a1ff, 0xf399d7].map((emissive, i) => {
+    const a = i * Math.PI / 4;
+    const material = toonMaterial({ color: emissive, emissive, emissiveIntensity: 0.09 });
+    const petal = part(moe, prism, material, Math.sin(a) * 1.04, 1.91, Math.cos(a) * 1.04, 0.258, 0.56, 0.26);
+    petal.name = 'expert-' + i;
+    petal.rotation.y = a;
+    return petal;
+  });
+  part(moe, ball, gold, 0, 2.27, 0, 0.17, 0.20, 0.17);
+  const student = pivot(moe, 5.05, -1.19, 0.68);
+  part(student, ball, wood, 0, -0.08, 0, 0.48, 0.30, 0.96);
+  part(student, cube, brass, 0, 0.05, -0.02, 0.75, 0.075, 1.12);
+  part(student, cube, wood, 0, 0.23, -0.12, 0.58, 0.30, 0.57);
+  part(student, round, brass, 0, 0.52, -0.26, 0.035, 0.67, 0.035);
+  part(student, prism, silver, 0.23, 0.65, -0.25, 0.29, 0.27, 0.056);
+  const studentGlow = makeGlowSprite(0xffdb9f, 1.58, 0);
+  studentGlow.position.set(0, 0.24, 0.35);
+  student.add(studentGlow);
+  const propeller = part(student, cube, brass, 0, 0.01, -0.98, 0.64, 0.08, 0.045);
+  const distillMat = light(0xffe6ae, 0);
+  const distillation = link(moe, new THREE.Vector3(0.45, 1.84, 0.13), new THREE.Vector3(2.62, 2.26, 0.91), student.position, distillMat, 0.086);
+  distillation.mesh.name = 'distill-arc';
+
+  const focusGlow = makeGlowSprite(0xffd58f, 1, 0);
+  focusGlow.name = 'organ-focus';
+  focusGlow.visible = false;
+  const focusPoints = new Map([
+    ['transformer', [torso, 0, 3.83, 2.62, 5.0]], ['compass', [compass, 0, 0.25, 0.29, 2.55]],
+    ['ragAirship', [rag, -0.21, 0, 0.68, 3.5]], ['rlvrCoil', [coil, 0.58, 0, -0.92, 3.4]],
+    ['mcpArms', [arms, 0, 0.0, 2.08, 4.2]], ['moeTower', [moe, 0, 1.91, 0.44, 4.0]],
+  ]);
+  let focusSize = 1;
+  function focusOrgan(organId) {
+    const target = focusPoints.get(organId);
+    if (!target) {
+      focusGlow.removeFromParent();
+      focusGlow.visible = false;
+      return;
+    }
+    const [parent, x, y, z, size] = target;
+    if (focusGlow.parent !== parent) parent.add(focusGlow);
+    focusGlow.position.set(x, y, z);
+    focusSize = size;
+    focusGlow.visible = parent.visible;
+  }
+
+  function setInstalledOrgans(organs) {
+    for (const [id, entry] of installed) {
+      const { g } = entry;
+      const enabled = Array.isArray(organs) ? organs.includes(id) : organs?.[id] === true;
+      if (enabled === g.visible) continue;
+      g.visible = enabled;
+      entry.progress = 0;
+      g.scale.setScalar(0);
+    }
+  }
+
+  const idle = {
+    compassAngle: 0, kvFill: 0, thinkSteps: 0, verifierState: 'idle', toolState: 'idle',
+    sycophancyWarn: false, ragActive: false, activeExperts: 0, studentActive: false, distillBeam: false,
+  };
+  const state = { ...idle };
+  const switches = ['sycophancyWarn', 'ragActive', 'studentActive', 'distillBeam'];
+  const toolStates = ['idle', 'calling', 'blocked', 'dispatched'];
+  // Telemetry patches can arrive from different mechanics in the same frame.
+  function setOrganTelemetry(telemetry = {}) {
+    const { compassAngle, kvFill, thinkSteps, verifierState, toolState, activeExperts } = telemetry;
+    if (Number.isFinite(compassAngle)) state.compassAngle = THREE.MathUtils.clamp(compassAngle, -1, 1);
+    if (Number.isFinite(kvFill)) state.kvFill = THREE.MathUtils.clamp(kvFill, 0, 1);
+    if (Number.isFinite(thinkSteps)) state.thinkSteps = THREE.MathUtils.clamp(thinkSteps, 0, 6);
+    if (Object.hasOwn(verifierColors, verifierState)) state.verifierState = verifierState;
+    if (toolStates.includes(toolState)) state.toolState = toolState;
+    for (const key of switches) if (typeof telemetry[key] === 'boolean') state[key] = telemetry[key];
+    if (Array.isArray(activeExperts)) {
+      state.activeExperts = 0;
+      for (const index of activeExperts) {
+        if (Number.isInteger(index) && index >= 0 && index < 8) state.activeExperts |= 1 << index;
+      }
+    }
+  }
+
+  let needle = 0, liquid = 0, extension = 0, coilPhase = 0;
+  function update(dt, time) {
+    for (const entry of installed.values()) {
+      if (!entry.g.visible || entry.progress >= 1) continue;
+      entry.progress = Math.min(1, entry.progress + dt * 1.85);
+      const t = entry.progress - 1;
+      entry.g.scale.setScalar(1 + t * t * (2.25 * t + 1.25));
+    }
+    const ease = 1 - Math.exp(-dt * 10);
+    if (compass.visible) {
+      needle += (state.compassAngle - needle) * ease;
+      policy.rotation.z = -needle * 1.92;
+      tickMat.color.setHex(state.sycophancyWarn ? 0xffa240 : 0xffdf9a);
+      tickMat.opacity = state.sycophancyWarn ? 0.57 + 0.31 * Math.sin(time * 10) : 0.67;
+    }
+    if (rag.visible) {
+      liquid += (state.kvFill - liquid) * ease;
+      water.visible = liquid > 0.003;
+      water.scale.y = liquid * 1.57;
+      water.position.y = -1 + water.scale.y / 2;
+      const overload = state.kvFill > 0.85;
+      waterMat.color.setHex(overload ? 0xff8051 : 0x5bddf0);
+      waterMat.emissive.setHex(overload ? 0xff642d : 0x27aab9);
+      waterMat.emissiveIntensity = overload ? 0.86 + 0.39 * Math.sin(time * 9) : 0.35;
+      airship.rotation.z = 0.12 * Math.sin(time * 1.75);
+      cableMat.opacity = state.ragActive ? 0.64 + 0.20 * Math.sin(time * 8) : 0.27;
+      packet.visible = state.ragActive;
+      if (packet.visible) tether.path.getPoint((time * 0.78) % 1, packet.position);
+    }
+    if (coil.visible) {
+      coilPhase = (coilPhase + dt * (0.15 + state.thinkSteps * 0.11)) % 1;
+      beadMat.color.copy(dimBead).lerp(brightBead, state.thinkSteps / 6);
+      beads.forEach((bead, i) => {
+        bead.visible = state.thinkSteps > 0;
+        if (!bead.visible) return;
+        coilPath.getPoint((coilPhase + i / beads.length) % 1, bead.position);
+        bead.scale.setScalar(0.073 + state.thinkSteps * 0.014);
+      });
+      const hack = state.verifierState === 'hack';
+      const hue = hack && Math.sin(time * 10) > 0.2 ? 0xffd17c : verifierColors[state.verifierState];
+      verifierMat.color.setHex(hue);
+      verifierMat.emissive.setHex(hue);
+      verifierMat.emissiveIntensity = hack ? 0.93 + 0.42 * Math.sin(time * 10) : 0.22 + state.thinkSteps * 0.075 + (state.verifierState === 'idle' ? 0 : 0.45);
+    }
+    if (arms.visible) {
+      const calling = state.toolState === 'calling', blocked = state.toolState === 'blocked';
+      const armTarget = calling ? 1 : state.toolState === 'dispatched' ? 0.74 : 0;
+      extension += (armTarget - extension) * ease;
+      for (const { shoulder, elbow, side } of joints) {
+        const swing = calling ? Math.sin(time * 6.4 + side) * 0.19 : 0;
+        shoulder.rotation.x = 1.24 - extension * (2.56 + swing);
+        shoulder.rotation.z = side * (0.12 + extension * 0.18);
+        elbow.rotation.x = -2.0 + extension * (1.76 - swing);
+      }
+      shield.visible = blocked;
+      if (blocked) {
+        shieldRim.opacity = 0.54 + 0.16 * Math.sin(time * 8.5);
+        shieldPane.opacity = shieldRim.opacity * 0.26;
+      }
+    }
+    if (moe.visible) {
+      moe.position.y = terrace.position.y + 0.65;
+      for (let i = 0; i < petals.length; i++) {
+        const active = (state.activeExperts & (1 << i)) !== 0;
+        const petal = petals[i];
+        petal.material.color.copy(petal.material.emissive).multiplyScalar(active ? 0.84 : 0.29);
+        petal.material.emissiveIntensity = active ? 1.05 + 0.25 * Math.sin(time * 6 + i) : 0.09;
+        petal.scale.y = active ? 0.64 : 0.56;
+      }
+      student.rotation.z = Math.sin(time * 2.2) * (state.studentActive ? 0.14 : 0.05);
+      studentGlow.visible = state.studentActive;
+      studentGlow.material.opacity = 0.38 + 0.14 * Math.sin(time * 4.9);
+      propeller.rotation.z = state.studentActive ? time * 14 : 0;
+      distillation.mesh.visible = state.distillBeam;
+      distillMat.opacity = 0.52 + 0.16 * Math.sin(time * 5.6);
+    }
+    if (focusGlow.parent) {
+      focusGlow.visible = focusGlow.parent.visible;
+      focusGlow.material.opacity = 0.37 + 0.12 * Math.sin(time * 3.6);
+      const scale = focusSize * (1 + 0.08 * Math.sin(time * 3.6));
+      focusGlow.scale.set(scale, scale, 1);
+    }
+  }
+
+  function reset() {
+    Object.assign(state, idle);
+    needle = liquid = extension = coilPhase = 0;
+    focusOrgan(null);
+    update(0, 0);
+  }
+
+  return { setInstalledOrgans, focusOrgan, setOrganTelemetry, update, reset };
+}
 
 export function createCastle() {
   const group = new THREE.Group();
@@ -616,6 +938,7 @@ export function createCastle() {
   let terraceY = FLOOR_BASE_Y + 0.12;
   let terraceCur = terraceY;
   terrace.position.set(0, terraceY, 2.05);
+  const organs = buildOrgans(torso, terrace, matBrass, matIron, matWood);
   function updateBeams() {
     const top = FLOOR_BASE_Y + builtFloors * FLOOR_H + 0.25;
     const height = Math.max(6.0, top - 2.0);
@@ -836,6 +1159,7 @@ export function createCastle() {
     torso.rotation.z = 0;
     terraceCur = terraceY;
     terrace.position.y = terraceY;
+    organs.reset();
     legs.forEach(l => { l.hip.rotation.set(0, 0, 0); l.knee.rotation.set(0, 0, 0); });
     setTemperatureMood(0.7);
   }
@@ -965,6 +1289,7 @@ export function createCastle() {
     // 观景露台跟着楼层平滑上升
     terraceCur += (terraceY - terraceCur) * Math.min(1, dt * 3.2);
     terrace.position.y = terraceCur;
+    organs.update(dt, time);
     flightK += ((flightMode ? 1 : 0) - flightK) * Math.min(1, dt * 4);
     wingMat.emissiveIntensity = 0.22 + flightK * (0.55 + 0.15 * Math.sin(time * 4.4));
     wingMat.emissive.setRGB(0.23 + 0.5 * flightK, 0.12 + 0.3 * flightK, 0.05 + 0.08 * flightK);
@@ -1090,6 +1415,7 @@ export function createCastle() {
     group, torso, chimneyTip, bowlAnchor, bowlGroup, furnaceLight, windows, floors,
     update, reset, addFloor, attachStarToken, setWindowLit, setBowlVisual, setHeads, updateBeams,
     setFlightVisualMode, applyLabels, setTemperatureMood,
+    setInstalledOrgans: organs.setInstalledOrgans, focusOrgan: organs.focusOrgan, setOrganTelemetry: organs.setOrganTelemetry,
     get builtFloors() { return builtFloors; },
     get walkPhase() { return walkPhase; },
     get wingDeploy() { return wingDeploy; },

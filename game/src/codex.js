@@ -1,4 +1,4 @@
-// 8 站交互式大语言模型原理图鉴（纯离线 DOM + 内联 SVG，零外链、本地持久化徽章与通关记录）
+// 8 站交互式大语言模型原理图鉴（纯离线 DOM + 内联 SVG，零外链、本地持久化徽章与航线通关记录）
 
 import {
   CODEX_EMBEDDING_NODES,
@@ -10,12 +10,13 @@ import {
 } from './data.js';
 import { getPack } from './i18n.js';
 
-const STORAGE_KEY = 'spark_hearth_v2_progress';
+const STORAGE_KEY = 'tokencraft_v4_progress';
+const LEGACY_STORAGE_KEY = 'spark_hearth_v2_progress';
 
 // 确定性子词与汉字切词器（离线展示中英文切词差异与稳定 Token ID）
-const ZH_WORDS = ['城堡', '星火', '苹果', '红苹果', '手机', '宇航员', '月球', '地球', '锅炉', '门牌号', '位置', '炉温', '自回归', '拍照'];
+const ZH_WORDS = ['词灵号', '城堡', '星火', '苹果', '红苹果', '手机', '宇航员', '月球', '地球', '加工炉', '门牌号', '位置', '炉温', '自回归', '拍照'];
 const EN_PREFIXES = ['un', 're', 'pre', 'auto', 'sub', 'inter'];
-const EN_SUFFIXES = ['ing', 'tion', 'ment', 'light', 'ness', 'able', 'ed', 'er', 'es', 's'];
+const EN_SUFFIXES = ['ing', 'tion', 'ment', 'craft', 'light', 'ness', 'able', 'ed', 'er', 'es', 's'];
 
 function hashTokenId(piece) {
   let h = 2166136261 >>> 0;
@@ -54,7 +55,6 @@ export function tokenizeSample(rawText) {
   while (i < s.length) {
     const ch = s[i];
     if (/\s/.test(ch)) { i++; continue; }
-    // 英文单词
     if (/[A-Za-z]/.test(ch)) {
       let j = i;
       while (j < s.length && /[A-Za-z']/.test(s[j])) j++;
@@ -65,7 +65,6 @@ export function tokenizeSample(rawText) {
       i = j;
       continue;
     }
-    // 数字串
     if (/[0-9]/.test(ch)) {
       let j = i;
       while (j < s.length && /[0-9.]/.test(s[j])) j++;
@@ -74,7 +73,6 @@ export function tokenizeSample(rawText) {
       i = j;
       continue;
     }
-    // 中文常见词匹配
     if (/[\u4e00-\u9fff]/.test(ch)) {
       let matched = '';
       for (const w of ZH_WORDS) {
@@ -85,7 +83,6 @@ export function tokenizeSample(rawText) {
       i += part.length;
       continue;
     }
-    // 标点或其它符号
     pieces.push({ text: ch, id: hashTokenId(ch), kind: 'sym' });
     i++;
   }
@@ -101,7 +98,7 @@ function cosineSim(a, b) {
 
 function loadProgress() {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(STORAGE_KEY) || window.localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) return { badges: [], completedChapters: [] };
     const parsed = JSON.parse(raw);
     const badges = Array.isArray(parsed.badges)
@@ -127,7 +124,6 @@ export function createCodex({ els, getLang, getProMode, onOpenChange, onProgress
   let open = false;
   let activeStation = 0;
 
-  // 各站局部交互状态
   const labState = {
     tokText: null,
     embedNode: 'apple',
@@ -200,7 +196,6 @@ export function createCodex({ els, getLang, getProMode, onOpenChange, onProgress
     });
   }
 
-  // ---------- 8 站交互实验渲染 ----------
   function buildStation0(labBox, st) {
     const L = st.lab;
     if (labState.tokText === null) labState.tokText = L.defaultText;
@@ -305,7 +300,6 @@ export function createCodex({ els, getLang, getProMode, onOpenChange, onProgress
       const top2 = ranked.slice(0, 2);
       const topIds = new Set(top2.map(t => t.node.id));
 
-      // SVG 坐标轴与近邻连线
       const svgNS = 'http://www.w3.org/2000/svg';
       const svg = document.createElementNS(svgNS, 'svg');
       svg.setAttribute('viewBox', '0 0 100 100');
@@ -690,7 +684,6 @@ export function createCodex({ els, getLang, getProMode, onOpenChange, onProgress
       const probs = softmaxProbs(logitsObj, T);
       const pcts = softmaxPercents(probs);
 
-      // 按概率降序确定 Top-p 核集合
       const sorted = CODEX_TEMP_CANDIDATES.map(c => ({ ...c, prob: probs[c.id], pct: pcts[c.id] }))
         .sort((a, b) => b.prob - a.prob);
       let cum = 0;
@@ -941,7 +934,6 @@ export function createCodex({ els, getLang, getProMode, onOpenChange, onProgress
   }
 
   function refreshLanguage() {
-    // 切换语言时重置未编辑的默认切词示例以便展示对应语言
     labState.tokText = null;
     if (open) {
       renderHeaderAndTabs();
