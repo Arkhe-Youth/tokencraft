@@ -62,8 +62,8 @@ Switch between **Story Mode** (default) and **Pro / Teacher Terms** (`Pro Terms`
 | Title & Sunlit Meadow | 3-Page Illustrated Story Tour |
 | :---: | :---: |
 | ![Title screen over hand-painted sunlit alpine meadow](docs/media/game-sh-01-title.jpg) | ![First-visit 3-page illustrated story tour explaining LLM next-word prediction](docs/media/game-sh-06-onboard-story.jpg) |
-| **Chapter 1: Alpine Meadow & Step-1 Golden Guide** | **Chapter 2: Causal Mask & Polysemy** |
-| ![Chapter 1 sunlit alpine meadow, wildflowers, moving castle, and Step-1 guide](docs/media/game-sh-07-ch1-meadow.jpg) | ![Chapter 2 glowing 3D Causal Mask wall and Two-Apples clues](docs/media/game-sh-02-ch2-causal-mask.jpg) |
+| **Cinema Low View · Windmills, Balloon & Birds** | **Chapter 2: Causal Mask & Polysemy** |
+| ![Cinema Low View with windmills, hot-air balloon, birds, bunting, and moving castle](docs/media/game-sh-07-ch1-meadow.jpg) | ![Chapter 2 glowing 3D Causal Mask wall and Two-Apples clues](docs/media/game-sh-02-ch2-causal-mask.jpg) |
 | **Chapter 3: Overheated Furnace (`T=1.8`)** | **Chapter 3: Balanced Furnace (`T=0.7`)** |
 | ![Chapter 3 overheated T=1.8 flat Softmax probabilities](docs/media/game-sh-03-ch3-hot-temp.jpg) | ![Chapter 3 cooled T=0.7 sharp Softmax probability on Earth](docs/media/game-sh-04-ch3-balanced-temp.jpg) |
 | **Aurora Finale & Autoregressive Relay** | **8-Station Interactive LLM Codex** |
@@ -74,6 +74,7 @@ Switch between **Story Mode** (default) and **Pro / Teacher Terms** (`Pro Terms`
 | Action | Input |
 | :--- | :--- |
 | Walk & turn castle | `W` `A` `S` `D`, Arrow keys, click/tap ground, or left-thumb 360-degree virtual joystick on mobile |
+| Camera view, orbit & zoom | Drag canvas to orbit 360 degrees, scroll/pinch to zoom, press `V` or click `View` to cycle Follow / Overview / Cinema Low (double-click resets orbit) |
 | Taste word / Cook in Boiler / Dump burnt pot / Take off | `Space`, `E`, or bottom-right primary button |
 | Dump Brick Bowl / Reset flight start | `R` or `Dump (R)` button |
 | Take off with 3 Sparks | `F` or `Space` |
@@ -94,7 +95,7 @@ python3 -m http.server 8765 --directory game --bind 127.0.0.1
 Rebuild from source with Node.js (auto-locates `ESBUILD_BIN`, local `esbuild`, global `esbuild`, or `npx --yes esbuild`):
 
 ```bash
-# Build single-file offline HTML (~961 KiB, vendored MIT Three.js r187, zero external requests)
+# Build single-file offline HTML (~980 KiB, vendored MIT Three.js r187, zero external requests)
 node tools/build.mjs
 
 # Also sync docs/index.html with GitHub Pages SEO/GEO metadata

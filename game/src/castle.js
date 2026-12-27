@@ -3,7 +3,7 @@ import * as THREE from '../vendor/three/three.module.js';
 import { TOKEN_BY_ID, LAYERS } from './data.js';
 import {
   makeTextSprite, makeGlowSprite, glowTexture, retextSprite, makeContactShadow,
-  toonMaterial, makeStuccoTex, makeShingleTex, makeWoodTex, makeCopperTex, makeGableGeometry, addInkOutline,
+  toonMaterial, makeStuccoTex, makeShingleTex, makeWoodTex, makeCopperTex, makeGableGeometry, addInkOutline, makeHangingLantern,
 } from './helpers.js';
 import { createFx } from './fx.js';
 
@@ -152,6 +152,52 @@ export function createCastle() {
   for (const x of [-3.91, -3.53, -3.14, -2.75, -2.36]) {
     torso.add(box(0.055, 0.47, 0.058, matBrass, x, 5.04, 2.18));
   }
+
+  const eavesLanterns = [[-4.2, 5.05, 1.60], [4.14, 4.73, 1.55], [-2.55, 5.74, -2.1]].map(([x, y, z]) => {
+    const lamp = makeHangingLantern();
+    lamp.position.set(x, y, z);
+    lamp.scale.setScalar(0.83);
+    torso.add(lamp);
+    return lamp;
+  });
+  const planterSoil = toonMaterial({ color: 0x7b513b });
+  const planterClay = toonMaterial({ color: 0xc97550 });
+  const planterLeaf = toonMaterial({ color: 0x527f48 });
+  const planterFlower = toonMaterial({});
+  const petals = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), planterFlower, 8);
+  const petalPose = new THREE.Object3D();
+  const pink = new THREE.Color(0xf08f85), gold = new THREE.Color(0xffd779);
+  [-3.64, -2.66].forEach((x, i) => {
+    torso.add(box(0.52, 0.29, 0.31, planterClay, x, 5.11, 2.23),
+      box(0.56, 0.08, 0.34, planterSoil, x, 5.26, 2.23),
+      sphere(0.20, planterLeaf, x, 5.31, 2.23, 8, 6));
+    for (let k = 0; k < 4; k++) {
+      petalPose.position.set(x + (k - 1.5) * 0.12, 5.47 + (k % 2) * 0.10, 2.20 + (k % 2) * 0.13);
+      petalPose.scale.set(0.092, 0.066, 0.092);
+      petalPose.updateMatrix();
+      petals.setMatrixAt(i * 4 + k, petalPose.matrix);
+      petals.setColorAt(i * 4 + k, (i + k) % 2 ? pink : gold);
+    }
+  });
+  torso.add(petals);
+
+  const vane = new THREE.Group();
+  vane.position.set(-3.17, 10.96, -1.10);
+  torso.add(vane, cyl(0.036, 0.036, 0.65, 6, matBrass, -3.17, 10.77, -1.10));
+  const arrowhead = cone(0.17, 0.34, 3, matBrass, 0.55, 0, 0);
+  arrowhead.rotation.z = -Math.PI / 2;
+  vane.add(box(1.15, 0.06, 0.055, matBrass), arrowhead, box(0.33, 0.23, 0.04, matIron, -0.49));
+
+  const bannerGeo = new THREE.PlaneGeometry(1.48, 0.55, 10, 2);
+  bannerGeo.translate(0.74, -0.26, 0);
+  const bannerPos = bannerGeo.attributes.position;
+  const bannerUv = bannerGeo.attributes.uv;
+  const banners = [[2.84, 9.56, -1.32, 0xd36955], [2.00, 7.63, -2.01, 0x55a3a2]].map(([x, y, z, color]) => {
+    const flag = new THREE.Mesh(bannerGeo, toonMaterial({ color, side: THREE.DoubleSide }));
+    flag.position.set(x, y, z);
+    torso.add(flag, cyl(0.034, 0.042, 1.00, 7, matBrass, x, y - 0.43, z));
+    return flag;
+  });
 
   // 烟囱
   torso.add(cyl(0.34, 0.4, 2.6, 8, matStone, -1.6, 7.3, -1.3));
@@ -844,6 +890,20 @@ export function createCastle() {
       l.knee.rotation.x = kneeWalk + (1.28 - kneeWalk) * tuck;
       l.hip.rotation.z = l.side * (0.055 + 0.22 * tuck);
     });
+
+    eavesLanterns.forEach((lamp, i) => {
+      lamp.rotation.z = 0.09 * Math.sin(time * 2.8 + i) + 0.31 * stride * Math.sin(walkPhase + i * 1.3);
+      lamp.rotation.x = 0.05 * Math.sin(time * 3.2 + i) - 0.18 * stride * Math.cos(walkPhase + i);
+    });
+    vane.rotation.y = 0.8 + 0.65 * Math.sin(time * 0.63) + 0.18 * Math.sin(time * 1.64);
+    banners[0].rotation.y = 0.35 + Math.sin(time * 1.2) * 0.24;
+    banners[1].rotation.y = -0.52 + Math.sin(time * 1.2 + 1) * 0.26;
+    for (let i = 0; i < bannerPos.count; i++) {
+      const u = bannerUv.getX(i), v = bannerUv.getY(i);
+      bannerPos.setY(i, (v - 1) * (0.55 - u * 0.31) - u * 0.10);
+      bannerPos.setZ(i, u * Math.sin(u * 8 - time * 5) * (0.18 + stride * 0.11));
+    }
+    bannerPos.needsUpdate = true;
 
     // 躯干起伏
     const bob = p.grounded

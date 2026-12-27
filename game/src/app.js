@@ -23,6 +23,15 @@ const $ = id => document.getElementById(id);
 // ---------- DOM 引用 ----------
 const stageEl = $('stage'), hudEl = $('hud'), introEl = $('intro'), finaleEl = $('finale'), fatalEl = $('fatal');
 const startBtn = $('start'), replayBtn = $('replay'), restartBtn = $('restartBtn'), muteBtn = $('muteBtn');
+const camBtn = $('camBtn'), finaleCardEl = $('finaleCard');
+const finaleCamBtn = camBtn?.cloneNode(false);
+if (finaleCamBtn) {
+  finaleCamBtn.id = 'finaleCamBtn';
+  $('replay').after(finaleCamBtn);
+}
+// The open space around the finale card still belongs to the canvas.
+finaleEl.style.pointerEvents = 'none';
+finaleCardEl.style.pointerEvents = 'auto';
 const langBtn = $('langBtn'), helpBtn = $('helpBtn'), helpModalEl = $('helpModal'), helpCloseBtn = $('helpClose');
 const helpTourBtn = $('helpTourBtn');
 const chapterBadgeBtn = $('chapterBadgeBtn'), codexBtn = $('codexBtn'), proModeBtn = $('proModeBtn');
@@ -133,7 +142,6 @@ const INTRO_SPAWN = CHAPTERS[0].spawn;
 const player = { x: INTRO_SPAWN.x, z: INTRO_SPAWN.z, yaw: wrapAngle(INTRO_SPAWN.yaw), speed: 0, stride: 0 };
 const keys = new Set();
 const flyTouch = { left: false, right: false, up: false, down: false };
-const flyDrag = { active: false, pointerId: null, startX: 0, startY: 0, dx: 0, dy: 0 };
 const auto = { active: false, x: 0, z: 0, stuck: 0 };
 const JOY_MAX_R = 34;
 const JOY_DEADZONE = 0.14;
@@ -181,13 +189,21 @@ const boil = { active: false, t: 0, blobs: [] };
 let bowlShake = 0;
 let finaleFxT = 0;
 let camSnap = true;
+let camMode = 0, camYawOffset = 0, camPitchOffset = 0, camZoom = 1;
+let camClickTimer = null;
+let viewYaw = 0, viewPitch = 0, viewDistance = 1;
+const CAM_MIN_Y = 1.8;
+const CAM_MIN_ZOOM = 0.68, CAM_MAX_ZOOM = 1.55;
+const CAM_MIN_PITCH = -0.8, CAM_MAX_PITCH = 1.43;
 let lastNearText = null;
 let lastActionLabel = null;
 let lastWorldGuideTarget = undefined;
 let lastCompactMode = isCompactViewport();
+let sideFinale = false;
 
 const camPos = new THREE.Vector3(18.5, 12.2, -1.0);
 const camLook = new THREE.Vector3(-14.5, 4.5, -6.5);
+const camAnchor = new THREE.Vector3();
 const attnOrigin = new THREE.Vector3();
 const tmpV = new THREE.Vector3();
 const tmpP = new THREE.Vector3();
@@ -953,7 +969,6 @@ function updateBowlVisual() {
 
 function clearFlyInputs() {
   flyTouch.left = false; flyTouch.right = false; flyTouch.up = false; flyTouch.down = false;
-  flyDrag.active = false; flyDrag.pointerId = null; flyDrag.dx = 0; flyDrag.dy = 0;
   if (touchFlightEl) {
     touchFlightEl.querySelectorAll('.tf-btn.active').forEach(btn => btn.classList.remove('active'));
   }
@@ -1193,6 +1208,7 @@ function applyLanguage(lang) {
   document.documentElement.lang = p.htmlLang;
   document.title = p.docTitle;
   stageEl.setAttribute('aria-label', p.stageAria);
+  syncCameraUI();
   $('wishCard').setAttribute('aria-label', p.wishAria);
   finaleEl.setAttribute('aria-label', p.finaleAria);
   touchFlightEl.setAttribute('aria-label', p.touchFlightAria);
@@ -1934,10 +1950,8 @@ function updateFlight(dt) {
       const left = (keys.has('ArrowLeft') || keys.has('KeyA') || flyTouch.left) ? 1 : 0;
       const up = (keys.has('ArrowUp') || keys.has('KeyW') || flyTouch.up) ? 1 : 0;
       const down = (keys.has('ArrowDown') || keys.has('KeyS') || flyTouch.down) ? 1 : 0;
-      const dragX = flyDrag.active ? clamp(flyDrag.dx / 85, -1, 1) : 0;
-      const dragY = flyDrag.active ? clamp(-flyDrag.dy / 75, -1, 1) : 0;
-      const steerX = clamp((right - left) + dragX, -1, 1);
-      const steerY = clamp((up - down) + dragY, -1, 1);
+      const steerX = right - left;
+      const steerY = up - down;
 
       flight.yaw = clamp(flight.yaw + steerX * 1.15 * dt, -1.0, 1.0);
       flight.y = clamp(flight.y + steerY * 7.2 * dt, 34.5, 45.5);
@@ -2110,60 +2124,116 @@ function groundHeat() {
 }
 
 // ---------- 镜头 ----------
+function syncCameraUI() {
+  const hud = pack().hud;
+  const english = state.lang === 'en';
+  const modes = hud.camModes || (english ? ['Follow', 'Overview', 'Cinema'] : ['跟随', '俯瞰', '近景']);
+  const label = hud.camBtn ? hud.camBtn(camMode) : (english ? 'View: ' : '视角：') + modes[camMode];
+  const aria = hud.camAria || (english ? 'Switch camera view (V)' : '切换相机视角（V 键）');
+  const hint = hud.camOrbitHint || (english ? 'Drag sky or ground to orbit · Scroll or pinch to zoom' : '拖动空白处可转视角 · 滚轮/双指可缩放');
+  const centerHint = english ? 'Double-click or double-tap the view button to recenter' : '双击或轻点两次视角按钮可回正';
+  for (const button of [camBtn, finaleCamBtn]) {
+    if (!button) continue;
+    button.textContent = label;
+    button.setAttribute('aria-label', aria + ' · ' + label);
+    button.setAttribute('aria-keyshortcuts', 'V');
+    button.style.touchAction = 'manipulation';
+    button.setAttribute('aria-description', hint + ' · ' + centerHint);
+    button.title = hint + ' · ' + centerHint;
+  }
+}
+
+function setCameraOrbit(yawOffset, pitchOffset, zoomScale) {
+  if (Number.isFinite(yawOffset)) camYawOffset = THREE.MathUtils.euclideanModulo(yawOffset + Math.PI, 2 * Math.PI) - Math.PI;
+  if (Number.isFinite(pitchOffset)) camPitchOffset = clamp(pitchOffset, -Math.PI / 2, Math.PI / 2);
+  if (Number.isFinite(zoomScale)) camZoom = clamp(zoomScale, CAM_MIN_ZOOM, CAM_MAX_ZOOM);
+}
+
+function setCameraView(modeIdx) {
+  if (modeIdx !== undefined && (!Number.isInteger(modeIdx) || modeIdx < 0 || modeIdx > 2)) return;
+  clearTimeout(camClickTimer);
+  camClickTimer = null;
+  camMode = modeIdx ?? (camMode + 1) % 3;
+  setCameraOrbit(0, 0, 1);
+  syncCameraUI();
+}
+
 function updateCamera(dt) {
   let targetFov = 48;
-  let k = 4.2;
-  const fwdX = Math.sin(player.yaw), fwdZ = -Math.cos(player.yaw);
   if (state.phase === 'intro') {
     const t = state.time;
     tmpP.set(18.5 + Math.sin(t * 0.09) * 2.0, 12.2 + Math.sin(t * 0.06) * 0.45, -1.0 + Math.cos(t * 0.07) * 1.6);
     tmpL.set(-14.5, 4.5, -6.5);
-    k = 2.0;
-  } else if (state.phase === 'flying' || state.phase === 'finale') {
-    targetFov = 58;
-    if (flight.stage === 'takeoff') {
-      const t = smooth01(flight.t);
-      const fx1 = Math.sin(flight.yaw), fz1 = -Math.cos(flight.yaw);
-      const d1 = lerp(19.4, 27, t), h1 = lerp(19.6, flight.y + 19, t);
-      const la1 = lerp(6.2, 11, t), ly1 = lerp(0.7, flight.y + 5.55, t);
-      tmpP.set(flight.x - fx1 * d1, h1, flight.z - fz1 * d1);
-      tmpL.set(flight.x + fx1 * la1, ly1, flight.z + fz1 * la1);
-      k = 2.8;
-    } else if (state.phase === 'finale' || (flight.stage === 'result' && flight.result === 'spark' && flight.resultT > 0.9)) {
-      const a = flight.orbitA;
-      const dist = 20.5;
-      const inFinale = state.phase === 'finale';
-      const rightX = Math.cos(a), rightZ = -Math.sin(a);
-      const sideShift = inFinale ? 4.2 : 0;
-      tmpP.set(flight.x + Math.sin(a) * dist, flight.y - 1.3, flight.z + Math.cos(a) * dist);
-      tmpL.set(flight.x + rightX * sideShift, flight.y + (inFinale ? 6.2 : 5.0), flight.z + rightZ * sideShift);
-      k = 1.6;
+    const blend = camSnap ? 1 : 1 - Math.exp(-2 * dt);
+    camPos.lerp(tmpP, blend);
+    camLook.lerp(tmpL, blend);
+  } else {
+    const inFinale = state.phase === 'finale';
+    const inAir = inFinale || state.phase === 'flying';
+    const orbitResult = inFinale || (flight.stage === 'result' && flight.result === 'spark' && flight.resultT > 0.9);
+    const takeoff = flight.stage === 'takeoff' ? smooth01(flight.t) : 1;
+    const overview = camMode === 1;
+    const close = camMode === 2;
+    const towerHeight = Math.min(1.2, state.builtLayers * 0.4);
+    const narrow = Math.min(1, camera.aspect);
+    let yaw = inAir ? (orbitResult ? flight.orbitA : -flight.yaw) : -player.yaw;
+    let pitch, distance, lead;
+
+    tmpP.set(inAir ? flight.x : player.x, (inAir ? flight.y : 0) + 3.9 + towerHeight, inAir ? flight.z : player.z);
+    if (overview && !inAir) {
+      // Leave room for the meadow on both portrait and landscape viewports.
+      tmpP.set(0, 0, 0);
+      yaw = 0;
+      pitch = 1.16;
+      distance = Math.max(88, 83 / narrow);
+      targetFov = 57;
+      lead = 0;
+    } else if (overview) {
+      pitch = 0.95;
+      distance = Math.max(42, 29 / narrow);
+      targetFov = 61;
+      lead = orbitResult ? 0 : 9 * takeoff;
+    } else if (close) {
+      pitch = -0.24;
+      distance = Math.max(13.8, 9.2 / narrow);
+      targetFov = inAir ? 59 : 54;
+      lead = -1.4;
+      yaw += 0.33;
     } else {
-      const fx1 = Math.sin(flight.yaw), fz1 = -Math.cos(flight.yaw);
-      tmpP.set(flight.x - fx1 * 27, flight.y + 19 + Math.sin(state.time * 1.4) * 0.12, flight.z - fz1 * 27);
-      tmpL.set(flight.x + fx1 * 11, flight.y + 5.55, flight.z + fz1 * 11);
-      k = 4.2;
+      pitch = inAir ? (orbitResult ? -0.23 : lerp(0.33, 0.49, takeoff)) : 0.28;
+      distance = inAir ? (orbitResult ? 23 : lerp(23, 30, takeoff)) : Math.max(23, 15 / narrow);
+      targetFov = inAir ? 58 : 52;
+      lead = inAir ? (orbitResult ? 0 : lerp(4, 10, takeoff)) : 3.4;
+      yaw += inAir ? 0 : 0.37;
     }
-  } else {
-    const topBoost = Math.min(1.8, state.builtLayers * 0.45);
-    const cosB = Math.cos(0.14), sinB = Math.sin(0.14);
-    const rightX = Math.cos(player.yaw), rightZ = Math.sin(player.yaw);
-    const d0 = 19.0 * cosB, off = 19.0 * sinB;
-    const camY = 19.6 + topBoost * 0.35;
-    tmpP.set(player.x - fwdX * d0 + rightX * off, camY, player.z - fwdZ * d0 + rightZ * off);
-    tmpL.set(player.x + fwdX * 6.2, camY - 18.9, player.z + fwdZ * 6.2);
-    k = 4.2;
+
+    if (inFinale && !sideFinale) distance *= 1.35;
+    const blend = camSnap ? 1 : 1 - Math.exp(-(orbitResult ? 3.5 : 5.5) * dt);
+    const targetYaw = yaw + camYawOffset;
+    const targetPitch = clamp(pitch + camPitchOffset, CAM_MIN_PITCH, CAM_MAX_PITCH);
+    viewYaw = camSnap ? targetYaw : viewYaw + wrapAngle(targetYaw - viewYaw) * blend;
+    viewPitch = lerp(viewPitch, targetPitch, blend);
+    viewDistance = lerp(viewDistance, distance * camZoom, blend);
+    camAnchor.lerp(tmpP, blend);
+    const x = Math.sin(viewYaw), z = Math.cos(viewYaw);
+    const radius = Math.cos(viewPitch) * viewDistance;
+    camPos.set(camAnchor.x + x * radius, camAnchor.y + Math.sin(viewPitch) * viewDistance, camAnchor.z + z * radius);
+    camPos.y = Math.max(camPos.y, world.terrainHeight(camPos.x, camPos.z) + CAM_MIN_Y, CAM_MIN_Y);
+    tmpL.set(camAnchor.x - x * lead, camAnchor.y + (close ? 1.35 : overview ? -0.4 : 0.32), camAnchor.z - z * lead);
+    if (inFinale) {
+      if (!sideFinale) tmpL.y -= viewDistance * 0.30;
+      else {
+        tmpL.x += z * 4.2;
+        tmpL.z -= x * 4.2;
+      }
+    }
+    camLook.lerp(tmpL, blend);
   }
-  if (camSnap) {
-    camPos.copy(tmpP); camLook.copy(tmpL); camSnap = false;
-  } else {
-    const f = 1 - Math.exp(-k * dt);
-    camPos.lerp(tmpP, f); camLook.lerp(tmpL, f);
-  }
+  camSnap = false;
   camera.position.copy(camPos);
   camera.lookAt(camLook);
   if (Math.abs(camera.fov - targetFov) > 0.02) {
-    camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 2.6);
+    camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-5.5 * dt));
     camera.updateProjectionMatrix();
   }
 }
@@ -2379,24 +2449,58 @@ function screenToGround(clientX, clientY) {
   return pt;
 }
 
-renderer.domElement.addEventListener('pointerdown', (e) => {
-  if (isPaused()) return;
-  if (e.button !== undefined && e.button !== 0) return;
+const canvas = renderer.domElement;
+const cameraPointers = new Map();
+let pinchStartDistance = 0, pinchStartZoom = 1;
+const canUseCamera = () => state.phase !== 'intro' && !isPaused() && !state.drawerOpen;
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (!canUseCamera() || ![0, 1, 2].includes(e.button)) return;
   if (pedagogy.isTokenizeOpen()) {
-    pedagogy.dismissTokenize(false);
+    if (e.button === 0) pedagogy.dismissTokenize(false);
     return;
   }
-  if (state.phase === 'flying' && flight.stage === 'cruise') {
-    flyDrag.active = true;
-    flyDrag.pointerId = e.pointerId;
-    flyDrag.startX = e.clientX;
-    flyDrag.startY = e.clientY;
-    flyDrag.dx = 0;
-    flyDrag.dy = 0;
-    try { renderer.domElement.setPointerCapture(e.pointerId); } catch (_) {}
-    return;
+  const touch = e.pointerType === 'touch';
+  const first = cameraPointers.values().next().value;
+  if (first && (!touch || !first.touch || cameraPointers.size >= 2)) return;
+  const point = { x: e.clientX, y: e.clientY, touch, drag: e.button !== 0, tap: state.phase === 'ground' && e.button === 0 && !joystick.active };
+  if (first) {
+    first.tap = point.tap = false;
+    first.drag = point.drag = true;
+    pinchStartDistance = Math.max(8, Math.hypot(point.x - first.x, point.y - first.y));
+    pinchStartZoom = camZoom;
   }
-  if (state.phase !== 'ground') return;
+  cameraPointers.set(e.pointerId, point);
+  e.preventDefault();
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  const point = cameraPointers.get(e.pointerId);
+  if (!point || !canUseCamera()) return;
+  const x = e.clientX, y = e.clientY;
+  const dx = x - point.x, dy = y - point.y;
+  if (cameraPointers.size === 2) {
+    const [first, second] = cameraPointers.values();
+    const other = first === point ? second : first;
+    const distance = Math.max(8, Math.hypot(x - other.x, y - other.y));
+    setCameraOrbit(undefined, undefined, pinchStartZoom * pinchStartDistance / distance);
+  } else {
+    if (!point.drag && Math.hypot(dx, dy) <= (point.touch ? 10 : 8)) return;
+    point.drag = true;
+    setCameraOrbit(camYawOffset - dx * 0.009, camPitchOffset + dy * 0.007);
+  }
+  point.x = x;
+  point.y = y;
+});
+
+function endCameraPointer(e) {
+  const point = cameraPointers.get(e.pointerId);
+  if (!point) return;
+  cameraPointers.delete(e.pointerId);
+  const moved = Math.hypot(e.clientX - point.x, e.clientY - point.y);
+  if (e.type !== 'pointerup' || point.drag || !point.tap || moved > (point.touch ? 10 : 8)
+    || state.phase !== 'ground' || !canUseCamera() || joystick.active || pedagogy.isTokenizeOpen()) return;
   const pt = screenToGround(e.clientX, e.clientY);
   if (!pt) return;
   let tx = pt.x, tz = pt.z;
@@ -2407,25 +2511,18 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   clickMarker.material.opacity = 0.85;
   clickMarker.visible = true;
   audio.ui();
-});
-
-renderer.domElement.addEventListener('pointermove', (e) => {
-  if (!flyDrag.active || e.pointerId !== flyDrag.pointerId) return;
-  flyDrag.dx = e.clientX - flyDrag.startX;
-  flyDrag.dy = e.clientY - flyDrag.startY;
-});
-
-function endFlyDrag(e) {
-  if (!flyDrag.active) return;
-  if (e && e.pointerId !== undefined && e.pointerId !== flyDrag.pointerId) return;
-  flyDrag.active = false;
-  flyDrag.pointerId = null;
-  flyDrag.dx = 0;
-  flyDrag.dy = 0;
 }
-renderer.domElement.addEventListener('pointerup', endFlyDrag);
-renderer.domElement.addEventListener('pointercancel', endFlyDrag);
-renderer.domElement.addEventListener('lostpointercapture', endFlyDrag);
+
+canvas.addEventListener('pointerup', endCameraPointer);
+canvas.addEventListener('pointercancel', endCameraPointer);
+canvas.addEventListener('lostpointercapture', endCameraPointer);
+canvas.addEventListener('contextmenu', (e) => { if (canUseCamera()) e.preventDefault(); });
+canvas.addEventListener('wheel', (e) => {
+  if (!canUseCamera() || pedagogy.isTokenizeOpen()) return;
+  e.preventDefault();
+  const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1);
+  setCameraOrbit(undefined, undefined, camZoom * Math.exp(clamp(delta * 0.0015, -2, 2)));
+}, { passive: false });
 
 // 触控飞行按键
 touchFlightEl.querySelectorAll('[data-fly]').forEach(btn => {
@@ -2508,6 +2605,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (typing) return;
+  if ((e.target === camBtn || e.target === finaleCamBtn) && (code === 'Enter' || code === 'Space')) return;
 
   if (code === 'F1' || e.key === '?' || (code === 'Slash' && e.shiftKey)) {
     e.preventDefault();
@@ -2519,6 +2617,10 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (isPaused()) return;
+  if (code === 'KeyV' && state.phase !== 'intro' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (!e.repeat) setCameraView();
+    return;
+  }
 
   if (pedagogy.isTokenizeOpen()) {
     if ((code === 'Space' || code === 'Enter') && !e.repeat) {
@@ -2561,10 +2663,24 @@ window.addEventListener('keydown', (e) => {
   }
 });
 window.addEventListener('keyup', (e) => { keys.delete(e.code); });
-window.addEventListener('blur', () => { keys.clear(); clearFlyInputs(); resetJoystick(); });
+window.addEventListener('blur', () => { keys.clear(); clearFlyInputs(); resetJoystick(); cameraPointers.clear(); });
 
 // ---------- 按钮与控件绑定 ----------
 const closeDrawerIfOpen = () => { if (state.drawerOpen) toggleMobileDrawer(false); };
+for (const button of [camBtn, finaleCamBtn]) {
+  if (!button) continue;
+  button.addEventListener('click', (e) => {
+    if (camClickTimer !== null) {
+      setCameraView(camMode);
+    } else if (e.detail === 0) {
+      setCameraView();
+    } else {
+      // A second click keeps the current view and recenters it.
+      camClickTimer = setTimeout(() => setCameraView(), 450);
+    }
+  });
+  button.addEventListener('dblclick', () => setCameraView(camMode));
+}
 startBtn.addEventListener('click', (e) => { e.currentTarget.blur(); startGame(false); });
 replayBtn.addEventListener('click', (e) => { e.currentTarget.blur(); startGame(true, { skipOnboard: true }); });
 restartBtn.addEventListener('click', (e) => { e.currentTarget.blur(); closeDrawerIfOpen(); if (state.phase !== 'intro') resetToIntro(); });
@@ -2708,6 +2824,9 @@ function onResize() {
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   const compact = isCompactViewport();
+  sideFinale = w >= 1180 && h > 700;
+  finaleEl.style.alignItems = sideFinale ? '' : 'flex-end';
+  finaleCardEl.style.maxHeight = sideFinale ? '' : '60%';
   if (compact !== lastCompactMode) {
     lastCompactMode = compact;
     state.wishCollapsed = compact;
@@ -2722,6 +2841,7 @@ window.addEventListener('resize', onResize);
 // ---------- 初始化与主循环 ----------
 resetToIntro();
 applyLanguage(state.lang);
+onResize();
 if (urlOpts.openCodexOnBoot) codex.open(0);
 
 let lastT = performance.now();
@@ -2738,7 +2858,7 @@ function frame(now) {
     syncAttentionBeams();
     fx.update(dt);
     updateCamera(dt);
-    world.update(dt, state.time, camera.position.y);
+    world.update(dt, state.time, camera, state.phase === 'flying' || state.phase === 'finale');
   }
   renderer.render(scene, camera);
 }
@@ -2746,6 +2866,8 @@ requestAnimationFrame(frame);
 
 // ---------- 供验收与调试观测（保持 v1 / v2 全部方法与字段向后兼容 + v3 扩展） ----------
 window.__game = {
+  setCameraView,
+  setCameraOrbit,
   getSnapshot() {
     return {
       lang: state.lang, helpOpen: state.helpOpen,
@@ -2758,6 +2880,7 @@ window.__game = {
       badges: codex.getBadges(), completedChapters: codex.getCompletedChapters(),
       ringProbs: curProbs(),
       phase: state.phase, started: state.started, time: +state.time.toFixed(2),
+      camMode, camYawOffset, camPitchOffset, camZoom,
       builtLayers: state.builtLayers, sparks: state.sparks, windows: state.windows,
       bowl: state.bowl.map(b => ({ id: b.id, weight: b.weight })), burnt: state.burnt,
       eaten: [...state.eaten], sparkPending: state.sparkPending,

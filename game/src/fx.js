@@ -151,3 +151,93 @@ export function createFx(scene, max = 520, { worldSpace = false, blending = THRE
 
   return { burst, update, clear, points };
 }
+
+// A single instanced silhouette per flock. The wing tips flex in the shader.
+export function createPastoralFlight(scene, flowerPatches) {
+  const clock = { value: 0 };
+  const pose = new THREE.Object3D();
+  const color = new THREE.Color();
+
+  function flock(outline, count, bird) {
+    const shape = new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y)));
+    const geometry = new THREE.ShapeGeometry(shape);
+    geometry.rotateX(-Math.PI / 2);
+    const material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+    material.onBeforeCompile = shader => {
+      shader.uniforms.uFlightTime = clock;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uFlightTime; varying vec3 vFeather;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          vFeather = position;
+          float wing = max(0.0, abs(position.x) - 0.04);
+          float phase = uFlightTime * ${bird ? '4.7' : '15.0'} + float(gl_InstanceID) * 1.37;
+          float flap = sin(phase) * ${bird ? '0.62' : '1.08'};
+          transformed.y += wing * sin(flap);
+          transformed.x *= 1.0 - wing * (1.0 - cos(flap));
+        `);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vFeather;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          float wing = abs(vFeather.x);
+          float edge = smoothstep(0.63, 0.97, wing);
+          float body = 1.0 - smoothstep(0.065, 0.12, wing);
+          diffuseColor.rgb *= 1.0 - edge * 0.23 - body * 0.55;
+          ${bird ? '' : `
+            vec2 spot = vec2(wing - 0.48, vFeather.z + 0.19);
+            diffuseColor.rgb += (1.0 - smoothstep(0.075, 0.15, length(spot))) * vec3(0.34, 0.24, 0.11);
+          `}
+        `);
+    };
+    material.customProgramCacheKey = () => bird ? 'circling-birds' : 'meadow-butterflies';
+    const mesh = new THREE.InstancedMesh(geometry, material, count);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled = false;
+    for (let i = 0; i < count; i++) mesh.setColorAt(i, color.set(bird || i % 2 ? 0xfff4da : 0xffcd55));
+    scene.add(mesh);
+    return mesh;
+  }
+
+  const birds = flock([
+    [0, 0.52], [0.14, 0.23], [0.45, 0.18], [0.72, -0.01], [1, -0.36],
+    [0.74, -0.27], [0.53, -0.17], [0.19, -0.22], [0.22, -0.54], [0, -0.43],
+    [-0.22, -0.54], [-0.19, -0.22], [-0.53, -0.17], [-0.74, -0.27], [-1, -0.36],
+    [-0.72, -0.01], [-0.45, 0.18], [-0.14, 0.23],
+  ], 11, true);
+  birds.name = 'white-bird-flock';
+
+  const butterflies = flock([
+    [0, 0.34], [0.12, 0.24], [0.48, 0.66], [0.77, 0.62], [0.91, 0.37],
+    [0.82, 0.08], [0.61, -0.08], [0.69, -0.27], [0.50, -0.51], [0.27, -0.46], [0, -0.27],
+    [-0.27, -0.46], [-0.50, -0.51], [-0.69, -0.27], [-0.61, -0.08], [-0.82, 0.08],
+    [-0.91, 0.37], [-0.77, 0.62], [-0.48, 0.66], [-0.12, 0.24],
+  ], flowerPatches.length * 4, false);
+  butterflies.name = 'flower-butterflies';
+
+  return (time, inAir) => {
+    clock.value = time;
+    for (let i = 0; i < birds.count; i++) {
+      const a = time * 0.36 - i * 0.102;
+      const r = 16 + (i % 4) * 1.75;
+      pose.position.set(-7 + Math.cos(a) * r, 15.2 + i % 3 + 2.4 * Math.sin(a * 2 + i * 0.29), -41 + Math.sin(a) * r * 0.66);
+      pose.rotation.set(0.16 * Math.cos(a * 2), -a, 0.17);
+      pose.scale.setScalar(0.76 + (i % 4) * 0.10);
+      pose.updateMatrix();
+      birds.setMatrixAt(i, pose.matrix);
+    }
+    birds.instanceMatrix.needsUpdate = true;
+
+    butterflies.visible = !inAir;
+    if (inAir) return;
+    for (let i = 0; i < butterflies.count; i++) {
+      const [x, y, z] = flowerPatches[Math.floor(i / 4)];
+      const a = time * (0.98 + i % 4 * 0.16) + i * 2.31;
+      const r = 0.65 + i % 4 * 0.52;
+      pose.position.set(x + Math.cos(a) * r, y + 0.72 + 0.37 * Math.sin(a * 2.1 + i), z + Math.sin(a) * r);
+      pose.rotation.set(0.49 + 0.16 * Math.sin(a), -a, 0.35 * Math.sin(a * 3));
+      pose.scale.setScalar(0.22 + i % 3 * 0.047);
+      pose.updateMatrix();
+      butterflies.setMatrixAt(i, pose.matrix);
+    }
+    butterflies.instanceMatrix.needsUpdate = true;
+  };
+}

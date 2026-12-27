@@ -120,6 +120,48 @@ export function makeCopperTex(baseHex) {
   });
 }
 
+export function makeBalloonTex() {
+  return paintTexture('balloon-cloth', 512, (ctx, s, rand) => {
+    const palette = ['#d67959', '#ecc98e', '#6aadb3', '#f3e1b2'];
+    const gore = s / 8;
+    for (let i = 0; i < 8; i++) {
+      const x = i * gore;
+      const gradient = ctx.createLinearGradient(x, 0, x + gore, 0);
+      const pigment = palette[i % palette.length];
+      gradient.addColorStop(0, '#9b6d56');
+      gradient.addColorStop(0.12, pigment);
+      gradient.addColorStop(0.68, pigment);
+      gradient.addColorStop(1, '#a5775d');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(x, 0, gore, s);
+      ctx.fillStyle = '#fff1c5';
+      ctx.globalAlpha = 0.55;
+      ctx.fillRect(x + 3, 0, 1.4, s);
+      ctx.globalAlpha = 1;
+      for (const [y, size] of [[191, 14], [248, 22], [305, 14]]) {
+        ctx.fillStyle = i % 2 ? '#9d6258' : '#fff0bf';
+        ctx.beginPath();
+        ctx.moveTo(x + gore / 2, y - size);
+        ctx.lineTo(x + gore / 2 + size * 0.61, y);
+        ctx.lineTo(x + gore / 2, y + size);
+        ctx.lineTo(x + gore / 2 - size * 0.61, y);
+        ctx.closePath();
+        ctx.fill();
+        brush(ctx, x + gore / 2, y, 2.8, 3.4, 0, '#f5d69e');
+      }
+    }
+    ctx.fillStyle = '#984c47';
+    for (const y of [148, 350]) {
+      ctx.fillRect(0, y, s, 10);
+      for (let x = 0; x < s; x += 8) brush(ctx, x + 2, y + 5, 2.1, 0.9, -0.34, '#f4ce90');
+    }
+    for (let i = 0; i < 1050; i++) {
+      ctx.globalAlpha = 0.06 + rand() * 0.1;
+      brush(ctx, rand() * s, rand() * s, 0.7 + rand() * 5, 0.28 + rand() * 0.8, 0.03, i % 2 ? '#fff2cf' : '#61453e');
+    }
+  });
+}
+
 export function makeMeadowTex() {
   return paintTexture('alpine courtyard', 1024, (ctx, s, rand) => {
     const greens = ['#65a758', '#86b954', '#a4c966', '#599c65', '#bed47b', '#398f63'];
@@ -237,6 +279,28 @@ export function makeGlowSprite(color = 0xffffff, scale = 4, opacity = 0.5) {
   s.scale.set(scale, scale, 1);
   s.userData.baseOpacity = opacity;
   return s;
+}
+
+// Small amber lanterns share their glass, timber and glow between scene props.
+const lanternGlass = new THREE.CylinderGeometry(0.22, 0.16, 0.38, 6);
+const lanternCap = new THREE.CylinderGeometry(0.16, 0.26, 0.12, 6);
+const lanternLine = new THREE.CylinderGeometry(0.022, 0.022, 0.19, 5);
+const lanternWood = toonMaterial({ color: 0x705342 });
+const lanternHoney = new THREE.MeshBasicMaterial({ color: 0xffcf76 });
+export function makeHangingLantern() {
+  const group = new THREE.Group();
+  const line = new THREE.Mesh(lanternLine, lanternWood);
+  const roof = new THREE.Mesh(lanternCap, lanternWood);
+  const glass = new THREE.Mesh(lanternGlass, lanternHoney);
+  const base = new THREE.Mesh(lanternCap, lanternWood);
+  const glow = makeGlowSprite(0xffba52, 1.18, 0.76);
+  line.position.y = -0.095;
+  roof.position.y = -0.24;
+  glass.position.y = glow.position.y = -0.48;
+  base.position.y = -0.70;
+  base.rotation.x = Math.PI;
+  group.add(line, roof, glass, base, glow);
+  return group;
 }
 
 // 文字颜色是否偏深（决定文字投影用亮色还是暗色）

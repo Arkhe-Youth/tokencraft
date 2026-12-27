@@ -22,6 +22,7 @@
       <button id="chapterBadgeBtn" class="btn ghost chip-btn" type="button" aria-label="切换或选择章节">第1幕/3</button>
       <button id="codexBtn" class="btn ghost accent-btn" type="button" aria-label="打开 8 站交互原理图鉴">图鉴 0/8</button>
       <button id="proModeBtn" class="btn ghost" type="button" aria-label="切换专业术语标签显示">进阶标签</button>
+      <button id="camBtn" class="btn ghost" type="button" aria-label="切换视角">视角：跟随</button>
       <button id="langBtn" class="btn ghost" type="button" aria-label="切换到英文">EN</button>
       <button id="helpBtn" class="btn ghost" type="button" aria-label="打开操作与原理解说">? 怎么玩</button>
       <button id="muteBtn" class="btn ghost" type="button">音效：开</button>
@@ -32,17 +33,19 @@
 
   <aside id="wishCard" aria-label="当前楼层心愿牌">
     <div id="floorLabel">第 1 层 · 指代头</div>
-    <div id="wishQuestion">『它』说的是谁？</div>
     <span id="wishMiniStatus">空碗</span>
-    <button id="wishToggleBtn" class="wish-toggle" type="button" aria-label="展开或收起心愿牌" aria-expanded="true">▾</button>
-    <div id="wishHint">闻闻香味：吃 3 缕香气的字堡</div>
-    <div id="bowlBox">
-      <div id="bowlTitle">建材碗</div>
-      <div id="bowlList">空碗</div>
-      <div id="bowlStatus">闻闻香味，去吃对味的字堡</div>
+    <button id="wishToggleBtn" class="wish-toggle" type="button" aria-label="展开或收起心愿牌" aria-expanded="true" aria-controls="wishDetails">▾</button>
+    <div id="wishDetails">
+      <div id="wishQuestion">『它』说的是谁？</div>
+      <div id="wishHint">闻闻香味：吃 3 缕香气的字堡</div>
+      <div id="bowlBox">
+        <div id="bowlTitle">建材碗</div>
+        <div id="bowlList">空碗</div>
+        <div id="bowlStatus">闻闻香味，去吃对味的字堡</div>
+      </div>
+      <button id="resetBtn" class="btn small" type="button">倒掉 (R)</button>
+      <button id="posToggleBtn" class="btn small pos-toggle hidden" type="button">拆门牌号试试</button>
     </div>
-    <button id="resetBtn" class="btn small" type="button">倒掉 (R)</button>
-    <button id="posToggleBtn" class="btn small pos-toggle hidden" type="button">拆门牌号试试</button>
   </aside>
 
   <section id="tempPanel" class="hidden" aria-label="云海炉温旋钮">

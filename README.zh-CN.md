@@ -62,8 +62,8 @@
 | 启动页与手绘阳光草地 | 3 页插画式开场原理故事 |
 | :---: | :---: |
 | ![手绘阳光高山草地与三幕启动页](docs/media/game-sh-01-title.jpg) | ![首次进入呈现 3 页插画式大模型原理故事导览](docs/media/game-sh-06-onboard-story.jpg) |
-| **第 1 幕：阳光草地与首步金色指引** | **第 2 幕：因果遮罩迷雾墙与一词多义** |
-| ![第 1 幕手绘草地野花、旋转齿轮城堡与首步金光指引](docs/media/game-sh-07-ch1-meadow.jpg) | ![第 2 幕发光未来迷雾墙与真假苹果消歧场景](docs/media/game-sh-02-ch2-causal-mask.jpg) |
+| **电影近景：旋转风车、热气球、飞鸟与彩旗** | **第 2 幕：因果遮罩迷雾墙与一词多义** |
+| ![电影近景仰望风车、热气球、盘旋飞鸟、彩旗与手绘移动城堡](docs/media/game-sh-07-ch1-meadow.jpg) | ![第 2 幕发光未来迷雾墙与真假苹果消歧场景](docs/media/game-sh-02-ch2-causal-mask.jpg) |
 | **第 3 幕：过热炉温（`T=1.8` 幻觉风险）** | **第 3 幕：降温平衡（`T=0.7` 锁定地球）** |
 | ![第 3 幕过热炉温拉平概率与幻觉提示](docs/media/game-sh-03-ch3-hot-temp.jpg) | ![第 3 幕降温后地球星环概率清晰领跑](docs/media/game-sh-04-ch3-balanced-temp.jpg) |
 | **极光终章与自回归接力条** | **8 站交互原理图鉴** |
@@ -74,6 +74,7 @@
 | 操作 | 键鼠与触屏 |
 | :--- | :--- |
 | 移动与转向城堡 | `W` `A` `S` `D`、方向键、点击地面自动走，或手机端左下 360° 虚拟摇杆 |
+| 视角切换、旋转与缩放 | 拖动空白画布 360° 自由转视角、滚轮/双指缩放；按 `V` 键或点「视角」在跟随 / 俯瞰 / 电影近景间切换（双击回正） |
 | 吃字堡 / 进锅炉开煮 / 糊锅倒掉 / 起飞 | `空格`、`E` 或右下主操作按钮 |
 | 倒掉建材碗 / 飞行回起点 | `R` 或心愿牌「倒掉 (R)」按钮 |
 | 集满 3 点星火起飞 | `F` 或 `空格` |
@@ -94,7 +95,7 @@ python3 -m http.server 8765 --directory game --bind 127.0.0.1
 从源码重新打包（需 Node.js，脚本自动查找 `ESBUILD_BIN`、本地 `esbuild`、全局 `esbuild` 或 `npx --yes esbuild`）：
 
 ```bash
-# 生成单文件离线 HTML（约 961 KiB，内置 MIT 协议 Three.js r187，零外部网络请求）
+# 生成单文件离线 HTML（约 980 KiB，内置 MIT 协议 Three.js r187，零外部网络请求）
 node tools/build.mjs
 
 # 同步生成带 GitHub Pages SEO/GEO 元数据的 docs/index.html

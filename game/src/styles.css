@@ -56,11 +56,13 @@ button{font-family:inherit;cursor:pointer}
 .stat .ico{color:#ffd36a;font-size:15px}
 .stat.filled{border-color:rgba(255,205,120,.85);box-shadow:var(--edge),0 0 20px rgba(255,190,90,.4)}
 #topbtns{display:flex;gap:7px;pointer-events:auto;margin-left:2px;flex:0 0 auto}
+#camBtn{color:#d8fff5;border-color:rgba(127,224,207,.55)}
 #langBtn{min-width:46px;font-weight:800;letter-spacing:.04em}
 #helpBtn{color:#fff0c8;border-color:rgba(255,214,140,.55)}
 
 #wishCard{position:relative;flex:0 0 auto;width:298px;max-width:calc(100vw - 36px);padding:15px 16px 14px;border-radius:22px;background:var(--glass-solid);border:1px solid var(--brass);box-shadow:var(--edge),var(--lift);backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);pointer-events:auto}
 #wishCard::before{content:"";position:absolute;left:18px;right:18px;top:0;height:1px;background:linear-gradient(90deg,transparent,rgba(255,226,170,.75),transparent);pointer-events:none}
+#wishDetails{display:contents}
 #floorLabel{display:inline-block;font-size:13px;font-weight:700;letter-spacing:.07em;color:#ffdd98;background:rgba(255,190,90,.14);border:1px solid rgba(255,200,110,.4);padding:4px 10px;border-radius:999px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 #wishQuestion{margin-top:9px;font-size:25px;font-weight:800;line-height:1.25;color:#fff4dc;letter-spacing:.01em;text-shadow:0 2px 10px rgba(0,0,0,.35)}
 #wishHint{margin-top:6px;font-size:14px;line-height:1.5;color:#d6d0ec}
@@ -282,6 +284,7 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:20px
 /* 微课在桌面右列，手机跟随心愿牌 */
 #lessonToast{position:absolute;right:18px;bottom:24px;z-index:2;width:min(328px,calc(100vw - 36px));padding:12px 14px 11px;border-radius:18px;background:var(--glass-solid);border:1px solid rgba(127,224,207,.5);box-shadow:var(--edge),var(--lift);backdrop-filter:var(--blur);-webkit-backdrop-filter:var(--blur);pointer-events:auto;animation:toastIn .4s var(--spring)}
 @keyframes toastIn{from{transform:translateY(10px);opacity:0}to{transform:none;opacity:1}}
+@keyframes toastFadeIn{from{opacity:0}}
 .lt-badge{display:inline-block;padding:3px 9px;border-radius:999px;background:rgba(127,224,207,.14);border:1px solid rgba(127,224,207,.45);color:#bff3ea;font-size:11.5px;font-weight:800;letter-spacing:.06em;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #lessonTitle{margin-top:6px;font-size:16px;font-weight:900;color:#fff5dd;line-height:1.3}
 #lessonBody{margin-top:4px;font-size:13px;line-height:1.55;color:#dad5ea;max-height:7.8em;overflow-y:auto}
@@ -295,7 +298,7 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:20px
   #hud:has(#lessonToast:not(.hidden)) #flightHint{max-width:calc(100vw - 2 * (min(328px,calc(100vw - 36px)) + 36px))}
 }
 @media (769px <= width < 1180px) and (height > 500px),(width >= 769px) and (500px < height <= 700px){
-  #lessonToast{bottom:auto;top:82px}
+  #lessonToast{bottom:auto;top:82px;max-width:calc(35vw - 26px)}
   #hud:has(#tempPanel:not(.hidden)) #lessonToast{top:254px}
   @supports (anchor-name:--a){
     #lessonToast{top:calc(anchor(--hud-top bottom) + 10px)}
@@ -418,6 +421,7 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:20px
 #lessonBody{min-height:0;flex:0 1 auto}
 /* 方向键真正显示时（触屏或 <=960 宽）：底部居中提示收进左右两组方向键之间的空档 */
 @media (769px <= width <= 960px) and (height > 500px),(width >= 769px) and (height > 500px) and (pointer:coarse){
+  .tf-alt{flex-direction:row}
   #hud:has(#touchFlight:not(.hidden)) #flightHint{max-width:calc(100vw - 2 * 176px);white-space:normal;text-align:center;font-size:15px;padding:9px 16px;border-radius:16px}
   #hud:has(#touchFlight:not(.hidden)) #coach{bottom:calc(104px + env(safe-area-inset-bottom,0px));max-width:calc(100vw - 2 * 176px);font-size:15px;padding:8px 14px}
   #hud:has(#touchFlight:not(.hidden)) #nearInfo{bottom:calc(196px + env(safe-area-inset-bottom,0px))}
@@ -462,7 +466,8 @@ html,body{overscroll-behavior:none}
   #flightHint{max-height:78px;white-space:normal;overflow:auto;overscroll-behavior:contain;pointer-events:auto}
 }
 @media (min-width:769px) and (501px <= height <= 700px){
-  #nearInfo{bottom:168px;max-width:calc(100vw - 600px)}
+  #nearInfo{bottom:168px}
+  #coach,#nearInfo{max-width:calc(100vw - 600px)}
   #hud:has(#tempPanel:not(.hidden)):has(#lessonToast:not(.hidden)) #coach{max-width:calc(100vw - 560px)}
 }
 @media (769px <= width <= 1120px) and (height > 500px){
@@ -620,15 +625,16 @@ html,body{overscroll-behavior:none}
     font-size:19px;border-radius:11px;pointer-events:auto
   }
   #mobileMenuBtn[aria-expanded="true"]{background:#f8d68e;color:#36251e}
-  #mobileDrawerBackdrop{display:block;position:fixed;inset:0;z-index:4;background:rgba(12,10,30,.54);pointer-events:auto;touch-action:none}
+  #mobileDrawerBackdrop{display:block;position:fixed;inset:0;z-index:4;pointer-events:auto;touch-action:none}
+  #hud:has(#topbtns.drawer-open) > :not(#topbar,#mobileDrawerBackdrop){visibility:hidden}
   #topbtns{
-    display:none;position:absolute;z-index:5;top:calc(100% + 6px);right:0;width:min(290px,100%);margin:0;
+    display:none;position:absolute;z-index:5;top:calc(100% + 6px);right:0;width:min(290px,calc(35vw - 16px - var(--safe-right)));margin:0;
     max-height:calc(100vh - var(--safe-top) - var(--safe-bottom) - 58px);
     max-height:calc(100dvh - var(--safe-top) - var(--safe-bottom) - 58px);
     overflow:auto;overscroll-behavior:contain;padding:7px;border:1px solid var(--brass-hi);border-radius:14px;
     background:var(--glass-solid);box-shadow:var(--edge),var(--lift-big)
   }
-  #topbtns.drawer-open{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;animation:toastIn .18s ease-out}
+  #topbtns.drawer-open{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;animation:toastIn .18s ease-out}
   #topbtns .btn{min-height:44px;padding:5px 7px;border-radius:9px;white-space:normal;overflow-wrap:anywhere}
 
   #wishCard{
@@ -662,7 +668,7 @@ html,body{overscroll-behavior:none}
   #resetBtn,#posToggleBtn{min-height:36px}
   #lessonToast{
     align-items:center;flex-direction:row;gap:4px;flex:none;position:relative;inset:auto;width:100%;
-    height:var(--toast-height);padding:2px 3px 2px 8px;border-radius:999px
+    height:var(--toast-height);padding:2px 3px 2px 8px;border-radius:999px;animation-name:toastFadeIn
   }
   #lessonToast .lt-badge,#lessonBody,#tempTitle,#tempHint,#tempHint.hot{
     position:absolute;width:1px;height:1px;padding:0;margin:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap
@@ -713,6 +719,19 @@ html,body{overscroll-behavior:none}
   .tf-btn{width:46px;height:46px;font-size:22px;border-radius:13px}
   #tokenizeCard{top:50%;max-height:calc(100% - 16px - var(--safe-top) - var(--safe-bottom))}
 }
+@media (max-width:768px) and (orientation:portrait){
+  #wishCard:not(.collapsed){max-height:var(--wish-height);padding-bottom:0;overflow:visible}
+  #wishCard:not(.collapsed) #floorLabel{max-width:100%}
+  #wishCard:not(.collapsed) #wishDetails{
+    display:block;position:absolute;left:-1px;top:calc(100% + 5px);
+    width:calc(35vw - 2 * var(--hud-x) - var(--safe-left));max-height:min(220px,32dvh);
+    padding:7px;border:1px solid var(--brass);border-radius:14px;background:var(--glass-solid);
+    box-shadow:var(--edge),var(--lift);overflow:auto;overscroll-behavior:contain;touch-action:pan-y
+  }
+  #hud:has(#lessonToast:not(.hidden)) #wishCard:not(.collapsed) #wishDetails{margin-top:calc(var(--toast-height) + 4px)}
+  #wishDetails > *{margin-inline:0}
+  #wishDetails :is(#resetBtn,#posToggleBtn){width:100%;min-height:44px}
+}
 @media (max-width:768px) and (min-height:501px){
   /* 微课出现时将提示放进底部留白，避免压缩中央视野。 */
   #hud:where(:has(#lessonToast:not(.hidden)):has(#tempPanel.hidden)) #coach{
@@ -732,7 +751,7 @@ html,body{overscroll-behavior:none}
   #wishCard{max-height:calc(100dvh - 220px - var(--safe-top) - var(--safe-bottom))}
   #floorLabel{max-width:min(24vw,86px)}
   #wishMiniStatus{max-width:72px}
-  #topbtns.drawer-open{width:min(325px,100%);grid-template-columns:repeat(2,minmax(0,1fr))}
+  #topbtns.drawer-open{grid-template-columns:repeat(2,minmax(0,1fr))}
   #tempPanel{left:auto;right:calc(12px + var(--safe-right));width:var(--right-rail)}
   #coach,#nearInfo,#flightHint{
     left:auto;right:calc(16px + var(--safe-right));max-width:calc(var(--right-rail) - 4px)

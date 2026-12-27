@@ -3,8 +3,9 @@ import * as THREE from '../vendor/three/three.module.js';
 import { TOKENS, RINGS, PICKUP_POINTS, RING_Z, pipsFor } from './data.js';
 import {
   makeTextSprite, makeGlowSprite, makeBadgeSprite, makeFlameSprite, makeStarGeometry, glowTexture, retextSprite, makeContactShadow,
-  toonMaterial, makeStuccoTex, makeShingleTex, makeWoodTex, makeCopperTex, makeMeadowTex, addInkOutline, makeGableGeometry,
+  toonMaterial, makeStuccoTex, makeShingleTex, makeWoodTex, makeCopperTex, makeMeadowTex, makeBalloonTex, addInkOutline, makeGableGeometry, makeHangingLantern,
 } from './helpers.js';
+import { createPastoralFlight } from './fx.js';
 
 function std(color, opts = {}) {
   return new THREE.MeshStandardMaterial(Object.assign({ color, roughness: 0.9, metalness: 0.03 }, opts));
@@ -38,11 +39,17 @@ function lcg(seed) {
   return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; };
 }
 function hex(n) { return '#' + n.toString(16).padStart(6, '0'); }
+const TOKEN_BADGE_SIZE = 1.15;
+const LAKE_X = -56, LAKE_Z = -37, LAKE_W = 23, LAKE_D = 15;
+
 function terrainH(x, z) {
   const r = Math.hypot(x, z);
   const hills = 2.3 * Math.sin(x * 0.081 + 1.3) * Math.cos(z * 0.062)
     + 0.7 * Math.sin(x * 0.14 + z * 0.15);
-  return smoothstep(42, 74, r) * (1.15 + hills) * (1 - smoothstep(92, 133, r) * 0.74);
+  const height = smoothstep(42, 74, r) * (1.15 + hills) * (1 - smoothstep(92, 133, r) * 0.74);
+  const lake = Math.hypot((x - LAKE_X) / LAKE_W, (z - LAKE_Z) / LAKE_D);
+  const shore = smoothstep(0.73, 1.26, lake);
+  return height * shore - 1.4 * (1 - shore);
 }
 
 export function createWorld(scene, renderer) {
@@ -275,6 +282,32 @@ export function createWorld(scene, renderer) {
   farGround.position.y = -2.6;
   scene.add(farGround);
 
+  const lakeGeo = new THREE.CircleGeometry(1, 64);
+  lakeGeo.rotateX(-Math.PI / 2);
+  const lakeTime = { value: 0 };
+  const lakeMat = new THREE.MeshBasicMaterial({ color: 0x83cadd });
+  lakeMat.onBeforeCompile = shader => {
+    shader.uniforms.uLakeTime = lakeTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vLake;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLake = position.xz;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float uLakeTime; varying vec2 vLake;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+        float ripples = sin(79.0 * vLake.y + 1.6 * sin(8.3 * vLake.x) + uLakeTime * 1.7);
+        float brush = sin(vLake.x * 18.0 + vLake.y * 19.0) + sin(vLake.x * 32.0 - vLake.y * 13.0);
+        float shine = smoothstep(0.74, 0.98, ripples) * smoothstep(-0.5, 1.4, brush);
+        float sweep = exp(-13.0 * pow(vLake.x + 0.23 - vLake.y * 0.22, 2.0));
+        diffuseColor.rgb *= mix(vec3(0.66, 0.88, 1.13), vec3(1.06, 1.12, 1.10), smoothstep(0.0, 1.0, length(vLake)));
+        diffuseColor.rgb += vec3(0.62, 0.77, 0.68) * shine * (0.20 + 0.39 * sweep);
+      `);
+  };
+  const lake = new THREE.Mesh(lakeGeo, lakeMat);
+  lake.name = 'distant-blue-lake';
+  lake.position.set(LAKE_X, -0.24, LAKE_Z);
+  lake.scale.set(LAKE_W, 1, LAKE_D);
+  scene.add(lake);
+
   // A narrow inlay leaves the painted sandstone slabs readable.
   const plazaRing = new THREE.Mesh(new THREE.RingGeometry(8.25, 8.52, 48), toonMaterial({ color: 0xd9c2a4 }));
   plazaRing.rotation.x = -Math.PI / 2; plazaRing.position.y = 0.04; scene.add(plazaRing);
@@ -413,11 +446,19 @@ export function createWorld(scene, renderer) {
   });
   function cloudBank(clusters) {
     const spots = [];
-    clusters.forEach(([cx, cy, cz, scale]) => {
+    clusters.forEach(([cx, cy, cz, scale, tower = 0]) => {
       for (const [x, y, z, r] of [[0,0,0,1.12], [-5,0.3,-0.4,0.92], [5,0.15,0.3,0.89],
         [-8.5,-0.6,0,0.56], [8.7,-0.5,-0.2,0.69], [-3,2.1,-1,0.86], [1.6,3.2,-0.5,1.01], [5,1.2,1,0.67]]) {
         const s = scale * r;
         spots.push([cx + x * scale, cy + y * scale, cz + z * scale, 5.3 * s, 3.05 * s, 3.7 * s]);
+      }
+      for (let i = 0; i < tower; i++) {
+        const step = i / tower;
+        const size = scale * (1.08 - step * 0.55);
+        const x = -1.9 + step * 4;
+        const y = cy + (4 + i * 1.75) * scale;
+        spots.push([cx + (x + Math.sin(i * 2.4) * 1.7) * scale, y, cz - step * scale, 5.9 * size, 4.1 * size, 4.0 * size]);
+        if (i % 2) spots.push([cx + (x - 3.6) * scale, y - 1.25 * size, cz + 1.65 * size, 3.4 * size, 2.7 * size, 3.1 * size]);
       }
     });
     const clouds = instances(puffGeo, cloudMat, spots);
@@ -425,9 +466,9 @@ export function createWorld(scene, renderer) {
     scene.add(clouds);
     return clouds;
   }
-  cloudBank([[-72, 17, -52, 1.33], [-110, 21, 21, 1.7], [-62, 23, -105, 1.5], [-123, 23, -74, 1.7], [-119, 18, -21, 1.63],
-    [-25, 22, -126, 1.45], [30, 25, -132, 1.9], [85, 28, -82, 1.8], [112, 27, 5, 1.75],
-    [44, 25, 92, 1.8], [-70, 26, 95, 1.65], [0, 37, -182, 2.4]]);
+  cloudBank([[-72, 17, -52, 1.33, 5], [-110, 21, 21, 1.7, 7], [-62, 23, -105, 1.5], [-123, 23, -74, 1.7, 6],
+    [-119, 18, -21, 1.63, 7], [-25, 22, -126, 1.45], [30, 25, -132, 1.9, 7], [85, 28, -82, 1.8, 7],
+    [112, 27, 5, 1.75, 5], [44, 25, 92, 1.8], [-70, 26, 95, 1.65], [0, 37, -182, 2.4, 7]]).name = 'cream-cumulus';
   const seaPuffs = cloudBank([[-33, 21, -6, 1.2], [34, 20, -10, 1.35], [-36, 21, -40, 1.35], [37, 21, -42, 1.32],
     [-46, 22, -62, 1.7], [44, 20, -70, 1.6], [1, 20, -93, 1.65], [-62, 21, 23, 1.45],
     [56, 20, 36, 1.4], [-11, 20, 42, 1.45], [-7, 20, -63, 1.18]]);
@@ -547,7 +588,7 @@ export function createWorld(scene, renderer) {
     sign.position.set(0, 7.95, 0.2);
     g.add(sign);
     // 门牌号
-    const badge = makeBadgeSprite(String(def.num), { scale: 1.15 });
+    const badge = makeBadgeSprite(String(def.num), { scale: TOKEN_BADGE_SIZE });
     // 高机位会压缩垂直距离，给门牌和香味留出独立的高度。
     badge.position.set(0.92, 10.58, 0.22);
     badge.renderOrder = 1;
@@ -1091,6 +1132,241 @@ export function createWorld(scene, renderer) {
     instances(new THREE.ConeGeometry(1, 1, 9), foliageMat, cypresses),
     instances(new THREE.DodecahedronGeometry(1, 1), foliageMat, oak));
 
+  // Timber, masonry and foliage reuse unit geometry across the meadow props.
+  const decorBox = new THREE.BoxGeometry();
+  const decorRound = new THREE.CylinderGeometry(1, 1, 1, 8);
+  const stoneBatch = [], timberBatch = [], mossBatch = [], roofBatch = [];
+  const mossMat = toonMaterial({ map: makeStuccoTex(0xa6be78, 0x72885a) });
+  const slateMat = toonMaterial({ map: makeShingleTex(0x71928e, 0x485d62) });
+  const softLantern = new THREE.MeshBasicMaterial({ color: 0xffcb7c });
+  const lanternBatch = [];
+
+  const sailShape = new THREE.Shape([
+    new THREE.Vector2(-0.09, 1.08), new THREE.Vector2(-0.05, 3.95),
+    new THREE.Vector2(0.92, 3.92), new THREE.Vector2(0.79, 2.42),
+    new THREE.Vector2(0.60, 1.25),
+  ]);
+  const sailGeo = new THREE.ShapeGeometry(sailShape);
+  const sailMat = toonMaterial({ map: makeStuccoTex(0xf2dfbd, 0xceac87), side: THREE.DoubleSide });
+  const sailUv = sailGeo.attributes.uv;
+  for (let i = 0; i < sailUv.count; i++) sailUv.setXY(i, sailUv.getX(i), sailUv.getY(i) / 4);
+  const windmills = [[-38, -22, 0.72], [34, -29, -0.54]].map(([x, z, yaw], i) => {
+    const mill = new THREE.Group();
+    mill.name = 'cloth-windmill-' + (i + 1);
+    mill.position.set(x, terrainH(x, z), z);
+    mill.rotation.y = yaw;
+    const tower = cyl(1.54, 2.05, 5.9, 9, matTokenRock, 0, 2.95);
+    const roof = cone(1.98, 2.5, 10, slateMat, 0, 6.89);
+    const sails = new THREE.Group();
+    sails.position.set(0, 5.5, 1.85);
+    sails.add(instances(decorRound, matTokenWood, [[0, 0, 0.14, 0.36, 0.55, 0.36]]));
+    sails.children[0].rotation.x = Math.PI / 2;
+    const spokes = new THREE.InstancedMesh(decorBox, matTokenWood, 12);
+    const cloth = new THREE.InstancedMesh(sailGeo, sailMat, 4);
+    for (let n = 0; n < 4; n++) {
+      const a = n * Math.PI / 2;
+      instancePose.position.set(0, 0, 0);
+      instancePose.rotation.set(0, 0, a);
+      instancePose.scale.setScalar(1);
+      instancePose.updateMatrix();
+      cloth.setMatrixAt(n, instancePose.matrix);
+      [[0, 2.1, 0.075, 0.15, 4.0], [0.42, 2.40, 0.07, 0.88, 0.065], [0.45, 3.92, 0.075, 0.97, 0.067]]
+        .forEach(([sx, sy, sz, w, h], k) => {
+          instancePose.position.set(sx * Math.cos(a) - sy * Math.sin(a), sx * Math.sin(a) + sy * Math.cos(a), sz);
+          instancePose.scale.set(w, h, 0.092);
+          instancePose.updateMatrix();
+          spokes.setMatrixAt(n * 3 + k, instancePose.matrix);
+        });
+    }
+    sails.add(cloth, spokes);
+    mill.add(tower, roof, sails, cyl(1.95, 1.99, 0.20, 9, matTokenWood, 0, 5.88),
+      box(0.86, 1.5, 0.21, matTokenWood, 0, 0.79, 1.93),
+      box(0.47, 0.63, 0.12, matWindow, -0.69, 3.32, 1.51));
+    scene.add(mill);
+    return sails;
+  });
+
+  // The sagging line pivots on its posts. The cloth and lamps sway independently.
+  const bunting = [[-33, -29, 0.27], [31, -18, -0.56]].map(([x, z, yaw]) => {
+    const span = 12.4;
+    const base = new THREE.Group();
+    base.name = 'pennants-and-lanterns';
+    base.rotation.y = yaw;
+    base.position.set(x, terrainH(x, z), z);
+    const y = 3.7;
+    [-span / 2, span / 2].forEach(px => {
+      base.add(box(0.21, y + 0.26, 0.21, matTokenWood, px, y / 2, 0),
+        sphere(0.17, matSignBrass, px, y + 0.19, 0, 8, 6));
+    });
+    const string = new THREE.Group();
+    string.position.y = y;
+    const sag = u => -0.92 * (1 - u * u);
+    const curve = new THREE.CatmullRomCurve3([-1, -0.5, 0, 0.5, 1].map(u => new THREE.Vector3(u * span / 2, sag(u), 0)));
+    string.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 18, 0.037, 5, false), matTokenWood));
+    const flagGeo = new THREE.BufferGeometry();
+    flagGeo.setAttribute('position', new THREE.Float32BufferAttribute([-0.34, 0, 0, 0.34, 0, 0, 0.035, -0.77, 0], 3));
+    flagGeo.computeVertexNormals();
+    const flags = new THREE.InstancedMesh(flagGeo, toonMaterial({ side: THREE.DoubleSide }), 9);
+    const hues = [0xdc7160, 0xe4b857, 0x679eb6, 0x7aaf78, 0xdc91a3];
+    for (let i = 0; i < flags.count; i++) flags.setColorAt(i, instanceColor.set(hues[i % hues.length]));
+    flags.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    flags.frustumCulled = false;
+    string.add(flags);
+    const lamps = [-0.70, -0.28, 0.28, 0.70].map(u => {
+      const lamp = makeHangingLantern();
+      lamp.position.set(u * span / 2, sag(u), 0);
+      string.add(lamp);
+      return lamp;
+    });
+    base.add(string);
+    scene.add(base);
+    return { string, flags, lamps, span, sag };
+  });
+
+  for (const [x, z, yaw] of [[-29, -34, 0.3], [26, -34, -0.24], [-30, 12, 0.61]]) {
+    for (let row = 0; row < 2; row++) {
+      for (let i = -3; i <= 3; i++) {
+        const offset = i * 0.86 + row * 0.25;
+        const px = x + Math.cos(yaw) * offset, pz = z - Math.sin(yaw) * offset;
+        const y = terrainH(px, pz) + row * 0.34;
+        stoneBatch.push([px, y + 0.19, pz, 0.80, 0.37, 0.53 - row * 0.08, yaw + (i % 2) * 0.1, i % 2 ? 0xc5c6a9 : 0xa8aa8e]);
+        if (row && i % 3) mossBatch.push([px + 0.18, y + 0.38, pz, 0.46, 0.11, 0.38, yaw]);
+      }
+    }
+  }
+
+  const bridgeX = -28, bridgeZ = -8;
+  const archY = x => 0.28 + Math.cos(x / 3 * Math.PI / 2) * 0.93;
+  for (let i = -8; i <= 8; i++) {
+    const x = 0.36 * i;
+    timberBatch.push([bridgeX + x, archY(x), bridgeZ, 0.34, 0.14, 2.85, 0, i % 2 ? 0xd6b48d : 0xb99a77]);
+  }
+  const runnel = new THREE.Mesh(lakeGeo, lakeMat);
+  runnel.name = 'arched-footbridge-runnel';
+  runnel.position.set(bridgeX, 0.025, bridgeZ);
+  runnel.scale.set(1.72, 1, 4.76);
+  scene.add(runnel);
+  for (const side of [-1, 1]) {
+    const z = bridgeZ + side * 1.26;
+    for (let i = -2; i <= 2; i++) timberBatch.push([bridgeX + i * 1.34, archY(i * 1.34) + 0.44, z, 0.11, 0.92, 0.11, 0]);
+    const rail = new THREE.CatmullRomCurve3([-2.95, -1.6, 0, 1.6, 2.95].map(x => new THREE.Vector3(bridgeX + x, archY(x) + 0.89, z)));
+    scene.add(new THREE.Mesh(new THREE.TubeGeometry(rail, 14, 0.085, 5, false), matTokenWood));
+  }
+
+  const board = new THREE.Shape([
+    new THREE.Vector2(-0.95, -0.25), new THREE.Vector2(0.65, -0.25), new THREE.Vector2(1.02, 0),
+    new THREE.Vector2(0.66, 0.24), new THREE.Vector2(-0.95, 0.24),
+  ]);
+  const boardGeo = new THREE.ExtrudeGeometry(board, { depth: 0.09, bevelEnabled: false });
+  for (const [x, z, yaw] of [[-28, -13, 0.2], [20, 13, -0.62], [12, -31, 0.37]]) {
+    const sign = new THREE.Group();
+    sign.name = 'wooden-wayfinding-sign';
+    sign.position.set(x, terrainH(x, z), z);
+    sign.rotation.y = yaw;
+    const arrow = new THREE.Mesh(boardGeo, matTokenWood);
+    const second = new THREE.Mesh(boardGeo, matTokenWood);
+    arrow.position.set(0, 1.92, 0.13);
+    second.position.set(0, 1.35, 0.15);
+    second.scale.x = -0.86;
+    second.rotation.z = -0.14;
+    sign.add(box(0.19, 2.3, 0.19, matTokenWood, 0, 1.15), arrow, second,
+      box(0.075, 0.08, 0.035, matSignBrass, -0.24, 1.92, 0.24),
+      box(0.075, 0.08, 0.035, matSignBrass, 0.18, 1.35, 0.25));
+    scene.add(sign);
+  }
+
+  for (const [x, z] of [[-19, -4], [15, -7], [-5, 11], [23, -4], [10, 13], [-12, -29]]) {
+    const y = terrainH(x, z);
+    stoneBatch.push([x, y + 0.11, z, 0.63, 0.22, 0.63], [x, y + 0.43, z, 0.22, 0.54, 0.22],
+      [x, y + 0.72, z, 0.48, 0.13, 0.48]);
+    for (const dx of [-0.18, 0.18]) {
+      for (const dz of [-0.18, 0.18]) stoneBatch.push([x + dx, y + 0.92, z + dz, 0.095, 0.35, 0.095]);
+    }
+    roofBatch.push([x, y + 1.13, z, 0.44, 0.33, 0.44, Math.PI / 4]);
+    lanternBatch.push([x, y + 0.93, z, 0.30, 0.28, 0.30, Math.PI / 4]);
+  }
+  scene.add(instances(decorBox, matTokenRock, stoneBatch), instances(decorBox, matTokenWood, timberBatch),
+    instances(blossomGeo, mossMat, mossBatch), instances(new THREE.ConeGeometry(1, 1, 4), matTokenRock, roofBatch),
+    instances(decorBox, softLantern, lanternBatch));
+
+  for (const [x, z, w, d] of [[43, -40, 14, 9], [39, -56, 17, 11], [-42, -49, 14, 8]]) {
+    const steps = [];
+    const base = terrainH(x, z) - 0.65;
+    for (let i = 0; i < 5; i++) {
+      const scale = 1 - i * 0.135;
+      steps.push([x + i * 0.75, base + i * 0.98, z - i * 0.32, w * scale, 1.13, d * scale,
+        -0.19, [0x91a66a, 0xb2ba73, 0x8aab62, 0x9bb765, 0xb7bd77][i]]);
+    }
+    const terraces = instances(new THREE.CylinderGeometry(0.98, 1, 1, 25), mossMat, steps);
+    terraces.name = 'terraced-hillside';
+    scene.add(terraces);
+  }
+
+  const balloon = new THREE.Group();
+  balloon.name = 'embroidered-hot-air-balloon';
+  const envelope = new THREE.SphereGeometry(1, 40, 21);
+  const envelopePos = envelope.attributes.position;
+  for (let i = 0; i < envelopePos.count; i++) {
+    const x = envelopePos.getX(i), y = envelopePos.getY(i), z = envelopePos.getZ(i);
+    const panel = Math.cos(Math.atan2(z, x) * 8);
+    const radius = (1 + y * 0.32) * (1 + panel * 0.047);
+    envelopePos.setXYZ(i, x * radius, y, z * radius);
+  }
+  envelope.computeVertexNormals();
+  const canopy = new THREE.Mesh(envelope, toonMaterial({ map: makeBalloonTex() }));
+  canopy.scale.set(3.65, 4.95, 3.65);
+  balloon.add(canopy, cyl(0.73, 0.95, 0.81, 10, matTokenWood, 0, -6.08),
+    cyl(0.83, 0.85, 0.13, 10, matSignBrass, 0, -5.70));
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2 + Math.PI / 4;
+    const rope = cyl(0.035, 0.035, 1, 5, matTokenWood);
+    const start = new THREE.Vector3(Math.cos(a) * 0.88, -4.12, Math.sin(a) * 0.88);
+    const end = new THREE.Vector3(Math.cos(a) * 0.61, -5.75, Math.sin(a) * 0.61);
+    rope.position.copy(start).lerp(end, 0.5);
+    rope.scale.y = start.distanceTo(end);
+    rope.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), start.sub(end).normalize());
+    balloon.add(rope);
+  }
+  const burner = makeGlowSprite(0xffad51, 1.75, 0.56);
+  burner.position.y = -5.22;
+  balloon.add(burner);
+  scene.add(balloon);
+
+  const flowerPatches = [[-22, -6], [-27, -24], [12, -14], [29, -11], [9, 13]]
+    .map(([x, z]) => [x, terrainH(x, z), z]);
+  const extraPetals = [];
+  for (const [x, y, z] of flowerPatches) {
+    for (let i = 0; i < 28; i++) {
+      const a = i * 2.399, r = 2.05 * Math.sqrt(i / 28), size = 0.72 + rand() * 0.68;
+      extraPetals.push([x + Math.cos(a) * r, y, z + Math.sin(a) * r, size, size, size, a, petalColors[i % petalColors.length]]);
+    }
+  }
+  scene.add(instances(bloomGeo, windMaterial(), extraPetals));
+  const updatePastoralFlight = createPastoralFlight(scene, flowerPatches);
+
+  function updatePastoral(time, inAir) {
+    lakeTime.value = time;
+    windmills.forEach((sails, i) => { sails.rotation.z = i * 0.53 + time * (i ? 0.38 : 0.46); });
+    bunting.forEach(({ string, flags, lamps, span, sag }, j) => {
+      string.rotation.x = Math.sin(time * 1.3 + j) * 0.17;
+      for (let i = 0; i < flags.count; i++) {
+        const u = (i - 4) * 0.19;
+        instancePose.position.set(u * span / 2, sag(u), 0);
+        instancePose.rotation.set(0.30 * Math.sin(time * 3.0 - i * 0.57 + j), 0.11 * Math.sin(time * 2.4 + i), 0.12 * u);
+        instancePose.scale.setScalar(1);
+        instancePose.updateMatrix();
+        flags.setMatrixAt(i, instancePose.matrix);
+      }
+      flags.instanceMatrix.needsUpdate = true;
+      lamps.forEach((lamp, i) => { lamp.rotation.x = Math.sin(time * 2.1 + i + j * 2) * 0.21; });
+    });
+    const a = time * 0.055;
+    balloon.position.set(-1 - 45 * Math.cos(a), 27 + Math.sin(a * 4.0) * 2.8, -43 + 23 * Math.sin(a));
+    balloon.rotation.y = a * 1.2;
+    balloon.rotation.z = Math.sin(time * 0.92) * 0.066;
+    updatePastoralFlight(time, inAir);
+  }
+
   // ============ v2.0 教学道具 ============
   const clamp01 = v => Math.max(0, Math.min(1, v));
   // 天空着色器不做色彩空间转换，直接写 sRGB 分量
@@ -1235,7 +1511,7 @@ export function createWorld(scene, renderer) {
   // ---- 去掉位置编码：门牌号变成乱转的 ? ----
   let posScrambled = false, scrambleCur = 0;
   tokens.forEach(tk => {
-    const q = makeBadgeSprite('?', { scale: 1.15, bg: '#ffb347', ring: '#7a3a10' });
+    const q = makeBadgeSprite('?', { scale: TOKEN_BADGE_SIZE, bg: '#ffb347', ring: '#7a3a10' });
     q.position.copy(tk.badge.position);
     q.renderOrder = 1;
     q.visible = false;
@@ -1499,9 +1775,58 @@ export function createWorld(scene, renderer) {
     beams.forEach(b => { b.cur = b.target = 0; b.mesh.visible = false; b.mat.uniforms.uOpacity.value = 0; });
   }
 
-  function update(dt, time, cameraY = 20) {
+  const labelPosition = new THREE.Vector3();
+  const labelViewport = new THREE.Vector2();
+
+  function limitGroundLabel(sprite, camera, focalPixels, maxWidth, guided = false) {
+    if (!sprite.visible) return 0;
+    const depth = -sprite.getWorldPosition(labelPosition).applyMatrix4(camera.matrixWorldInverse).z;
+    if (depth <= camera.near) {
+      sprite.visible = false;
+      return 0;
+    }
+
+    // Project size using camera-space depth so off-center labels get the same limit.
+    const height = sprite.userData.textOpts?.scale ?? TOKEN_BADGE_SIZE;
+    const width = height * (sprite.userData.aspect ?? 1);
+    const parent = sprite.parent.matrixWorld.elements;
+    const worldWidth = width * Math.hypot(parent[0], parent[1], parent[2]);
+    const fit = Math.min(1, maxWidth * depth / (worldWidth * focalPixels));
+    const fade = guided ? smoothstep(camera.near, camera.near + 1.8, depth) : smoothstep(0.31, 0.78, fit);
+    sprite.scale.set(width * fit, height * fit, 1);
+    sprite.material.opacity *= fade;
+    sprite.visible = sprite.material.opacity > 0.001;
+    return fade;
+  }
+
+  function updateGroundLabels(camera) {
+    camera.updateMatrixWorld();
+    const { x: width } = renderer.getSize(labelViewport);
+    const focalPixels = 0.5 * width * camera.projectionMatrix.elements[0];
+    const signLimit = Math.min(224, width * 0.47);
+    const targetLimit = Math.min(270, width * 0.56);
+    const badgeLimit = Math.min(52, width * 0.14);
+    const boilerGuided = guideTarget === 'boiler';
+    limitGroundLabel(boilerSign, camera, focalPixels, boilerGuided ? targetLimit : signLimit, boilerGuided);
+    limitGroundLabel(maskBadge, camera, focalPixels, targetLimit);
+
+    tokens.forEach((tk, id) => {
+      const guided = guideTarget === id;
+      limitGroundLabel(tk.sign, camera, focalPixels, guided ? targetLimit : signLimit, guided);
+      const badge = tk.qBadge.visible ? tk.qBadge : tk.badge;
+      const fade = limitGroundLabel(badge, camera, focalPixels, badgeLimit, guided);
+      if (badge === tk.qBadge) {
+        tk.warnGlow.material.opacity *= fade;
+        tk.embers.forEach(e => { e.material.opacity *= fade; });
+      }
+    });
+  }
+
+  function update(dt, time, camera, inAir = false) {
     updateTheme(dt);
-    updateGuide(time, cameraY);
+    updatePastoral(time, inAir);
+    const groundViewHeight = inAir ? camera.position.y : 0;
+    updateGuide(time, groundViewHeight);
     skyMat.uniforms.uTime.value = time;
     stars.material.uniforms.uTime.value = time;
     meadowTime.value = clothTime.value = time;
@@ -1510,13 +1835,13 @@ export function createWorld(scene, renderer) {
     ringHot += (ringHotTarget - ringHot) * Math.min(1, dt * 3);
     cloudSeaMat.uniforms.uTime.value = time;
     // 云海按相机高度平滑淡入；完全淡入后写深度，挡住云下所有透明物（招牌、光晕、光尘）
-    const seaFade = smoothstep(19.5, 25.0, cameraY);
+    const seaFade = smoothstep(19.5, 25.0, groundViewHeight);
     cloudSeaMat.uniforms.uFade.value = seaFade;
     cloudSea.visible = seaFade > 0.001;
     seaPuffs.visible = seaFade > 0.7;
     cloudSea.material.depthWrite = seaFade > 0.98;
     // 相机升到 24 以上时地面招牌平滑淡出
-    const groundVis = 1 - smoothstep(24.0, 28.0, cameraY);
+    const groundVis = 1 - smoothstep(24.0, 28.0, groundViewHeight);
     boilerSign.visible = groundVis > 0.001;
     boilerSign.material.opacity = groundVis;
     pebbleMat.emissiveIntensity = 0.07 + 0.03 * Math.sin(time * 1.7);
@@ -1677,7 +2002,8 @@ export function createWorld(scene, renderer) {
     }
     mp.needsUpdate = true;
 
-    updateTeaching(dt, time, cameraY);
+    updateTeaching(dt, time, groundViewHeight);
+    updateGroundLabels(camera);
   }
 
   applyChapterTheme({ id: 'ch1' });
@@ -1689,6 +2015,7 @@ export function createWorld(scene, renderer) {
     setBoilerSurge, wobbleRing, flashRing, setRingsVisible, setAurora, reset, update,
     setAttentionBeams, applyLabels, setGuideTarget,
     applyChapterTheme, setRingProbs, setCausalMaskActive, setPosNumbersScrambled, playAutoregressivePulse,
+    terrainHeight: terrainH,
     getChapterTheme: () => themeId,
     getAurora: () => auroraCur,
   };
