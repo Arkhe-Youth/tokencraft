@@ -1,9 +1,9 @@
-// 教学微循环控制器：非阻塞原理笔记浮条、真因果线索诊断、第 1 岛文字编号积木切词卡
+// 教学微循环控制器：非阻塞大白话原理笔记浮条、真因果线索提示、第 1 岛文字编号积木切词卡
 
 import { SLOT_IDS } from './data.js';
 import { getPack, getChapterPack, tokenChar } from './i18n.js';
 
-// 向后兼容纯函数：在真因果模式下不阻断实验，用于向调查员解释某枚词块为何会拉偏预测方向
+// 向后兼容纯函数：在真因果模式下不阻断实验，用直白大白话解释某枚词块为何会拉偏预测方向或增加算力开销
 export function diagnoseBurntBowl(chapter, layer, eatenIds, wrongId, lang = 'zh-CN') {
   const p = getPack(lang);
   const D = p.diagnostics;
@@ -16,8 +16,14 @@ export function diagnoseBurntBowl(chapter, layer, eatenIds, wrongId, lang = 'zh-
   if (chapter && Array.isArray(chapter.fillerIds) && chapter.fillerIds.includes(wrongId)) {
     return { code: 'burnt_filler', text: D.burnt_filler(ch) };
   }
+  if (chapter && Array.isArray(chapter.recommendedSlots) && chapter.recommendedSlots.includes(wrongId)) {
+    return { code: 'burnt_wrong', text: D.burnt_wrong(ch) };
+  }
   const list = Array.isArray(eatenIds) ? eatenIds : [...(eatenIds || [])];
-  const hadValidBefore = list.some(id => id !== wrongId && layer && layer.weights && (layer.weights[id] || 0) > 0);
+  const hadValidBefore = list.some(id => id !== wrongId && (
+    (chapter && Array.isArray(chapter.recommendedSlots) && chapter.recommendedSlots.includes(id))
+    || (layer && layer.weights && (layer.weights[id] || 0) > 0)
+  ));
   if (hadValidBefore) {
     return { code: 'burnt_overfill', text: D.burnt_overfill(ch) };
   }
@@ -41,7 +47,9 @@ export function createPedagogy({ els, getLang, getProMode, onOpenCodex, onTokeni
     if (!item) return;
     const pro = getProMode();
     els.lessonTag.textContent = p.lessonToast.tag(item.station + 1);
-    els.lessonTitle.textContent = pro ? (item.title + ' · ' + item.proTerm) : item.title;
+    els.lessonTitle.textContent = pro
+      ? (item.title + ' · ' + item.proTerm)
+      : (item.termHint ? (item.title + '（' + item.termHint + '）') : item.title);
     els.lessonBody.textContent = (pro && item.proBody) ? item.proBody : item.body;
     els.lessonOpenCodex.textContent = p.lessonToast.openCodex;
     els.lessonDismiss.textContent = p.lessonToast.dismiss;

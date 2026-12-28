@@ -2,8 +2,8 @@ import * as THREE from '../../vendor/three/three.module.js';
 import { fullscreen, ambientOcclusion, bilateralAo, paintedEdges, brightPass, filmFinish } from '../shaders/paint.js';
 
 const tiers = {
-  high: { scale: 1, dpr: 2, ao: 8, brush: 0.54, bloom: 0.235, shadow: 2048 },
-  medium: { scale: 0.86, dpr: 1.5, ao: 6, brush: 0.42, bloom: 0.19, shadow: 1024 },
+  high: { scale: 1, dpr: 2, ao: 10, brush: 0.46, bloom: 0.275, shadow: 2048 },
+  medium: { scale: 0.88, dpr: 1.5, ao: 6, brush: 0.36, bloom: 0.22, shadow: 1024 },
   low: { scale: 0.72, dpr: 1.25, ao: 0, brush: 0, bloom: 0, shadow: 512 },
 };
 const filters = ['none', 'dawn', 'aurora', 'tiltshift'];
@@ -14,13 +14,36 @@ const aoUniforms = `
   uniform float tcAoActive;
 `;
 const applyAo = `
+  float tcOcclusion = 0.0;
   if (tcAoActive > 0.5) {
     vec2 tcUv = gl_FragCoord.xy * tcAoInvResolution;
     float tcDepthDelta = abs(texture2D(tcAoDepth, tcUv).r - gl_FragCoord.z);
-    float tcSurface = 1.0 - smoothstep(0.000025, 0.00018, tcDepthDelta);
-    float tcOcclusion = tcSurface * (1.0 - texture2D(tcAoMap, tcUv).r);
-    reflectedLight.indirectDiffuse *= 1.0 - tcOcclusion * vec3(1.0, 0.95, 0.84);
-    reflectedLight.indirectSpecular *= 1.0 - 0.45 * tcOcclusion;
+    float tcSurface = 1.0 - smoothstep(0.000025, 0.00022, tcDepthDelta);
+    tcOcclusion = tcSurface * (1.0 - texture2D(tcAoMap, tcUv).r);
+    reflectedLight.indirectDiffuse *= 1.0 - tcOcclusion * vec3(1.06, 0.96, 0.78);
+    reflectedLight.directDiffuse *= 1.0 - tcOcclusion * vec3(0.45, 0.41, 0.29);
+    reflectedLight.indirectSpecular *= 1.0 - 0.56 * tcOcclusion;
+  }
+  {
+    float tcDirLum = dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722));
+    float tcIndLum = dot(reflectedLight.indirectDiffuse, vec3(0.2126, 0.7152, 0.0722));
+    float tcShadowAmt = 1.0 - smoothstep(0.04, 0.62, tcDirLum / max(tcDirLum + tcIndLum, 0.0004));
+    reflectedLight.directDiffuse *= vec3(1.08, 1.02, 0.92);
+    vec3 tcCoolSky = vec3(0.56, 0.82, 1.20);
+    #if NUM_HEMI_LIGHTS > 0
+      tcCoolSky = mix(tcCoolSky, normalize(max(hemisphereLights[0].skyColor, vec3(0.05))) * 1.50, 0.42);
+    #endif
+    reflectedLight.indirectDiffuse *= mix(vec3(0.99, 1.0, 1.04), tcCoolSky, tcShadowAmt * 0.74);
+    reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.036, 0.098, 0.220) * tcShadowAmt * (1.0 - 0.55 * tcOcclusion);
+    float tcNoV = clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0);
+    float tcFresnel = pow(1.0 - tcNoV, 3.0) * (0.44 + 0.56 * clamp(geometryNormal.y * 0.5 + 0.5, 0.0, 1.0));
+    vec3 tcRimCol = vec3(0.48, 0.34, 0.16);
+    #if NUM_DIR_LIGHTS > 0
+      float tcBacklit = 0.35 + 0.65 * smoothstep(-0.35, 0.85, dot(-geometryViewDir, directionalLights[0].direction));
+      float tcEdgeGraze = 0.42 + 0.58 * smoothstep(-0.45, 0.55, dot(geometryNormal, directionalLights[0].direction));
+      tcRimCol = directionalLights[0].color * vec3(0.38, 0.27, 0.13) * tcBacklit * tcEdgeGraze;
+    #endif
+    reflectedLight.directDiffuse += tcRimCol * tcFresnel * (0.36 + 0.64 * sqrt(max(diffuseColor.rgb, vec3(0.04)))) * (1.0 - 0.6 * tcOcclusion);
   }
 `;
 
@@ -73,12 +96,12 @@ export function createRenderPipeline({ renderer, scene, camera }) {
   const ao = makePass(ambientOcclusion, { ...geom, projection: camera.projectionMatrix, taps: 10 });
   const bilateral = makePass(bilateralAo, { ...geom, tInput: null, stepUv: new THREE.Vector2() });
   const paint = makePass(paintedEdges, {
-    ...geom, tColor: null, texel: new THREE.Vector2(), ink: new THREE.Color(0x3a2a3e), brushStrength: 0,
+    ...geom, tColor: null, texel: new THREE.Vector2(), ink: new THREE.Color(0x2d2a4a), brushStrength: 0,
   });
   const bright = makePass(brightPass, { tColor: null, texel: new THREE.Vector2() });
   const finish = makePass(filmFinish, {
     ...geom, tColor: null, tBloom: null, texel: new THREE.Vector2(), bloomStep: new THREE.Vector2(),
-    lightUv: new THREE.Vector2(), rays: 0, halationTint: new THREE.Color(0xffb27a),
+    lightUv: new THREE.Vector2(), rays: 0, halationTint: new THREE.Color(0xffc67d),
     bloomStrength: 0, photoFilter: 0, tilt: 0, focusY, dof: new THREE.Vector2(), toneMappingExposure: 1,
   });
 
@@ -110,7 +133,7 @@ export function createRenderPipeline({ renderer, scene, camera }) {
         .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + applyAo);
     };
     material.onBeforeCompile = compile;
-    material.customProgramCacheKey = () => key + ':tc-v6-ao';
+    material.customProgramCacheKey = () => key + ':tc-v7-ao';
     material.needsUpdate = true;
     patchedMaterials.set(material, { priorCompile, priorKey, compile });
   }
@@ -335,7 +358,7 @@ export function createRenderPipeline({ renderer, scene, camera }) {
         lightPoint.applyMatrix4(camera.projectionMatrix);
         const outside = Math.max(Math.abs(lightPoint.x), Math.abs(lightPoint.y));
         u.lightUv.value.set(lightPoint.x * 0.5 + 0.5, lightPoint.y * 0.5 + 0.5);
-        u.rays.value = lighting.rays.value * (1 - THREE.MathUtils.smoothstep(outside, 0.78, 1.32));
+        u.rays.value = lighting.rays.value * (1 - THREE.MathUtils.smoothstep(outside, 0.85, 1.56));
       }
     }
     const dof = camera.userData.tcDof;
@@ -350,6 +373,7 @@ export function createRenderPipeline({ renderer, scene, camera }) {
 
   function render(dt, { shadowAnchor, bypassPost = false } = {}) {
     if (disposed || gl.isContextLost()) return;
+    scene.userData.tcSyncIsland1Camera?.(camera, dt);
     const tier = tiers[quality];
     scene.userData.tcQualityTier = quality;
     updateShadow(tier, shadowAnchor);

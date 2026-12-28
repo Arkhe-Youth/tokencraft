@@ -80,23 +80,70 @@ const ACT4_BARS = [
   { bass: 130.81, chord: [261.63, 329.63, 392.0], mel: [[0, 1046.5], [3, 783.99], [4, 523.25]] },
 ];
 
-const MEADOW_MOTIFS = [
-  [523.25, 783.99, 1174.66],
-  [349.23, 523.25, 880.0],
-  [392.0, 587.33, 987.77],
-  [440.0, 659.25, 1046.5],
+const MEADOW_BARS = [
+  { bass: 87.31, arp: [174.61, 261.63, 349.23, 440.0], fl: [523.25, 0, 587.33, 659.25], cel: 1046.5 },
+  { bass: 130.81, arp: [261.63, 329.63, 392.0, 523.25], fl: [783.99, 0, 659.25, 0], cel: 0 },
+  { bass: 146.83, arp: [293.66, 349.23, 440.0, 587.33], fl: [698.46, 659.25, 587.33, 523.25], cel: 880.0 },
+  { bass: 110.0, arp: [220.0, 329.63, 440.0, 523.25], fl: [659.25, 0, 523.25, 0], cel: 1318.51 },
+  { bass: 116.54, arp: [233.08, 349.23, 440.0, 587.33], fl: [587.33, 659.25, 698.46, 880.0], cel: 0 },
+  { bass: 87.31, arp: [174.61, 261.63, 349.23, 523.25], fl: [783.99, 0, 698.46, 659.25], cel: 1046.5 },
+  { bass: 98.0, arp: [196.0, 293.66, 392.0, 493.88], fl: [587.33, 0, 659.25, 783.99], cel: 0 },
+  { bass: 130.81, arp: [261.63, 329.63, 392.0, 587.33], fl: [659.25, 0, 0, 587.33], cel: 1174.66 },
+  { bass: 87.31, arp: [174.61, 261.63, 349.23, 493.88], fl: [698.46, 0, 783.99, 880.0], cel: 1396.91 },
+  { bass: 130.81, arp: [261.63, 329.63, 493.88, 523.25], fl: [1046.5, 0, 880.0, 783.99], cel: 0 },
+  { bass: 146.83, arp: [293.66, 349.23, 440.0, 659.25], fl: [698.46, 0, 587.33, 659.25], cel: 1174.66 },
+  { bass: 110.0, arp: [220.0, 329.63, 392.0, 523.25], fl: [783.99, 0, 659.25, 0], cel: 0 },
+  { bass: 116.54, arp: [233.08, 349.23, 466.16, 587.33], fl: [880.0, 783.99, 698.46, 587.33], cel: 1046.5 },
+  { bass: 87.31, arp: [174.61, 261.63, 349.23, 440.0], fl: [659.25, 0, 523.25, 587.33], cel: 0 },
+  { bass: 130.81, arp: [196.0, 293.66, 392.0, 523.25], fl: [659.25, 587.33, 523.25, 587.33], cel: 1174.66 },
+  { bass: 87.31, arp: [174.61, 261.63, 349.23, 523.25], fl: [698.46, 0, 523.25, 0], cel: 1046.5 },
 ];
-const VOYAGE_MOTIFS = [
-  [349.23, 493.88, 659.25, 987.77],
-  [261.63, 392.0, 587.33, 783.99],
-  [293.66, 440.0, 659.25, 880.0],
-  [392.0, 587.33, 783.99, 1174.66],
+const VOYAGE_BARS = [
+  { root: 98.0, chord: [196.0, 293.66, 392.0], mel: [[0, 587.33], [2, 659.25], [4, 783.99]] },
+  { root: 146.83, chord: [220.0, 293.66, 369.99], mel: [[0, 880.0], [3, 783.99], [4, 739.99]] },
+  { root: 164.81, chord: [246.94, 329.63, 392.0], mel: [[0, 659.25], [2, 587.33], [4, 659.25]] },
+  { root: 130.81, chord: [261.63, 329.63, 392.0], mel: [[0, 783.99], [4, 659.25]] },
+  { root: 87.31, chord: [261.63, 349.23, 440.0], mel: [[0, 698.46], [2, 783.99], [4, 880.0]] },
+  { root: 130.81, chord: [261.63, 329.63, 493.88], mel: [[0, 783.99], [3, 659.25], [4, 587.33]] },
+  { root: 110.0, chord: [220.0, 329.63, 440.0], mel: [[0, 523.25], [2, 587.33], [4, 659.25]] },
+  { root: 146.83, chord: [246.94, 329.63, 392.0], mel: [[0, 587.33], [4, 493.88]] },
+  { root: 98.0, chord: [196.0, 293.66, 493.88], mel: [[0, 783.99], [2, 880.0], [4, 987.77]] },
+  { root: 123.47, chord: [246.94, 369.99, 493.88], mel: [[0, 880.0], [3, 783.99], [4, 659.25]] },
+  { root: 130.81, chord: [261.63, 329.63, 493.88], mel: [[0, 783.99], [2, 659.25], [4, 523.25]] },
+  { root: 110.0, chord: [220.0, 329.63, 440.0], mel: [[0, 659.25], [4, 587.33]] },
+  { root: 87.31, chord: [261.63, 349.23, 440.0], mel: [[0, 698.46], [2, 880.0], [4, 1046.5]] },
+  { root: 130.81, chord: [261.63, 329.63, 392.0], mel: [[0, 987.77], [3, 880.0], [4, 783.99]] },
+  { root: 146.83, chord: [220.0, 329.63, 392.0], mel: [[0, 659.25], [2, 739.99], [4, 880.0]] },
+  { root: 98.0, chord: [196.0, 293.66, 392.0], mel: [[0, 783.99], [4, 587.33]] },
 ];
-const FORGE_MOTIFS = [
-  [349.23, 523.25],
-  [440.0, 587.33],
-  [392.0, 523.25],
-  [293.66, 440.0],
+const BOSS_BARS = [
+  { ost: [65.41, 65.41, 98.0, 130.81], brass: [130.81, 196.0], bell: 523.25 },
+  { ost: [65.41, 77.78, 98.0, 116.54], brass: null, bell: 0 },
+  { ost: [69.3, 69.3, 103.83, 138.59], brass: [138.59, 207.65], bell: 554.37 },
+  { ost: [65.41, 65.41, 98.0, 77.78], brass: null, bell: 493.88 },
+  { ost: [58.27, 58.27, 87.31, 116.54], brass: [116.54, 174.61], bell: 0 },
+  { ost: [65.41, 65.41, 130.81, 98.0], brass: null, bell: 587.33 },
+  { ost: [51.91, 51.91, 77.78, 103.83], brass: [155.56, 233.08], bell: 622.25 },
+  { ost: [49.0, 49.0, 98.0, 123.47], brass: [146.83, 196.0], bell: 0 },
+  { ost: [65.41, 65.41, 98.0, 130.81], brass: [130.81, 196.0, 261.63], bell: 783.99 },
+  { ost: [77.78, 77.78, 116.54, 155.56], brass: null, bell: 698.46 },
+  { ost: [69.3, 69.3, 103.83, 138.59], brass: [138.59, 207.65], bell: 0 },
+  { ost: [65.41, 98.0, 130.81, 98.0], brass: null, bell: 659.25 },
+  { ost: [87.31, 87.31, 130.81, 174.61], brass: [174.61, 261.63], bell: 698.46 },
+  { ost: [77.78, 77.78, 116.54, 98.0], brass: null, bell: 622.25 },
+  { ost: [51.91, 51.91, 103.83, 77.78], brass: [155.56, 207.65], bell: 0 },
+  { ost: [49.0, 73.42, 98.0, 123.47], brass: [123.47, 196.0, 293.66], bell: 587.33 },
+];
+const FORGE_WALTZ_BARS = [
+  ...ACT4_BARS,
+  { bass: 130.81, chord: [261.63, 329.63, 493.88], mel: [[0, 783.99], [2, 880.0], [4, 987.77]] },
+  { bass: 174.61, chord: [261.63, 349.23, 523.25], mel: [[0, 1046.5], [3, 987.77], [4, 880.0]] },
+  { bass: 146.83, chord: [293.66, 369.99, 440.0], mel: [[0, 783.99], [2, 880.0], [4, 1174.66]] },
+  { bass: 196.0, chord: [246.94, 392.0, 493.88], mel: [[0, 987.77], [4, 783.99]] },
+  { bass: 164.81, chord: [246.94, 329.63, 493.88], mel: [[0, 880.0], [2, 987.77], [4, 1046.5]] },
+  { bass: 110.0, chord: [261.63, 329.63, 440.0], mel: [[0, 1174.66], [3, 1046.5], [4, 880.0]] },
+  { bass: 146.83, chord: [261.63, 349.23, 440.0], mel: [[0, 783.99], [2, 880.0], [4, 987.77]] },
+  { bass: 130.81, chord: [261.63, 329.63, 392.0], mel: [[0, 1046.5], [3, 783.99], [4, 659.25]] },
 ];
 
 // 84 秒 11 镜头叙事交响配乐映射与总谱常数（Shot 0..10 -> 兼容 Act 1..4）
@@ -268,6 +315,8 @@ export function createAudio() {
   let hum = null;
 
   let muted = false;
+  let musicMuted = false;
+  let autoUnlockBound = false;
   let loopTimer = 0;
   let cinemaAct = 0;
   let cinemaShot = -1;
@@ -498,11 +547,11 @@ export function createAudio() {
     ambienceBus.connect(dryBus);
 
     musicBus = ctx.createGain();
-    musicBus.gain.value = 0.82;
+    musicBus.gain.value = musicMuted ? 0 : 0.82;
     musicBus.connect(dryBus);
 
     musicWetBus = ctx.createGain();
-    musicWetBus.gain.value = 0.82;
+    musicWetBus.gain.value = musicMuted ? 0 : 0.82;
     musicWetBus.connect(wetSend);
     rotateEpochBus(0.1);
 
@@ -1657,10 +1706,10 @@ export function createAudio() {
   }
 
   function getMoodStepDur(mood) {
-    if (mood === 'meadow') return 0.85;
-    if (mood === 'voyage') return 0.74;
-    if (mood === 'boss') return 0.52;
-    if (mood === 'forge') return 0.68;
+    if (mood === 'meadow') return 0.34;
+    if (mood === 'voyage') return 0.28;
+    if (mood === 'boss') return 0.24;
+    if (mood === 'forge') return 0.27;
     return 1.0;
   }
 
@@ -1811,58 +1860,136 @@ export function createAudio() {
 
   function scheduleMoodStep(mood, step, t) {
     const bus = musicEpochBus || musicBus || dryBus;
-    if (!bus || mood === 'silent') return;
+    if (!bus || mood === 'silent' || musicMuted) return;
 
     if (mood === 'meadow') {
-      const sub = step % 8;
-      const phrase = Math.floor(step / 8) % MEADOW_MOTIFS.length;
-      const motif = MEADOW_MOTIFS[phrase];
+      // 16-bar continuous pastoral score: acoustic guitar/harp arpeggio + lyrical flute + celesta shimmer
+      const cycle = step % 64;
+      const barIdx = Math.floor(cycle / 4);
+      const sub = cycle % 4;
+      const bar = MEADOW_BARS[barIdx];
       if (sub === 0) {
-        harpPluck(motif[0], { dur: 1.5, gain: 0.022, absTime: t, wet: 0.74, target: bus });
-      } else if (sub === 1) {
-        harpPluck(motif[1], { dur: 1.4, gain: 0.02, absTime: t, wet: 0.74, target: bus });
-      } else if (sub === 2) {
-        celestaNote(motif[2], { dur: 1.6, gain: 0.018, absTime: t, wet: 0.78, pan: 0.25, target: bus });
+        bassVoice(bar.bass, { dur: 1.35, gain: 0.032, absTime: t, staccato: false, wet: 0.36, target: bus });
+        if (barIdx % 2 === 0) {
+          warmPad([bar.arp[0], bar.arp[1], bar.arp[2]], {
+            dur: 2.65,
+            gain: 0.018,
+            absTime: t,
+            cutoff: 1180,
+            wet: 0.76,
+            target: bus,
+          });
+        }
+      }
+      harpPluck(bar.arp[sub], {
+        dur: 0.78,
+        gain: sub === 0 ? 0.036 : 0.027,
+        absTime: t,
+        wet: 0.68,
+        pan: (sub - 1.5) * 0.22,
+        target: bus,
+      });
+      const flNote = bar.fl[sub];
+      if (flNote > 0) {
+        fluteVoice(flNote, { dur: 0.64, gain: 0.04, absTime: t, wet: 0.76, pan: 0.14, target: bus });
+      }
+      if (sub === 2 && bar.cel > 0) {
+        celestaNote(bar.cel, { dur: 0.85, gain: 0.028, absTime: t, wet: 0.8, pan: -0.22, target: bus });
       }
       return;
     }
 
     if (mood === 'voyage') {
-      const sub = step % 8;
-      const phrase = Math.floor(step / 8) % VOYAGE_MOTIFS.length;
-      const motif = VOYAGE_MOTIFS[phrase];
+      // 16-bar 3/4 trade-wind sailing waltz: pizzicato strings + harp arpeggios + woodwind lead
+      const cycle = step % 96;
+      const barIdx = Math.floor(cycle / 6);
+      const sub = cycle % 6;
+      const bar = VOYAGE_BARS[barIdx];
       if (sub === 0) {
-        warmPad([motif[0], motif[1]], { dur: 2.6, gain: 0.015, absTime: t, cutoff: 960, wet: 0.78, target: bus });
-      } else if (sub === 2) {
-        harpPluck(motif[2], { dur: 1.35, gain: 0.02, absTime: t, wet: 0.75, pan: -0.25, target: bus });
-      } else if (sub === 3) {
-        celestaNote(motif[3], { dur: 1.5, gain: 0.017, absTime: t, wet: 0.8, pan: 0.28, target: bus });
+        pizzCello(bar.root, { dur: 0.42, gain: 0.046, absTime: t, wet: 0.3, pan: -0.2, target: bus });
+        if (barIdx % 2 === 0) {
+          warmPad(bar.chord, { dur: 3.1, gain: 0.018, absTime: t, cutoff: 1260, wet: 0.76, target: bus });
+        }
+      } else if (sub === 2 || sub === 4) {
+        bar.chord.forEach((cf, idx) => {
+          harpPluck(cf, {
+            dur: 0.56,
+            gain: sub === 2 ? 0.025 : 0.021,
+            when: idx * 0.014,
+            absTime: t,
+            wet: 0.66,
+            pan: 0.18,
+            target: bus,
+          });
+        });
+      }
+      for (let i = 0; i < bar.mel.length; i++) {
+        if (bar.mel[i][0] === sub) {
+          const mf = bar.mel[i][1];
+          fluteVoice(mf, { dur: 0.54, gain: 0.038, absTime: t, wet: 0.74, pan: -0.14, target: bus });
+          if (barIdx >= 8 && sub === 0) {
+            celestaNote(mf, { dur: 0.66, gain: 0.026, absTime: t, wet: 0.78, pan: 0.24, target: bus });
+          }
+        }
       }
       return;
     }
 
     if (mood === 'boss') {
-      const sub = step % 4;
-      if (sub === 0) {
-        // 低沉双跳心跳脉冲
-        tone({ freq: 58, end: 41, dur: 0.16, type: 'sine', gain: 0.046, absTime: t, attack: 0.012, wet: 0.18, target: bus });
-        tone({ freq: 65, end: 45, dur: 0.15, type: 'triangle', gain: 0.032, when: 0.2, absTime: t, attack: 0.012, filterFreq: 180, wet: 0.2, target: bus });
-      } else if (sub === 2 && Math.floor(step / 4) % 2 === 1) {
-        warmPad([130.81, 196.0, 277.18], { dur: 1.15, gain: 0.014, absTime: t, cutoff: 620, wet: 0.65, target: bus });
+      // 16-bar night-shift monster groove: driving cello ostinato + brass tension chords
+      const cycle = step % 64;
+      const barIdx = Math.floor(cycle / 4);
+      const sub = cycle % 4;
+      const bar = BOSS_BARS[barIdx];
+      const accent = sub === 0 || sub === 2;
+      bassVoice(bar.ost[sub], {
+        dur: 0.2,
+        gain: accent ? 0.048 : 0.034,
+        absTime: t,
+        staccato: true,
+        wet: 0.24,
+        target: bus,
+      });
+      if (sub === 0 && bar.brass) {
+        brassVoice(bar.brass, { dur: 0.68, gain: 0.03, absTime: t, wet: 0.56, target: bus });
+      }
+      if (sub === 2 && bar.bell > 0) {
+        celestaNote(bar.bell, { dur: 0.52, gain: 0.028, absTime: t, wet: 0.72, pan: 0.24, target: bus });
       }
       return;
     }
 
     if (mood === 'forge') {
-      const sub = step % 8;
-      const phrase = Math.floor(step / 8) % FORGE_MOTIFS.length;
-      const motif = FORGE_MOTIFS[phrase];
+      // 16-bar Dawn Forge pastoral triumph waltz: marimba + harp + warm brass/flute
+      const cycle = step % 96;
+      const barIdx = Math.floor(cycle / 6);
+      const sub = cycle % 6;
+      const bar = FORGE_WALTZ_BARS[barIdx];
       if (sub === 0) {
-        marimbaNote(motif[0], { dur: 0.52, gain: 0.024, absTime: t, wet: 0.55, pan: -0.2, target: bus });
-      } else if (sub === 2) {
-        marimbaNote(motif[1], { dur: 0.56, gain: 0.022, absTime: t, wet: 0.58, pan: 0.2, target: bus });
-      } else if (sub === 4 && phrase % 2 === 0) {
-        marimbaNote(motif[1] * 1.5, { dur: 0.48, gain: 0.015, absTime: t, wet: 0.64, pan: 0.1, target: bus });
+        bassVoice(bar.bass, { dur: 1.25, gain: 0.034, absTime: t, staccato: false, wet: 0.36, target: bus });
+        harpPluck(bar.bass * 2, { dur: 1.2, gain: 0.034, absTime: t, wet: 0.64, pan: -0.24, target: bus });
+        if (barIdx % 2 === 0) {
+          warmPad(bar.chord, { dur: 3.0, gain: 0.02, absTime: t, cutoff: 1420, wet: 0.76, target: bus });
+        }
+      } else if (sub === 2 || sub === 4) {
+        marimbaNote(bar.chord[sub === 2 ? 1 : 2], {
+          dur: 0.42,
+          gain: 0.028,
+          absTime: t,
+          wet: 0.54,
+          pan: sub === 2 ? -0.18 : 0.18,
+          target: bus,
+        });
+        harpPluck(bar.chord[0], { dur: 0.55, gain: 0.022, absTime: t, wet: 0.64, target: bus });
+      }
+      for (let i = 0; i < bar.mel.length; i++) {
+        if (bar.mel[i][0] === sub) {
+          const mf = bar.mel[i][1];
+          celestaNote(mf, { dur: 0.68, gain: 0.036, absTime: t, wet: 0.76, pan: 0.16, target: bus });
+          if (barIdx >= 8) {
+            fluteVoice(mf, { dur: 0.58, gain: 0.03, absTime: t, wet: 0.76, pan: -0.16, target: bus });
+          }
+        }
       }
     }
   }
@@ -2024,10 +2151,85 @@ export function createAudio() {
     return Math.sqrt(s / data.length);
   }
 
+  function setMusicMuted(m) {
+    musicMuted = !!m;
+    if (ctx && musicBus) {
+      const now = Math.max(0, Number(ctx.currentTime) || 0);
+      musicBus.gain.setTargetAtTime(musicMuted ? 0 : 0.82, now, 0.03);
+      if (musicWetBus) musicWetBus.gain.setTargetAtTime(musicMuted ? 0 : 0.82, now, 0.03);
+      if (!musicMuted && !muted) {
+        resumeCtx();
+        nextNoteTime = now + 0.04;
+        pumpScore();
+      }
+    }
+    return !musicMuted;
+  }
+
+  function ensurePlaying() {
+    init();
+    resumeCtx();
+    if (!muted && ctx && master) {
+      const now = Math.max(0, Number(ctx.currentTime) || 0);
+      master.gain.setTargetAtTime(0.58, now, 0.02);
+      if (!musicMuted) pumpScore();
+    }
+    return api.state();
+  }
+
+  function enableDefaultAudio() {
+    muted = false;
+    musicMuted = false;
+    init();
+    if (ctx && master) {
+      const now = Math.max(0, Number(ctx.currentTime) || 0);
+      master.gain.setTargetAtTime(0.58, now, 0.02);
+      if (musicBus) musicBus.gain.setTargetAtTime(0.82, now, 0.02);
+      if (musicWetBus) musicWetBus.gain.setTargetAtTime(0.82, now, 0.02);
+      resumeCtx();
+      pumpScore();
+    }
+    return api.state();
+  }
+
+  function bindAutoUnlock(targetWindow = typeof window !== 'undefined' ? window : null) {
+    if (autoUnlockBound || !targetWindow || typeof targetWindow.addEventListener !== 'function') {
+      return autoUnlockBound;
+    }
+    autoUnlockBound = true;
+    const events = ['pointerdown', 'keydown', 'touchstart', 'click'];
+    const onFirstGesture = () => {
+      init();
+      resumeCtx();
+      if (!muted && ctx && master) {
+        const now = Math.max(0, Number(ctx.currentTime) || 0);
+        master.gain.setTargetAtTime(0.58, now, 0.02);
+        if (!musicMuted) pumpScore();
+      }
+      if (ctx && ctx.state === 'running') {
+        events.forEach((ev) => {
+          try { targetWindow.removeEventListener(ev, onFirstGesture, true); } catch (_) {}
+        });
+      }
+    };
+    events.forEach((ev) => {
+      try {
+        targetWindow.addEventListener(ev, onFirstGesture, { capture: true, passive: true });
+      } catch (_) {
+        targetWindow.addEventListener(ev, onFirstGesture, true);
+      }
+    });
+    return true;
+  }
+
   const api = {
     init,
     update,
     setMuted,
+    setMusicMuted,
+    enableDefaultAudio,
+    bindAutoUnlock,
+    ensurePlaying,
     setCinemaAct,
     setCinemaShot,
     setMood,
@@ -2036,6 +2238,8 @@ export function createAudio() {
       return {
         state: ctx ? ctx.state : 'none',
         muted,
+        musicMuted,
+        autoUnlockBound,
         sampleRate: ctx ? ctx.sampleRate : 0,
         cinemaAct,
         cinemaShot,
@@ -3326,6 +3530,84 @@ export function createAudio() {
         harpPluck(f * 0.5, { dur: 0.72, gain: 0.032, when: w, wet: 0.72, pan: -p * 0.7 });
         celestaNote(f, { dur: 0.84, gain: 0.048, when: w + 0.012, wet: 0.82, pan: p });
       });
+    },
+
+    // v7.0 咕嘟开口说话时的清脆暖火风铃拟音
+    npcChime(moodName = 'greet') {
+      const m = String(moodName || 'greet');
+      const motifs = {
+        greet: [659.25, 880.0, 1046.5],
+        explain: [587.33, 783.99],
+        point: [783.99, 1174.66],
+        cheer: [659.25, 783.99, 1046.5, 1318.51],
+        think: [659.25, 587.33],
+        idle: [523.25, 659.25],
+      };
+      const seq = motifs[m] || motifs.greet;
+      seq.forEach((f, idx) => {
+        const w = idx * 0.062;
+        celestaNote(f, { dur: 0.42, gain: 0.044, when: w, wet: 0.68, pan: (idx - 1) * 0.18 });
+      });
+      noise({
+        dur: 0.036,
+        type: 'bandpass',
+        freq: 1720,
+        q: 2.6,
+        gain: 0.014,
+        attack: 0.003,
+        wet: 0.2,
+      });
+    },
+
+    // v7.0 单枚星火币入袋清脆叮当声
+    coinCollect(pitchShift = 1) {
+      const mul = clamp(Number(pitchShift) || 1, 0.75, 1.5);
+      celestaNote(1318.51 * mul, { dur: 0.24, gain: 0.052, when: 0, wet: 0.56, pan: -0.1 });
+      celestaNote(1760.0 * mul, { dur: 0.36, gain: 0.058, when: 0.048, wet: 0.64, pan: 0.14 });
+      tone({ freq: 2637.02 * mul, dur: 0.16, type: 'sine', gain: 0.022, when: 0.052, attack: 0.003, wet: 0.6 });
+    },
+
+    // v7.0 一串金色星火币飞入顶栏钱袋
+    coinBurst(count = 5) {
+      const n = clamp(Math.floor(Number(count) || 5), 1, 14);
+      const steps = Math.min(8, n);
+      for (let i = 0; i < steps; i++) {
+        const w = i * 0.046;
+        const ratio = 1 + i * 0.035;
+        const p = -0.28 + (i / Math.max(1, steps - 1)) * 0.56;
+        celestaNote(1318.51 * ratio, { dur: 0.22, gain: 0.042, when: w, wet: 0.56, pan: p });
+        tone({ freq: 1975.53 * ratio, dur: 0.18, type: 'sine', gain: 0.024, when: w + 0.028, attack: 0.003, wet: 0.62, pan: -p * 0.6 });
+      }
+    },
+
+    // v7.0 闯关成功开宝箱凯旋庆典和弦
+    rewardVictory(stars = 3) {
+      const s = clamp(Math.floor(Number(stars) || 3), 1, 3);
+      tone({ freq: 146.83, end: 65.41, dur: 0.2, type: 'sine', gain: 0.14, attack: 0.005, wet: 0.2 });
+      const arp = s >= 3
+        ? [523.25, 659.25, 783.99, 987.77, 1046.5, 1318.51, 1567.98]
+        : [523.25, 659.25, 783.99, 1046.5, 1318.51];
+      harpGlissando(arp, { spacing: 0.042, gain: 0.046, when: 0.04, wet: 0.72 });
+      warmPad([261.63, 329.63, 392.0, 493.88], { dur: 1.45, gain: 0.032, when: 0.18, cutoff: 1580, wet: 0.78 });
+      brassVoice([261.63, 392.0, 523.25], { dur: 1.15, gain: 0.032, when: 0.22, wet: 0.64 });
+      [1046.5, 1318.51, 1567.98].slice(0, s).forEach((f, idx) => {
+        celestaNote(f, { dur: 0.88, gain: 0.056, when: 0.34 + idx * 0.08, wet: 0.8, pan: (idx - 1) * 0.24 });
+      });
+    },
+
+    rewardFanfare(stars = 3) {
+      api.rewardVictory(stars);
+    },
+
+    // v7.0 领航员晋升新头衔庆典号角
+    levelUpFanfare() {
+      const notes = [523.25, 659.25, 783.99, 1046.5, 1174.66, 1567.98];
+      notes.forEach((f, idx) => {
+        const w = idx * 0.068;
+        harpPluck(f * 0.5, { dur: 0.68, gain: 0.042, when: w, wet: 0.7, pan: (idx - 2.5) * 0.16 });
+        celestaNote(f, { dur: 0.78, gain: 0.054, when: w + 0.015, wet: 0.8, pan: (2.5 - idx) * 0.14 });
+      });
+      brassVoice([261.63, 329.63, 392.0, 587.33], { dur: 1.35, gain: 0.036, when: 0.28, wet: 0.68 });
     },
   };
 

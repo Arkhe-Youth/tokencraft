@@ -669,6 +669,8 @@ export function createCabin({
   onBossPresence,
   onSyncCardHand,
   onGuduMood,
+  onNpcEvent,
+  onStageClear,
   onMintTarot,
   getActiveDropZoneIds,
   cardStore,
@@ -953,6 +955,8 @@ export function createCabin({
     const cardId = typeof cardOrId === 'string' ? cardOrId : cardOrId?.id;
     const card = getCard(cardId);
     if (!card) return { ok: false, reason: 'unknown_card' };
+    const lang = getLang();
+    const cardLabel = lang === 'en' ? (card.nameEn || card.titleEn || card.id) : (card.nameZh || card.titleZh || card.id);
 
     if (modeKey.startsWith('island-')) {
       const islandNum = parseInt(modeKey.slice(7), 10) || 2;
@@ -960,6 +964,7 @@ export function createCabin({
       if (!sess.handIds.includes(card.id)) return { ok: false, reason: 'not_in_hand' };
       if (card.kind === 'curse' || card.playable === false) {
         audio?.cardCurse?.();
+        onNpcEvent?.('cardCurse', { label: cardLabel, stationKey: modeKey });
         return { ok: false, reason: 'curse_unplayable' };
       }
       if (card.cost > sess.energy) return { ok: false, reason: 'insufficient_energy' };
@@ -988,6 +993,12 @@ export function createCabin({
       const accentInt = parseInt(String(card.colorHex || '#7fe0cf').replace('#', ''), 16) || 0x7fe0cf;
       emitTelemetry(installed, res.organ, res.telemetry, accentInt);
       fx?.organBurst?.(shipAnchor(), accentInt);
+
+      if (card.targetOrgan && card.targetOrgan !== 'any' && targetOrganOrZone && ISLAND_ORGANS.includes(targetOrganOrZone) && targetOrganOrZone !== card.targetOrgan) {
+        onNpcEvent?.('wrongOrgan', { label: cardLabel, stationKey: modeKey });
+      } else {
+        onNpcEvent?.('cardGood', { label: cardLabel, stationKey: modeKey });
+      }
 
       if (res.stars >= 3) {
         onGuduMood?.('happy');
@@ -1023,9 +1034,22 @@ export function createCabin({
         : (ISLAND_ORGANS.includes(targetOrganOrZone) ? targetOrganOrZone : null);
 
       const out = duel.playCard(card.id, safeTarget);
-      if (!out.ok) return out;
+      if (!out.ok) {
+        if (card.kind === 'curse' || out.reason === 'curse_unplayable') {
+          onNpcEvent?.('cardCurse', { label: cardLabel, stationKey: 'clinic' });
+        }
+        return out;
+      }
 
       const st = out.state;
+      const bossSpec = BOSS_DUELS[bossIdx];
+      if (card.id === 'patch_temp') {
+        onNpcEvent?.('trapPatch', { label: cardLabel, stationKey: 'clinic' });
+      } else if (st.turn === 1 && st.guessedOrgan && bossSpec && st.guessedOrgan !== bossSpec.rootOrgan) {
+        onNpcEvent?.('wrongOrgan', { label: cardLabel, stationKey: 'clinic' });
+      } else {
+        onNpcEvent?.('cardGood', { label: cardLabel, stationKey: 'clinic' });
+      }
       labStates.clinic.guessedByCase[st.caseId] = st.guessedOrgan;
       const accentInt = parseInt(String(card.colorHex || '#ffcf6a').replace('#', ''), 16) || 0xffcf6a;
       emitTelemetry(
@@ -1092,11 +1116,13 @@ export function createCabin({
       if (earnedRefund > 0) {
         carryRefundEnergy = Math.max(carryRefundEnergy, earnedRefund);
       }
-      if (prevRes && prevRes.stars >= 3) {
+      if (prevRes && prevRes.stars >= 2) {
         onMarkDone?.('ch' + islandNum);
         fx?.shockwave?.(shipAnchor(), 0x7fe0cf);
         onGuduMood?.('proud');
         audio?.guduHappy?.();
+        onNpcEvent?.('clear', { stationKey: modeKey, stars: prevRes.stars });
+        onStageClear?.({ stationKey: modeKey, stars: prevRes.stars, organ: prevRes.organ, score: prevRes.score });
       }
       // 若本岛刚赚取 KV 记忆水箱返还且想立即体验 4✦ 新回合，重置手牌并注入返还算力（同时保留一份供跳往下一岛使用）
       if (earnedRefund > 0) {
@@ -1136,6 +1162,12 @@ export function createCabin({
         onGuduMood?.('nervous');
         audio?.guduNervous?.();
         onBossPresence?.({ active: true, bossIdx, state: 'attack', mode: 'attack' });
+        const rootOrgan = BOSS_DUELS[bossIdx]?.rootOrgan;
+        if (rootOrgan && st.guessedOrgan && st.guessedOrgan !== rootOrgan) {
+          onNpcEvent?.('wrongOrgan', { stationKey: 'clinic' });
+        } else {
+          onNpcEvent?.('turn1Lock', { stationKey: 'clinic' });
+        }
         fx?.lightningArc?.(
           { x: pos.x - 2.8, y: pos.y + 8.0, z: pos.z + 4.2 },
           { x: pos.x, y: pos.y + 3.6, z: pos.z },
@@ -1153,21 +1185,32 @@ export function createCabin({
         fx?.shockwave?.(pos, 0xffcf6a);
         fx?.petalBurst?.(pos);
         fx?.triggerShake?.(0.28, 0.34);
-        if (labStates.clinic.solvedIds.size >= 3) {
+        if (labStates.clinic.solvedIds.size >= 1) {
           onMarkDone?.('clinic');
         }
+        onNpcEvent?.('clear', { stationKey: 'clinic', stars: 3 });
+        onStageClear?.({
+          stationKey: 'clinic',
+          bossIdx,
+          caseId: st.caseId,
+          stars: 3,
+          organ: st.guessedOrgan || st.organ || BOSS_DUELS[bossIdx]?.rootOrgan || null,
+          score: st.score,
+        });
       } else if (prevTurn === 2 && st.turn === 3) {
         // 0✦ 临时补丁在未见工单翻车得 50 分，Boss 复活进入第 3 回合
         onBossPresence?.({ active: true, bossIdx, state: 'attack', mode: 'attack' });
         onGuduMood?.('hiccup');
         audio?.guduHiccup?.();
         fx?.triggerShake?.(0.32, 0.36);
+        onNpcEvent?.('trapPatch', { stationKey: 'clinic' });
       } else if (st.phase === 'defeat') {
         onBossPresence?.({ active: true, bossIdx, state: 'attack', mode: 'attack' });
         onGuduMood?.('hiccup');
         if (typeof audio?.lightning === 'function') audio.lightning();
         else audio?.ringBad?.();
         fx?.triggerShake?.(0.32, 0.36);
+        onNpcEvent?.('wrongOrgan', { stationKey: 'clinic' });
       }
 
       if (open) renderBody();
@@ -1183,7 +1226,11 @@ export function createCabin({
     const idx = Math.max(0, Math.min(BOSS_DUELS.length - 1, Math.floor(Number(bossIdx) || 0)));
     labStates.clinic.caseIdx = idx;
     const duel = ensureDuelSession(idx);
-    if (resetDuel) duel.reset();
+    if (resetDuel) {
+      duel.reset();
+      const b = BOSS_DUELS[idx];
+      if (b && b.caseId) labStates.clinic.solvedIds.delete(b.caseId);
+    }
     if (open && modeKey === 'clinic') {
       syncClinicBossPresence({ playAlarm: true });
       renderBody();
@@ -1712,6 +1759,7 @@ export function createCabin({
     st.lossPoints = normalizeLossSeries(tr);
     st.trainSummary = asText(tr && tr.summary, lang);
     st.lossVisibleCount = Math.min(2, st.lossPoints.length);
+    onNpcEvent?.(poisoned ? 'forgeDirty' : 'forgeClean', { stationKey: 'forge' });
 
     const organs = inferOrgansFromForgeConfig(st.config);
     emitTelemetry(organs, st.lastFocusedOrgan, {
@@ -1810,6 +1858,12 @@ export function createCabin({
         fx?.triggerShake?.(0.24, 0.28);
       } else {
         audio?.chime?.();
+      }
+      const earnedForgeStars = Math.max(2, Math.min(3, Number(res.stars) || 3));
+      const isDangerRun = kindStr === 'jailbroken' || kindStr === 'unguarded_dispatch';
+      if (!isDangerRun) {
+        onNpcEvent?.('clear', { stationKey: 'forge', stars: earnedForgeStars });
+        onStageClear?.({ stationKey: 'forge', stars: earnedForgeStars, organ: st.lastFocusedOrgan || 'moeTower' });
       }
     }
 
@@ -1932,7 +1986,12 @@ export function createCabin({
         audio?.organInstall?.(sIdx);
         fx?.organBurst?.(pos, 0x7fe0cf);
         fx?.shockwave?.(pos, 0x7fe0cf);
-        if (sIdx === 0) triggerForgeTrain();
+        if (sIdx === 0) {
+          triggerForgeTrain();
+        } else {
+          const optText = F.valLabels[String(parsed)] || String(parsed);
+          onNpcEvent?.('cardGood', { label: optText, stationKey: 'forge' });
+        }
         triggerForgeQuery(st.userQuery, { silentFx: true });
       });
       box.appendChild(sel);
@@ -3282,6 +3341,15 @@ export function createCabin({
     playCard: handleCardPlay,
     undoCard: handleUndoCard,
     commitTurn: handleCommitTurn,
+    resetIslandSession: (islandNum) => {
+      const num = Math.max(2, Math.min(6, Math.floor(Number(islandNum) || 2)));
+      const res = initOrResetIslandSession(num, { consumeRefund: false });
+      if (open && modeKey === 'island-' + num) {
+        renderBody();
+        syncHandForCurrentMode({ dealAnim: true });
+      }
+      return res;
+    },
     selectBoss,
     getHandSnapshot,
     getBossDuelState: () => {

@@ -256,7 +256,14 @@ export function computeIsland1Causal({
   }));
   const budgetUsed = useVisibleClues ? tokens.length - slotStart : chosen.size;
   const budgetMax = SLOT_IDS.length;
-  const stars = isTargetTop && budgetUsed > 0 ? (budgetUsed <= 2 ? 3 : budgetUsed <= 4 ? 2 : 1) : 0;
+  const chapterMeta = CHAPTERS[actIdx] || CHAPTERS[0];
+  const hasFillerSelected = !custom.length && (chapterMeta.fillerIds || []).some(fid => chosen.has(fid));
+  const threeStarBudget = !custom.length
+    ? Math.max(2, (chapterMeta.minStarSlots || []).length)
+    : 2;
+  const stars = isTargetTop && budgetUsed > 0
+    ? (budgetUsed <= threeStarBudget && !hasFillerSelected ? 3 : budgetUsed <= 4 ? 2 : 1)
+    : 0;
   const english = lang === 'en';
   let causalExplain = english
     ? `Attention writes a weighted mix of clues into the residual stream. The readout gives ${top.char} the highest logit.`

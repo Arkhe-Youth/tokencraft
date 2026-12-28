@@ -37,6 +37,8 @@ import {
 } from './cards/card-engine.js';
 import { createCardHandUI, renderDeckFace } from './cards/card-hand-ui.js';
 import { createPhotoAndTarotStudio } from './share/photo-tarot.js';
+import { createNpcTutor } from './npc/npc-tutor.js';
+import { createRewardSystem } from './npc/rewards.js';
 
 const $ = id => document.getElementById(id);
 const TIER_STORAGE_KEY = 'tokencraft_v4_tier';
@@ -285,6 +287,8 @@ const dioramas = createDioramaManager({ THREE, scene, helpers: { makeTextSprite,
 const fx = createFx(scene);
 const cinemaFx = createFx(scene);
 const audio = createAudio();
+audio.enableDefaultAudio?.();
+audio.bindAutoUnlock?.(window);
 const cardStore = createCardCollectionStore();
 let activeTelemetry = {};
 let cardInspectStandaloneOpen = false;
@@ -295,6 +299,9 @@ let codex = null;
 let pedagogy = null;
 let cabin = null;
 let cinematic = null;
+let npcTutor = null;
+let rewards = null;
+let npcHighlightTimer = 0;
 
 // 点击地面标记
 const clickMarker = new THREE.Mesh(
@@ -534,6 +541,160 @@ function shouldShowCardHand() {
     && !Boolean(cinematic?.getState?.().active)
     && !Boolean(photoStudio?.isPhotoMode?.())
     && !isPaused();
+}
+
+function resolveAudioMoodForDest(destKey = state.destKey) {
+  if (destKey === 'clinic') return 'boss';
+  if (destKey === 'forge') return 'forge';
+  if (destKey === 'island-1') return 'meadow';
+  return 'voyage';
+}
+
+function syncAudioMood(destKey = state.destKey) {
+  audio.setMood?.(resolveAudioMoodForDest(destKey));
+  if (!state.muted) audio.ensurePlaying?.();
+}
+
+function clearNpcHighlights() {
+  if (npcHighlightTimer) {
+    clearTimeout(npcHighlightTimer);
+    npcHighlightTimer = 0;
+  }
+  document.querySelectorAll('.tc-npc-highlight-pulse').forEach((el) => {
+    el.classList.remove('tc-npc-highlight-pulse');
+  });
+}
+
+function applyNpcHighlightTargets(targets = []) {
+  clearNpcHighlights();
+  if (!Array.isArray(targets) || !targets.length) return;
+  const matched = [];
+  for (const raw of targets) {
+    const spec = String(raw || '').trim();
+    if (!spec) continue;
+    if (spec.startsWith('token:')) {
+      const slotId = spec.slice(6);
+      if (state.phase === 'ground' && state.wishCollapsed) {
+        toggleWishCard(true);
+      }
+      document.querySelectorAll(`[data-slot-id="${slotId}"], #sentenceBar .chip[data-id="${slotId}"]`).forEach((el) => matched.push(el));
+    } else if (spec.startsWith('btn:')) {
+      const btnId = spec.slice(4);
+      if (btnId === 'quickFlyBtn' && state.phase === 'ground' && state.wishCollapsed) {
+        toggleWishCard(true);
+      }
+      const el = $(btnId);
+      if (el) matched.push(el);
+      if (btnId === 'quickFlyBtn' && actionBtn && !actionBtn.classList.contains('hidden')) {
+        matched.push(actionBtn);
+      }
+    } else if (spec.startsWith('panel:') || spec.startsWith('dock:')) {
+      const id = spec.slice(spec.indexOf(':') + 1);
+      const el = $(id);
+      if (el) matched.push(el);
+    } else if (spec.startsWith('card:')) {
+      const cardId = spec.slice(5);
+      document.querySelectorAll(`.tc-card-slot[data-card-id="${cardId}"] .tc-card, [data-card-id="${cardId}"]`).forEach((el) => matched.push(el));
+    } else if (spec === 'hud:bossHud') {
+      const el = document.querySelector('.tc-boss-float-hud');
+      if (el) matched.push(el);
+    } else if (spec === 'tray:handTray') {
+      const el = document.querySelector('.tc-hand-tray');
+      if (el) matched.push(el);
+    } else if (spec.startsWith('#') || spec.startsWith('.') || spec.startsWith('[')) {
+      try {
+        document.querySelectorAll(spec).forEach((el) => matched.push(el));
+      } catch (_) {}
+    }
+  }
+  matched.forEach((el) => el.classList.add('tc-npc-highlight-pulse'));
+  if (matched.length) {
+    npcHighlightTimer = setTimeout(() => {
+      clearNpcHighlights();
+    }, 6500);
+  }
+}
+
+function syncOverlayVisibility() {
+  const introOpen = state.phase === 'intro' || (introEl && !introEl.classList.contains('hidden'));
+  const cinemaOpen = Boolean(cinematic?.getState?.().active);
+  const photoOpen = Boolean(photoStudio?.isPhotoMode?.());
+  const hideAll = introOpen || cinemaOpen || photoOpen;
+  npcTutor?.setVisible?.(!hideAll);
+  rewards?.setVisible?.(!hideAll);
+  document.querySelector('.tc-npc-root')?.classList.toggle('tc-photo-hidden', photoOpen);
+  document.querySelector('.tc-reward-overlays')?.classList.toggle('tc-photo-hidden', hideAll);
+}
+
+function handleRewardNextStation(fromStation, nextStation) {
+  finaleEl?.classList.add('hidden');
+  if (nextStation === 'island-1-1' || (!nextStation && fromStation === 'island-1-0')) {
+    selectChapter(1, { autoStart: true });
+    return;
+  }
+  if (nextStation === 'island-1-2' || (!nextStation && fromStation === 'island-1-1')) {
+    selectChapter(2, { autoStart: true });
+    return;
+  }
+  if (nextStation && DESTINATIONS.some((d) => d.key === nextStation)) {
+    navigateDestination(nextStation, { skipOnboard: true, skipTokenize: true });
+  }
+}
+
+function triggerStageClearReward({ stationKey, actIdx = state.chapterIdx, stars = 3, organ = null, forceModal = false } = {}) {
+  if (!rewards) return null;
+  const normKey = stationKey === 'island-1'
+    ? ('island-1-' + clamp(Math.floor(Number(actIdx) || 0), 0, 2))
+    : String(stationKey || state.destKey);
+  const prev = rewards.getState().clearedStations?.[normKey];
+  const safeStars = clamp(Math.floor(Number(stars) || 3), 1, 3);
+  const shouldShowModal = Boolean(forceModal || !prev || safeStars > (prev.stars || 0));
+
+  const destInfo = DESTINATIONS.find((d) => d.key === normKey);
+  const targetOrgan = organ || destInfo?.focusOrgan || null;
+  if (targetOrgan) {
+    state.focusedOrgan = targetOrgan;
+    castle.focusOrgan?.(targetOrgan);
+  }
+  const anchorPos = castle.group ? castle.group.position : { x: player.x, y: 4.5, z: player.z };
+  fx.organBurst?.({ x: anchorPos.x, y: (anchorPos.y || 0) + 4.5, z: anchorPos.z }, 0xffcf6a);
+  fx.shockwave?.(anchorPos, 0xffcf6a);
+
+  const res = rewards.awardStageClear({
+    stationKey: normKey,
+    actIdx,
+    stars: safeStars,
+    showModal: shouldShowModal,
+  });
+  if (res?.leveledUp) {
+    audio.levelUpFanfare?.();
+  }
+  updateHUD();
+  syncOverlayVisibility();
+  return res;
+}
+
+function notifyNpcForIsland1SlotPick(slotId) {
+  if (!npcTutor) return;
+  const label = curSlotChar(slotId);
+  const ch = curChapter();
+  const minSlots = Array.isArray(ch.minStarSlots) && ch.minStarSlots.length ? ch.minStarSlots : ['castle', 'e', 'chi'];
+  const traps = Array.isArray(ch.fruitTrapIds) ? ch.fruitTrapIds : [];
+  const fillers = Array.isArray(ch.fillerIds) ? ch.fillerIds : [];
+  const recs = Array.isArray(ch.recommendedSlots) && ch.recommendedSlots.length ? ch.recommendedSlots : minSlots;
+  const hasTrapOrFiller = state.selectedSlots.some((s) => traps.includes(s) || fillers.includes(s));
+  const allMinLit = minSlots.every((s) => state.selectedSlots.includes(s));
+  if (traps.includes(slotId)) {
+    npcTutor.react('pickTrap', { label });
+  } else if (fillers.includes(slotId)) {
+    npcTutor.react('pickFiller', { label });
+  } else if (allMinLit && !hasTrapOrFiller && state.causal?.isTargetTop) {
+    npcTutor.react('readyLaunch', { label, highlightTargets: ['btn:quickFlyBtn'] });
+  } else if (recs.includes(slotId)) {
+    npcTutor.react('pickGood', { label });
+  } else {
+    npcTutor.react('pickWrong', { label });
+  }
 }
 
 function syncCardHandVisibility() {
@@ -1158,6 +1319,8 @@ function inspectCardById(cardOrId) {
   if (!cardHandUI) return null;
   const raw = typeof cardOrId === 'string' ? (getCard(cardOrId) || CARD_BY_ID[cardOrId]) : cardOrId;
   if (!raw) return null;
+  rewards?.closeVictoryChest?.();
+  rewards?.closeBadgeWall?.();
   const dlInspector = getTaggedCurrentDlInspector();
   const adapted = adaptCardForHandUI(raw, {
     dlInspector,
@@ -1565,6 +1728,12 @@ cabin = createCabin({
   onGuduMood: (mood) => {
     castle.setGuduMood?.(mood);
   },
+  onNpcEvent: (eventType, payload = {}) => {
+    npcTutor?.react?.(eventType, payload);
+  },
+  onStageClear: (payload = {}) => {
+    triggerStageClearReward(payload);
+  },
   onMintTarot: (spec) => {
     photoStudio?.openTarotPosterModal?.(spec);
   },
@@ -1587,13 +1756,26 @@ cabin = createCabin({
   onTelemetry: ({ installedOrgans, focusOrgan, telemetry, burstColor }) => {
     state.installedOrgans = [...(installedOrgans || [])];
     state.focusedOrgan = focusOrgan || null;
-    activeTelemetry = { ...(telemetry || {}) };
+    activeTelemetry = {
+      compassAngle: 0,
+      kvFill: 0,
+      thinkSteps: 0,
+      verifierState: 'idle',
+      toolState: 'idle',
+      sycophancyWarn: false,
+      ragActive: false,
+      activeExperts: [],
+      studentActive: false,
+      distillBeam: false,
+      ...(telemetry || {}),
+    };
     castle.setInstalledOrgans?.(state.installedOrgans);
     castle.focusOrgan?.(state.focusedOrgan);
     castle.setOrganTelemetry?.(activeTelemetry);
     if (burstColor !== null && burstColor !== undefined) {
       fx.organBurst?.({ x: player.x, y: (player.y || 0) + 4.5, z: player.z }, burstColor);
     }
+    updateHUD();
     if (state.phase === 'cabin') renderCabinStatusBar();
   },
   onLoadIsland1Challenge: (decoded) => {
@@ -1663,9 +1845,46 @@ photoStudio = createPhotoAndTarotStudio({
     hudEl.classList.toggle('tc-photo-hidden', open);
     introEl.classList.toggle('tc-photo-hidden', open);
     finaleEl.classList.toggle('tc-photo-hidden', open);
+    syncOverlayVisibility();
     syncCardHandVisibility();
   },
   audio,
+});
+
+npcTutor = createNpcTutor({
+  container: document.body,
+  getLang: () => state.lang,
+  audio,
+  initialVisible: false,
+  onMoodChange: (mood) => {
+    castle.setGuduTutorPose?.(mood);
+  },
+  onStepAction: ({ phase }) => {
+    if (phase === 'start' && window.innerWidth <= 960 && state.phase === 'cabin') {
+      npcTutor?.collapse?.();
+    }
+  },
+  onHighlightTargets: (targets) => {
+    applyNpcHighlightTargets(targets);
+  },
+});
+
+rewards = createRewardSystem({
+  container: document.body,
+  hudContainer: statsEl || $('topbar'),
+  getLang: () => state.lang,
+  audio,
+  initialVisible: false,
+  onEquipCosmetic: () => {
+    cardHandUI?.refreshLanguage?.();
+    if (state.deckModalOpen) renderDeckModal();
+  },
+  onStateChange: () => {
+    updateHUD();
+  },
+  onNextStation: ({ fromStation, nextStation }) => {
+    handleRewardNextStation(fromStation, nextStation);
+  },
 });
 
 // ---------- 84 秒 11 镜实时 3D 电影级开场大片 (cinematic.js) ----------
@@ -1691,8 +1910,8 @@ cinematic = createCinematic({
       } else {
         hudEl.classList.remove('hidden');
       }
-      const mood = state.destKey === 'clinic' ? 'boss' : (state.destKey === 'forge' ? 'forge' : (state.phase === 'cabin' ? 'voyage' : 'meadow'));
-      audio.setMood?.(mood);
+      syncAudioMood(state.destKey);
+      syncOverlayVisibility();
       syncMobileJoystickVisibility();
       syncCardHandVisibility();
     } else {
@@ -1704,6 +1923,9 @@ cinematic = createCinematic({
 function startOpeningCinema({ autoplay = true, userGesture = false, returnMode = null } = {}) {
   cinemaReturnMode = returnMode || (state.started && state.phase !== 'intro' ? 'resume' : 'intro');
   if (photoStudio?.isPhotoMode?.()) photoStudio.exitPhotoMode();
+  rewards?.closeVictoryChest?.();
+  rewards?.closeBadgeWall?.();
+  clearNpcHighlights();
   closeVoyageMap({ silent: true });
   closeDetailModal({ silent: true });
   closeDeckModal({ silent: true });
@@ -1738,6 +1960,7 @@ function startOpeningCinema({ autoplay = true, userGesture = false, returnMode =
     audio.setMuted?.(false);
   }
   cinematic?.start?.({ autoplay });
+  syncOverlayVisibility();
   syncCardHandVisibility();
 }
 
@@ -1750,6 +1973,7 @@ window.addEventListener('pointerdown', () => {
 }, { capture: true });
 
 function maybeOpenLesson(stationIdx) {
+  if (npcTutor) return;
   if (isPaused() || state.phase === 'cabin' || cinematic?.isActive?.()) return;
   if (state.phase === 'flying' && (window.innerWidth <= 760 || window.innerHeight <= 640)) return;
   pedagogy.openLesson(stationIdx);
@@ -1892,6 +2116,7 @@ function renderIsland1Controls() {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.disabled = empty;
+      btn.dataset.slotId = slotId;
       btn.className = 'tc-chip' + (selected ? ' active' : '');
       const numTag = state.posScrambled ? '?' : String(idx + 1);
       const pctSuffix = (state.tier !== 't1' && selected) ? (' ' + Math.round(w * 100) + '%') : '';
@@ -1965,7 +2190,9 @@ function toggleSlotClue(slotId) {
     if (typeof audio.clueToggle === 'function') audio.clueToggle(true, w);
     else audio.munch(tk.num - 1);
     fx.burst({ x: anchor.x, y: 4.2, z: anchor.z }, [tk.accent, tk.color, 0xffffff], 22, { speed: 4.6, up: 2.5, life: 0.85, size: 0.58 });
+    notifyNpcForIsland1SlotPick(slotId);
   }
+  updateActionUIForce();
   syncGuideTarget(true);
   if (state.detailModalOpen) renderDetailModal();
 }
@@ -2063,7 +2290,7 @@ function renderCabinStatusBar() {
   const organTotal = 1 + (state.installedOrgans ? state.installedOrgans.length : 0);
   sentenceBarEl.innerHTML = '';
   const pill = document.createElement('span');
-  pill.className = 'chip done';
+  pill.className = 'chip done tc-ship-status-pill';
   pill.style.cssText = 'padding:5px 12px;font-weight:800;font-size:13px';
   pill.textContent = V.cabin.shipStatusBar(organTotal, destMeta.shortTitle);
   sentenceBarEl.appendChild(pill);
@@ -2287,6 +2514,13 @@ function setTemperature(val, opts = {}) {
       showCoachKey('cruiseCooled', { temp: next.toFixed(1) });
     }
   }
+  if (!opts.silent && (state.phase === 'flying' || state.chapterIdx === 2)) {
+    if (next >= 1.35 && !prevHot) {
+      npcTutor?.react?.('tempHot', { temp: next.toFixed(1) });
+    } else if (prevHot && next <= 0.95) {
+      npcTutor?.react?.('tempCool', { temp: next.toFixed(1) });
+    }
+  }
   if (!opts.silent) audio.dialTick?.(next);
 }
 
@@ -2386,6 +2620,9 @@ function navigateDestination(destKey, subOpts = {}) {
   state.destKey = target.key;
   if (cinematic?.isActive?.()) cinematic.skip?.();
   if (photoStudio?.isPhotoMode?.()) photoStudio.exitPhotoMode();
+  rewards?.closeVictoryChest?.();
+  rewards?.closeBadgeWall?.();
+  clearNpcHighlights();
   closeVoyageMap({ silent: true });
   closeDetailModal({ silent: true });
   closeDeckModal({ silent: true });
@@ -2405,6 +2642,8 @@ function navigateDestination(destKey, subOpts = {}) {
     castle.setOrganTelemetry?.({});
     castle.setGuduMood?.('idle');
     if (statsEl) statsEl.classList.remove('hidden');
+    if (sparkStatEl) sparkStatEl.classList.remove('hidden');
+    if (windowStatEl) windowStatEl.classList.add('hidden');
     if (wishCardEl) wishCardEl.classList.remove('hidden');
     startGame(true, {
       skipOnboard: subOpts.skipOnboard !== undefined ? subOpts.skipOnboard : true,
@@ -2434,7 +2673,9 @@ function navigateDestination(destKey, subOpts = {}) {
   finaleEl.classList.add('hidden');
   hudEl.classList.remove('hidden');
   if (wishCardEl) wishCardEl.classList.add('hidden');
-  if (statsEl) statsEl.classList.add('hidden');
+  if (statsEl) statsEl.classList.remove('hidden');
+  if (sparkStatEl) sparkStatEl.classList.add('hidden');
+  if (windowStatEl) windowStatEl.classList.add('hidden');
   if (tempPanelEl) tempPanelEl.classList.add('hidden');
   actionBtn.classList.add('hidden');
   flightHintEl.classList.add('hidden');
@@ -2495,7 +2736,11 @@ function navigateDestination(destKey, subOpts = {}) {
   syncChapterBadgeUI();
   renderChapterPicker();
   cabin.openMode(target.key, subOpts);
+  syncAudioMood(target.key);
+  updateHUD();
   renderCabinStatusBar();
+  npcTutor?.openLesson?.(target.key, { auto: true });
+  syncOverlayVisibility();
   syncCardHandVisibility();
 
   if (target.key.startsWith('island-')) {
@@ -2512,11 +2757,35 @@ function navigateDestination(destKey, subOpts = {}) {
 }
 
 // ---------- HUD 与核心 UI 更新 ----------
+function computeUnlockedShipPartsCount() {
+  const unlocked = new Set(Array.isArray(state.installedOrgans) ? state.installedOrgans : []);
+  const rw = rewards?.getState?.();
+  const cleared = (rw && rw.clearedStations) || {};
+  if (
+    state.phase === 'cabin'
+    || state.sparks >= 3
+    || state.windows >= 4
+    || cleared['island-1-0']
+    || cleared['island-1-1']
+    || cleared['island-1-2']
+  ) {
+    unlocked.add('transformer');
+  }
+  if (cleared['island-2']) unlocked.add('compass');
+  if (cleared['island-3']) unlocked.add('ragAirship');
+  if (cleared['island-4']) unlocked.add('rlvrCoil');
+  if (cleared['island-5']) unlocked.add('mcpArms');
+  if (cleared['island-6']) unlocked.add('moeTower');
+  return Math.min(6, unlocked.size);
+}
+
 function updateHUD() {
   sparkCountEl.textContent = state.sparks + '/3';
-  windowCountEl.textContent = state.windows + '/4';
+  const partsCount = computeUnlockedShipPartsCount();
+  windowCountEl.textContent = partsCount + '/6';
   sparkStatEl.classList.toggle('filled', state.sparks >= 3);
-  windowStatEl.classList.toggle('filled', state.windows >= 4);
+  windowStatEl.classList.toggle('filled', partsCount >= 6);
+  if (windowStatEl) windowStatEl.classList.add('hidden');
 }
 
 function lockedToSpark() {
@@ -3077,6 +3346,8 @@ function applyLanguage(lang) {
   cardHandUI?.refreshLanguage?.();
   photoStudio?.refreshLanguage?.();
   cinematic?.refreshLanguage?.();
+  npcTutor?.refreshLanguage?.();
+  rewards?.refreshLanguage?.();
   if (state.voyageMapOpen) renderVoyageModal();
   if (state.detailModalOpen) renderDetailModal();
   if (state.deckModalOpen) renderDeckModal();
@@ -3127,16 +3398,18 @@ function tickNearUI() {
   const p = pack();
   const N = p.near;
   const A = p.action;
+  const igniteLabel = A.boil || (state.lang === 'en' ? 'Ignite & Guess (Space)' : '点火猜词（空格）');
   const near = computeNear();
-  let text = '', label = A.default;
+  let text = '', label = igniteLabel;
   const weights = (state.causal && state.causal.normalizedWeights) || {};
+  const readyToIgnite = state.selectedSlots.length > 0 && Boolean(state.causal && state.causal.isTargetTop);
 
   if (near.type === 'spark') {
     text = (state.sparkPending && !world.sparkState.active) ? N.sparkPending : N.sparkLanded;
-    label = A.pickSpark;
+    label = igniteLabel;
   } else if (near.type === 'fly') {
     text = N.flyReady;
-    label = A.takeoff;
+    label = igniteLabel;
   } else if (near.type === 'token') {
     const tk = near.token;
     const w = weights[tk.id] || 0;
@@ -3148,7 +3421,7 @@ function tickNearUI() {
     } else {
       text = N.tokenBad(ch, sign);
     }
-    label = A.eatToken(ch);
+    label = readyToIgnite ? igniteLabel : A.eatToken(ch);
   } else if (near.type === 'boiler') {
     if (state.selectedSlots.length === 0) text = N.boilerEmpty;
     else if (state.causal && state.causal.isTargetTop) text = N.boilerReady;
@@ -3156,11 +3429,12 @@ function tickNearUI() {
       const ref = (curChapter().minStarSlots || ['ta', 'chi']).filter(id => !isSlotEmpty(id));
       text = N.boilerMissing(bowlWordList(ref));
     }
-    label = A.boil;
+    label = igniteLabel;
   } else if (state.selectedSlots.length) {
     text = (state.causal && state.causal.isTargetTop)
       ? N.openReady
       : N.openMissing(bowlWordList((curChapter().minStarSlots || ['ta', 'chi']).filter(id => !isSlotEmpty(id))));
+    label = igniteLabel;
   }
 
   if (text !== lastNearText) {
@@ -3203,9 +3477,12 @@ function tickTimers(dt) {
 }
 
 function setMuteLabel() {
-  const H = pack().hud;
-  muteBtn.textContent = state.muted ? H.muteOff : H.muteOn;
+  const en = state.lang === 'en';
+  muteBtn.textContent = en
+    ? (state.muted ? 'Music: OFF' : 'Music: ON')
+    : (state.muted ? '音乐:关' : '音乐:开');
   muteBtn.classList.toggle('off', state.muted);
+  muteBtn.setAttribute('aria-pressed', String(!state.muted));
 }
 function toggleMute() {
   state.muted = !state.muted;
@@ -3223,21 +3500,29 @@ function doAction() {
   }
   if (state.phase !== 'ground') return;
   const near = computeNear();
+  const readyToIgnite = state.selectedSlots.length > 0 && Boolean(state.causal && state.causal.isTargetTop);
+  if (near.type === 'fly') { startTakeoff(); return; }
+  if (near.type === 'token' && !readyToIgnite) { tryEat(near.token.id); return; }
+  if (near.type === 'boiler') { tryBoil(); return; }
   if (near.type === 'spark') {
+    if (state.selectedSlots.length > 0) {
+      quickRefineAndFly();
+      return;
+    }
     audio.ui();
     if (state.sparkPending && !world.sparkState.active) showCoachKey('sparkPending');
     else showCoachKey('sparkLanded');
     return;
   }
-  if (near.type === 'fly') { startTakeoff(); return; }
-  if (near.type === 'token') { tryEat(near.token.id); return; }
-  if (near.type === 'boiler') { tryBoil(); return; }
+  if (state.selectedSlots.length > 0) {
+    quickRefineAndFly();
+    return;
+  }
   if (state.sparks < 3) {
-    if (state.selectedSlots.length) showCoachKey('guideBoiler');
-    else showCoachKey('nudgeFirst', { keyStart: true });
+    showCoachKey('nudgeFirst', { keyStart: true });
     audio.ui();
   } else {
-    showCoachKey('readyFlyPrompt');
+    startTakeoff();
   }
 }
 
@@ -3259,6 +3544,7 @@ function tryEat(id) {
   const weights = (state.causal && state.causal.normalizedWeights) || {};
   if (typeof audio.clueToggle === 'function') audio.clueToggle(true, weights[id] || 0.25);
   else audio.munch(tk.num - 1);
+  notifyNpcForIsland1SlotPick(id);
   const ch = curChapter();
   if (Array.isArray(ch.fruitTrapIds) && ch.fruitTrapIds.includes(id)) {
     castle.setGuduMood?.('hiccup');
@@ -3615,6 +3901,7 @@ function resolveRing(ring) {
     if (!state.customSentence && state.chapterIdx === 0) codex.markChapterDone('ch1');
     renderChapterPicker();
     updateHUD();
+    npcTutor?.react?.('clear');
     showCoachKey('ringSpark1', { ringId: ring.id, ringWord: chosenWord, pctStr });
     schedule(2.5, () => {
       if (state.phase === 'flying' && flight.result === 'spark') enterFinale();
@@ -3705,9 +3992,19 @@ function enterFinale() {
   if (isHit) {
     audio.aurora();
     fx.burst({ x: flight.x, y: flight.y + 4, z: flight.z - 2 }, [0x8ff2c8, 0xffe38a, 0xa9b8ff, 0xff9ad1], 60, { speed: 8, up: 3.4, life: 1.8, size: 0.8, gravity: -1.0, jitter: 2 });
+    const earnedStars = (state.causal && state.causal.isTargetTop) ? (state.causal.stars || 2) : 1;
+    if (earnedStars >= 2) {
+      triggerStageClearReward({
+        stationKey: 'island-1',
+        actIdx: state.chapterIdx,
+        stars: earnedStars,
+        organ: 'transformer',
+      });
+    }
   } else {
     audio.ui();
   }
+  syncOverlayVisibility();
 }
 
 function returnToMeadowRewire(clearForThreeStar = false) {
@@ -4133,6 +4430,9 @@ function resetToIntro(opts = {}) {
   clearTimers();
   clearBoil();
   if (photoStudio?.isPhotoMode?.()) photoStudio.exitPhotoMode();
+  rewards?.closeVictoryChest?.();
+  rewards?.closeBadgeWall?.();
+  clearNpcHighlights();
   cinematic?.setBossPresence?.(null);
   cabin.close();
   closeVoyageMap({ silent: true });
@@ -4168,6 +4468,8 @@ function resetToIntro(opts = {}) {
   resetPlayer(true);
   resetStateVars(false);
   if (statsEl) statsEl.classList.remove('hidden');
+  if (sparkStatEl) sparkStatEl.classList.remove('hidden');
+  if (windowStatEl) windowStatEl.classList.add('hidden');
   if (wishCardEl) wishCardEl.classList.remove('hidden');
   if (i1ShareBoxEl) i1ShareBoxEl.classList.add('hidden');
   state.wishCollapsed = true;
@@ -4195,7 +4497,8 @@ function resetToIntro(opts = {}) {
   syncChapterVisuals();
   syncMobileJoystickVisibility();
   syncCardHandVisibility();
-  audio.setMood?.('meadow');
+  syncAudioMood('island-1');
+  syncOverlayVisibility();
   if (opts.smoothFromCinema) {
     camPos.copy(camera.position);
     camSnap = false;
@@ -4207,8 +4510,11 @@ function resetToIntro(opts = {}) {
 function startGame(snap = false, opts = {}) {
   audio.init();
   audio.setMuted(state.muted);
-  audio.setMood?.('meadow');
+  syncAudioMood('island-1');
   if (photoStudio?.isPhotoMode?.()) photoStudio.exitPhotoMode();
+  rewards?.closeVictoryChest?.();
+  rewards?.closeBadgeWall?.();
+  clearNpcHighlights();
   cinematic?.setBossPresence?.(null);
   clearTimers();
   clearBoil();
@@ -4252,6 +4558,8 @@ function startGame(snap = false, opts = {}) {
   }
   world.setPosNumbersScrambled?.(state.posScrambled);
   if (statsEl) statsEl.classList.remove('hidden');
+  if (sparkStatEl) sparkStatEl.classList.remove('hidden');
+  if (windowStatEl) windowStatEl.classList.add('hidden');
   if (wishCardEl) wishCardEl.classList.remove('hidden');
   if (i1ShareBoxEl) i1ShareBoxEl.classList.add('hidden');
   state.wishCollapsed = true;
@@ -4280,6 +4588,8 @@ function startGame(snap = false, opts = {}) {
   syncGuideTarget(true);
   syncMobileJoystickVisibility();
   syncCardHandVisibility();
+  npcTutor?.openLesson?.('island-1', { actIdx: state.chapterIdx, auto: true });
+  syncOverlayVisibility();
   if (snap) camSnap = true;
   if (typeof audio.steamWhistle === 'function') audio.steamWhistle();
   else audio.ui();
@@ -4515,6 +4825,10 @@ window.addEventListener('keydown', (e) => {
   }
 
   if (code === 'Escape') {
+    const openWall = document.querySelector('.tc-badges-backdrop:not(.hidden)');
+    if (openWall) { e.preventDefault(); rewards?.closeBadgeWall?.(); return; }
+    const openChest = document.querySelector('.tc-chest-backdrop:not(.hidden)');
+    if (openChest) { e.preventDefault(); rewards?.closeVictoryChest?.(); return; }
     if (cardInspectStandaloneOpen) { e.preventDefault(); closeCardInspectModal(); return; }
     if (state.deckModalOpen) { e.preventDefault(); closeDeckModal(); return; }
     if (state.detailModalOpen) { e.preventDefault(); closeDetailModal(); return; }
@@ -4683,7 +4997,7 @@ for (const button of [camBtn, finaleCamBtn]) {
 
 startBtn.addEventListener('click', (e) => {
   e.currentTarget.blur();
-  if (state.destKey === 'island-1') startGame(false);
+  if (state.destKey === 'island-1') startGame(false, { skipTokenize: true });
   else navigateDestination(state.destKey);
 });
 replayBtn.addEventListener('click', (e) => { e.currentTarget.blur(); startGame(true, { skipOnboard: true }); });
@@ -5182,7 +5496,7 @@ requestAnimationFrame(frame);
 
 // ---------- 自动化测试与 QA 调试观测接口 (v1-v5 100% 兼容 + v6 全系统实机验收钩子) ----------
 window.__game = {
-  version: '6.0.0',
+  version: '7.0.0',
   setCameraView,
   setCameraOrbit,
   startCinema: () => startOpeningCinema({ autoplay: true, userGesture: true, returnMode: state.started && state.phase !== 'intro' ? 'resume' : 'intro' }),
@@ -5206,7 +5520,7 @@ window.__game = {
     const islandNum = state.destKey.startsWith('island-') ? parseInt(state.destKey.slice(7), 10) : 0;
     const cinemaState = cinematic?.getState?.() || { active: false, actIdx: 0, shotIdx: 0, time: 0, duration: 84 };
     return {
-      version: '6.0.0',
+      version: '7.0.0',
       lang: state.lang,
       tier: state.tier,
       skyMood: state.skyMood,
@@ -5272,6 +5586,10 @@ window.__game = {
         rotY: +castle.group.rotation.y.toFixed(3),
       },
       muted: state.muted,
+      guduTutorPose: castle.getGuduTutorPose?.() || 'idle',
+      npc: npcTutor?.getState?.() || null,
+      rewards: rewards?.getState?.() || null,
+      audio: audio.state(),
       timers: state.timers.length,
       player: { x: +player.x.toFixed(2), y: +(player.y || 0).toFixed(2), z: +player.z.toFixed(2), yaw: +player.yaw.toFixed(3), speed: +player.speed.toFixed(2) },
       flight: { stage: flight.stage, result: flight.result, t: +flight.t.toFixed(2), x: +flight.x.toFixed(2), y: +flight.y.toFixed(2), z: +flight.z.toFixed(2), yaw: +flight.yaw.toFixed(3), resultT: +flight.resultT.toFixed(2), orbitA: +flight.orbitA.toFixed(2) },
@@ -5315,7 +5633,11 @@ window.__game = {
       state.eaten.add(id);
       world.eatToken(id);
     });
-    return recomputeIsland1();
+    const res = recomputeIsland1();
+    if (state.selectedSlots.length > 0) {
+      notifyNpcForIsland1SlotPick(state.selectedSlots[state.selectedSlots.length - 1]);
+    }
+    return res;
   },
   toggleSlotClue: (slotId) => toggleSlotClue(slotId),
   quickRefineAndFly: () => quickRefineAndFly(),
@@ -5375,10 +5697,25 @@ window.__game = {
 };
 
 window.__tcTest = {
+  npcTutor,
+  rewards,
+  getAudioState: () => audio.state(),
+  openVictoryChestPreview: (payload = {}) => {
+    rewards?.showVictoryChest?.({
+      stationKey: state.destKey,
+      actIdx: state.chapterIdx,
+      stars: 3,
+      ...(payload || {}),
+    });
+    syncOverlayVisibility();
+    return rewards?.getState?.() || null;
+  },
+  resetIslandHand: (islandNum = 2) => cabin.resetIslandSession(islandNum),
   getState: () => window.__game.getSnapshot(),
   jumpCinemaShot: (shotIdx) => window.__game.jumpCinemaShot(shotIdx),
   skipCinema: () => {
     cinematic?.skip?.();
+    syncOverlayVisibility();
     return window.__game.getSnapshot();
   },
   navigate: (destKey, subOpts = {}) => {
@@ -5407,12 +5744,13 @@ window.__tcTest = {
     closeCardInspectModal();
     return true;
   },
-  selectBoss: (bossIdx) => {
+  selectBoss: (bossIdx, opts = {}) => {
     if (state.destKey !== 'clinic' || state.phase !== 'cabin') {
       navigateDestination('clinic', { caseIdx: bossIdx, skipOnboard: true, skipTokenize: true });
+      if (opts && opts.resetDuel) return cabin.selectBoss(bossIdx, opts);
       return cabin.getBossDuelState();
     }
-    return cabin.selectBoss(bossIdx);
+    return cabin.selectBoss(bossIdx, opts);
   },
   enterPhotoMode: () => {
     photoStudio?.enterPhotoMode?.();

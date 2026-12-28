@@ -1,8 +1,10 @@
-// 信风群岛: 七座独立立体微缩浮空箱庭与双态圣殿管理器
-// 涵盖 island-1..island-6, clinic 夜蚀决战海, forge 晨曦天空造物港
+// 信风群岛: 8 站立体浮空箱庭、Blender 24 射线 BVH AO 建筑群加载器与 5 尊高模故障巨兽工厂
+// 涵盖 island-1 外环断桥信驿, island-2..6 五座主题学科奇观岛, clinic 夜蚀风暴古剧场, forge 破晓天工造物圣殿
 
-import { makeStuccoTex } from '../helpers.js';
+import { makeStuccoTex, makeWoodTex, retextSprite } from '../helpers.js';
 import * as DefaultTHREE from '../../vendor/three/three.module.js';
+import { POSITION_SCALE as SCALE_2TO5, islands2To5 } from '../assets/islands-2to5-glb.js';
+import { POSITION_SCALE as SCALE_6TO8, islands6To8, bossGlbMeshes } from '../assets/islands-6to8-glb.js';
 
 export const DIORAMA_KEYS = [
   'island-1',
@@ -15,47 +17,47 @@ export const DIORAMA_KEYS = [
   'forge',
 ];
 
-// 三套时段光影色板 (亮部 / 中间调 / 冷阴影 / 地面暖反弹 / 月光边缘)
+// 三套时段光影色板 (暖阳受光 / 草木中间调 / 群青冷影 / 大地暖反弹 / 逆光亮边)
 export const PALETTES = {
   daylight: {
-    highlight: 0xfff3d6,
+    highlight: 0xfff4d8,
     midtone: 0x8cc56a,
-    shadow: 0x5b6fa8,
-    bounce: 0xe8c77a,
-    rim: 0xfff8e6,
-    stoneTop: 0xf4e7c8,
-    stoneMid: 0xc9b48d,
-    brass: 0xe2ab4f,
+    shadow: 0x5872ad,
+    bounce: 0xebc97c,
+    rim: 0xfff9e8,
+    stoneTop: 0xf5e9cc,
+    stoneMid: 0xcab58e,
+    brass: 0xe5af54,
     wood: 0x8f5d3c,
   },
   twilight: {
-    highlight: 0xffd19a,
-    midtone: 0xd98a6a,
-    shadow: 0x6a4f8c,
-    bounce: 0xf29a6b,
-    rim: 0xffe0b8,
-    stoneTop: 0xf0c193,
-    stoneMid: 0xc4795b,
-    brass: 0xe6a64c,
+    highlight: 0xffd49e,
+    midtone: 0xd98b6c,
+    shadow: 0x675292,
+    bounce: 0xf29d6e,
+    rim: 0xffe3bd,
+    stoneTop: 0xf2c598,
+    stoneMid: 0xc47b5d,
+    brass: 0xe8a94e,
     wood: 0x784838,
   },
   starlight: {
-    highlight: 0xffc46b,
-    midtone: 0x3e5a7a,
-    shadow: 0x1e2348,
-    bounce: 0x2f6a72,
-    rim: 0xbfd6ff,
-    stoneTop: 0x84a0c4,
-    stoneMid: 0x3a5273,
-    brass: 0xdca44c,
-    wood: 0x4b3d52,
+    highlight: 0xffc870,
+    midtone: 0x426184,
+    shadow: 0x202852,
+    bounce: 0x35747d,
+    rim: 0xc4dcff,
+    stoneTop: 0x8ca8cc,
+    stoneMid: 0x3e587a,
+    brass: 0xe0a850,
+    wood: 0x4e4056,
   },
 };
 
-// 水彩墨边统一非纯黑墨色
 export const INK_HEX = 0x3a2a3e;
 
 const TAU = Math.PI * 2;
+const STANDARD_BATCH_KEYS = ['stone', 'timber', 'roof', 'metal', 'foliage', 'crystal', 'ember', 'cloth'];
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -74,6 +76,479 @@ function lcg(seed) {
   };
 }
 
+function decodeBase64Bytes(b64) {
+  if (typeof atob === 'function') {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  return new Uint8Array(Buffer.from(b64, 'base64'));
+}
+
+// 解码 <3h3b3B 12-Byte 打包顶点与 Uint16 索引缓冲
+export function decodePackedBatchGeometry(THREE, pair, scale = 1024) {
+  if (!Array.isArray(pair) || pair.length < 2) return null;
+  const [vB64, iB64] = pair;
+  if (!vB64 || !iB64) return null;
+
+  const vBytes = decodeBase64Bytes(vB64);
+  const vView = new DataView(vBytes.buffer, vBytes.byteOffset, vBytes.byteLength);
+  const vertCount = Math.floor(vBytes.byteLength / 12);
+  const positions = new Float32Array(vertCount * 3);
+  const normals = new Int8Array(vertCount * 3);
+  const colors = new Uint8Array(vertCount * 3);
+  const uvs = new Float32Array(vertCount * 2);
+  const invScale = 1 / (Number(scale) || 1024);
+
+  for (let v = 0, off = 0; v < vertCount; v++, off += 12) {
+    const px = vView.getInt16(off, true) * invScale;
+    const py = vView.getInt16(off + 2, true) * invScale;
+    const pz = vView.getInt16(off + 4, true) * invScale;
+    const i3 = v * 3;
+    const i2 = v * 2;
+    positions[i3] = px;
+    positions[i3 + 1] = py;
+    positions[i3 + 2] = pz;
+    normals[i3] = vView.getInt8(off + 6);
+    normals[i3 + 1] = vView.getInt8(off + 7);
+    normals[i3 + 2] = vView.getInt8(off + 8);
+    colors[i3] = vView.getUint8(off + 9);
+    colors[i3 + 1] = vView.getUint8(off + 10);
+    colors[i3 + 2] = vView.getUint8(off + 11);
+    uvs[i2] = (px + py * 0.45) * 0.2;
+    uvs[i2 + 1] = (pz - py * 0.68) * 0.2;
+  }
+
+  const iBytes = decodeBase64Bytes(iB64);
+  const iView = new DataView(iBytes.buffer, iBytes.byteOffset, iBytes.byteLength);
+  const idxCount = Math.floor(iBytes.byteLength / 2);
+  const indices = new Uint16Array(idxCount);
+  for (let i = 0; i < idxCount; i++) {
+    indices[i] = iView.getUint16(i * 2, true);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3, true));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3, true));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+// 轻量暖阳晴空回退环境贴图: 当场景尚未挂载全局 PMREM 时保证黄铜与锻铁依然反射通透高光
+const fallbackEnvByRenderer = new WeakMap();
+let sharedFallbackEquirect = null;
+
+function getFallbackEquirect(THREE) {
+  if (sharedFallbackEquirect) return sharedFallbackEquirect;
+  const w = 64;
+  const h = 32;
+  const data = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    const v = 1 - (y + 0.5) / h;
+    for (let x = 0; x < w; x++) {
+      const u = (x + 0.5) / w;
+      const az = u * TAU;
+      const sun = Math.max(0, Math.cos(az - 1.05) * Math.sin(v * Math.PI));
+      let r;
+      let g;
+      let b;
+      if (v > 0.5) {
+        const t = (v - 0.5) / 0.5;
+        r = 250 * (1 - t) + 116 * t + sun * 42;
+        g = 224 * (1 - t) + 170 * t + sun * 30;
+        b = 188 * (1 - t) + 238 * t + sun * 14;
+      } else {
+        const t = v / 0.5;
+        r = 74 * (1 - t) + 182 * t;
+        g = 86 * (1 - t) + 174 * t;
+        b = 112 * (1 - t) + 148 * t;
+      }
+      const idx = (y * w + x) * 4;
+      data[idx] = clamp(Math.round(r), 0, 255);
+      data[idx + 1] = clamp(Math.round(g), 0, 255);
+      data[idx + 2] = clamp(Math.round(b), 0, 255);
+      data[idx + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  sharedFallbackEquirect = tex;
+  return tex;
+}
+
+function bindMetallicReflection(THREE, mesh, material) {
+  mesh.onBeforeRender = (renderer, scn) => {
+    if (scn && scn.environment) {
+      if (material.envMap !== null) {
+        material.envMap = null;
+        material.needsUpdate = true;
+      }
+    } else if (renderer && typeof THREE.PMREMGenerator === 'function') {
+      let envTex = fallbackEnvByRenderer.get(renderer);
+      if (!envTex) {
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        pmrem.compileEquirectangularShader();
+        envTex = pmrem.fromEquirectangular(getFallbackEquirect(THREE)).texture;
+        pmrem.dispose();
+        fallbackEnvByRenderer.set(renderer, envTex);
+      }
+      if (envTex && material.envMap !== envTex) {
+        material.envMap = envTex;
+        material.needsUpdate = true;
+      }
+    }
+  };
+  return mesh;
+}
+
+function createBatchMaterialLibrary(THREE, { stoneMap = null, woodMap = null, fog = true, trackMat = m => m } = {}) {
+  return {
+    stone: trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        map: stoneMap,
+        roughness: 0.84,
+        metalness: 0.04,
+        envMapIntensity: 0.86,
+        fog,
+      })
+    ),
+    timber: trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        map: woodMap,
+        roughness: 0.76,
+        metalness: 0.03,
+        envMapIntensity: 0.78,
+        fog,
+      })
+    ),
+    roof: trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.66,
+        metalness: 0.08,
+        envMapIntensity: 0.94,
+        fog,
+      })
+    ),
+    metal: trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.34,
+        metalness: 0.78,
+        envMapIntensity: 1.18,
+        emissive: 0x3b240a,
+        emissiveIntensity: 0.08,
+        fog,
+      })
+    ),
+    foliage: trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.78,
+        metalness: 0.02,
+        envMapIntensity: 0.84,
+        fog,
+      })
+    ),
+    crystal: trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.18,
+        metalness: 0.12,
+        envMapIntensity: 1.28,
+        emissive: 0x52b8c8,
+        emissiveIntensity: 0.32,
+        fog,
+      })
+    ),
+    ember: trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.44,
+        metalness: 0.04,
+        emissive: 0xff8c2e,
+        emissiveIntensity: 1.15,
+        toneMapped: true,
+        fog,
+      })
+    ),
+    cloth: trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.72,
+        metalness: 0.02,
+        side: THREE.DoubleSide,
+        fog,
+      })
+    ),
+  };
+}
+
+// ============================================================================
+// 顶层导出工厂: 构建 5 尊高精度 Blender 烘焙机械故障巨兽 (供 cinematic.js 与实战调用)
+// BOSS_DUELS 语义精确映射:
+//   0 (旧版扳手蟹) -> boss4 (12 齿黄铜齿轮大钳紫铜铆接蒸汽巨蟹)
+//   1 (急派铃铛魔) -> boss0 (裂纹青铜洪钟失控盖章魔偶)
+//   2 (错账齿轮鳗) -> boss3 (黑曜石金珠算盘日晷巨像)
+//   3 (附和罗盘妖) -> boss1 (十肋黄铜留声机号角铜鳞海妖)
+//   4 (沉页迷雾鲸) -> boss2 (深海铆接铜潜盔提灯触手巨兽)
+// ============================================================================
+const cachedBossGeos = new Map();
+const BOSS_INDEX_TO_GLB = ['boss4', 'boss0', 'boss3', 'boss1', 'boss2'];
+const bossEnvByRenderer = new WeakMap();
+let sharedBossStudioEquirect = null;
+
+function getBossStudioEquirect(THREE) {
+  if (sharedBossStudioEquirect) return sharedBossStudioEquirect;
+  const w = 64;
+  const h = 32;
+  const data = new Uint8Array(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    const v = 1 - (y + 0.5) / h;
+    const theta = (1 - v) * Math.PI;
+    const sinT = Math.sin(theta);
+    const cosT = Math.cos(theta);
+    for (let x = 0; x < w; x++) {
+      const u = (x + 0.5) / w;
+      const phi = u * TAU;
+      const dx = sinT * Math.cos(phi);
+      const dy = cosT;
+      const dz = sinT * Math.sin(phi);
+      // Strong warm-gold back-left rim + crisp sky-cyan front-right key + warm furnace bounce
+      const rimDot = Math.max(0, dx * -0.62 + dy * 0.56 + dz * -0.55);
+      const keyDot = Math.max(0, dx * 0.52 + dy * 0.34 + dz * 0.78);
+      const bounceDot = Math.max(0, -dy * 0.75 + dz * 0.45);
+      const rim = Math.pow(rimDot, 2.2) * 235;
+      const key = Math.pow(keyDot, 1.8) * 195;
+      const bounce = Math.pow(bounceDot, 1.6) * 125;
+      const baseR = 54 + 42 * Math.max(0, dy);
+      const baseG = 72 + 58 * Math.max(0, dy);
+      const baseB = 108 + 76 * Math.max(0, dy);
+      const r = baseR + rim * 1.05 + key * 0.56 + bounce * 1.02;
+      const g = baseG + rim * 0.80 + key * 0.90 + bounce * 0.62;
+      const b = baseB + rim * 0.42 + key * 1.08 + bounce * 0.28;
+      const idx = (y * w + x) * 4;
+      data[idx] = clamp(Math.round(r), 0, 255);
+      data[idx + 1] = clamp(Math.round(g), 0, 255);
+      data[idx + 2] = clamp(Math.round(b), 0, 255);
+      data[idx + 3] = 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat);
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  if (THREE.SRGBColorSpace) tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  sharedBossStudioEquirect = tex;
+  return tex;
+}
+
+function bindBossStudioReflection(THREE, mesh, material) {
+  mesh.onBeforeRender = renderer => {
+    if (!renderer || typeof THREE.PMREMGenerator !== 'function') return;
+    let envTex = bossEnvByRenderer.get(renderer);
+    if (!envTex) {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      pmrem.compileEquirectangularShader();
+      envTex = pmrem.fromEquirectangular(getBossStudioEquirect(THREE)).texture;
+      pmrem.dispose();
+      bossEnvByRenderer.set(renderer, envTex);
+    }
+    if (envTex && material.envMap !== envTex) {
+      material.envMap = envTex;
+      material.needsUpdate = true;
+    }
+  };
+  return mesh;
+}
+
+function createBossMaterialLibrary(THREE, { fog = true } = {}) {
+  return {
+    stone: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.60,
+      metalness: 0.14,
+      envMapIntensity: 1.55,
+      emissive: 0x263852,
+      emissiveIntensity: 0.22,
+      fog,
+    }),
+    timber: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.56,
+      metalness: 0.08,
+      envMapIntensity: 1.35,
+      emissive: 0x3a2416,
+      emissiveIntensity: 0.18,
+      fog,
+    }),
+    roof: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.46,
+      metalness: 0.18,
+      envMapIntensity: 1.50,
+      emissive: 0x233e46,
+      emissiveIntensity: 0.18,
+      fog,
+    }),
+    metal: new THREE.MeshStandardMaterial({
+      color: 0xfff8eb,
+      vertexColors: true,
+      roughness: 0.24,
+      metalness: 0.80,
+      envMapIntensity: 2.30,
+      emissive: 0x422d18,
+      emissiveIntensity: 0.20,
+      fog,
+    }),
+    foliage: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.68,
+      metalness: 0.04,
+      envMapIntensity: 1.20,
+      fog,
+    }),
+    crystal: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.14,
+      metalness: 0.16,
+      envMapIntensity: 1.95,
+      emissive: 0x62dce8,
+      emissiveIntensity: 0.58,
+      fog,
+    }),
+    ember: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.34,
+      metalness: 0.05,
+      emissive: 0xff9836,
+      emissiveIntensity: 1.45,
+      toneMapped: true,
+      fog,
+    }),
+    cloth: new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.62,
+      metalness: 0.04,
+      envMapIntensity: 1.22,
+      emissive: 0x30263c,
+      emissiveIntensity: 0.15,
+      side: THREE.DoubleSide,
+      fog,
+    }),
+  };
+}
+
+export function createBlenderBossGroup(bossIdx = 0, opts = {}) {
+  const THREE = opts.THREE || DefaultTHREE;
+  const fog = opts.fog !== false;
+  const normIdx = ((Math.trunc(Number(bossIdx) || 0) % 5) + 5) % 5;
+  const key =
+    typeof bossIdx === 'string' && Object.hasOwn(bossGlbMeshes, bossIdx)
+      ? bossIdx
+      : BOSS_INDEX_TO_GLB[normIdx];
+  const rawBatches = bossGlbMeshes?.[key]?.staticBatches || bossGlbMeshes?.[key]?.batches || bossGlbMeshes?.[key] || {};
+
+  let geoSet = cachedBossGeos.get(key);
+  if (!geoSet) {
+    geoSet = {};
+    for (const bName of STANDARD_BATCH_KEYS) {
+      if (!rawBatches[bName]) continue;
+      const g = decodePackedBatchGeometry(THREE, rawBatches[bName], SCALE_6TO8);
+      if (g) geoSet[bName] = g;
+    }
+    cachedBossGeos.set(key, geoSet);
+  }
+
+  const mats = createBossMaterialLibrary(THREE, { fog });
+  const root = new THREE.Group();
+  root.name = 'blender-' + key;
+
+  const rig = new THREE.Group();
+  rig.name = key + '-rig';
+  root.add(rig);
+
+  for (const bName of STANDARD_BATCH_KEYS) {
+    const geo = geoSet[bName];
+    if (!geo) continue;
+    const mat = mats[bName] || mats.stone;
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = key + '-' + bName;
+    mesh.castShadow = bName !== 'ember';
+    mesh.receiveShadow = bName !== 'ember';
+    if (bName !== 'ember') {
+      bindBossStudioReflection(THREE, mesh, mat);
+    }
+    rig.add(mesh);
+  }
+
+  if (opts.withLightRig) {
+    const lightRig = new THREE.Group();
+    lightRig.name = key + '-three-point-rig';
+    const rimL = new THREE.PointLight(0xffd278, 38, 22, 1.35);
+    rimL.position.set(-3.4, 3.2, -2.5);
+    const keyL = new THREE.PointLight(0x80e4ff, 30, 22, 1.35);
+    keyL.position.set(2.8, 1.8, 4.2);
+    const embL = new THREE.PointLight(0xff963c, 18, 14, 1.5);
+    embL.position.set(0.0, 0.45, 2.5);
+    lightRig.add(rimL, keyL, embL);
+    root.add(lightRig);
+    root.userData.lightRig = { rimL, keyL, embL };
+  }
+
+  function pose(time = 0, attack = 0) {
+    const t = Number(time) || 0;
+    const atk = clamp(Number(attack) || 0, 0, 1.5);
+    rig.position.y = Math.sin(t * 2.3) * 0.14;
+    rig.position.z = atk * 0.42;
+    rig.rotation.x = atk * 0.18 + Math.sin(t * 1.9) * 0.04;
+    rig.rotation.z = Math.sin(t * 2.7) * (0.045 + atk * 0.08);
+    rig.rotation.y = Math.cos(t * 1.6) * 0.07;
+    if (mats.ember) {
+      mats.ember.emissiveIntensity = 1.45 + atk * 0.95 + 0.24 * Math.sin(t * 6.2);
+    }
+    if (mats.crystal) {
+      mats.crystal.emissiveIntensity = 0.58 + atk * 0.55 + 0.14 * Math.cos(t * 4.8);
+    }
+  }
+
+  root.pose = pose;
+  root.update = pose;
+  root.userData.bossKey = key;
+  root.userData.materials = mats;
+  root.userData.pose = pose;
+  return root;
+}
+
+// ============================================================================
+// 信风群岛浮空箱庭总管理器
+// ============================================================================
 export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {}) {
   const THREE = ThreeIn || DefaultTHREE;
   const rootGroup = new THREE.Group();
@@ -90,6 +565,8 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
   let labelsVisible = true;
   let fallbackOutlinesEnabled = false;
   let activeKey = null;
+  let currentLang = 'zh';
+  let buildingStationKey = null;
 
   function trackGeo(g) {
     if (g) ownedGeos.add(g);
@@ -104,15 +581,13 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     return t;
   }
 
-  // 程序化 4 阶水彩渐变贴图 (兼容浏览器与无 DOM 的 Node 自检)
   const celGrad = trackTex(
-    new THREE.DataTexture(new Uint8Array([56, 118, 182, 242]), 4, 1, THREE.RedFormat)
+    new THREE.DataTexture(new Uint8Array([58, 122, 186, 244]), 4, 1, THREE.RedFormat)
   );
   celGrad.minFilter = THREE.NearestFilter;
   celGrad.magFilter = THREE.NearestFilter;
   celGrad.needsUpdate = true;
 
-  // 柔和径向辉光 DataTexture (无 DOM 依赖)
   const radialData = new Uint8Array(64 * 64 * 4);
   for (let y = 0; y < 64; y++) {
     for (let x = 0; x < 64; x++) {
@@ -141,8 +616,7 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
 
   function makeToon(opts = {}) {
     if (typeof helpers.toonMaterial === 'function') {
-      const m = helpers.toonMaterial(opts);
-      return trackMat(m);
+      return trackMat(helpers.toonMaterial(opts));
     }
     return trackMat(
       new THREE.MeshToonMaterial({
@@ -152,21 +626,85 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     );
   }
 
-  // Use the world PMREM for broad stone highlights, polished metal and cut glass.
-  function glazed(opts) {
-    return trackMat(new THREE.MeshStandardMaterial({ roughness: 0.21, metalness: 0.14, ...opts }));
-  }
-  const stoneMap = typeof document === 'undefined' ? null : makeStuccoTex(0xf6f1ed, 0x826f68);
+  const hasDom = typeof document !== 'undefined';
+  const stoneMap = hasDom ? makeStuccoTex(0xf7f2ec, 0x8a776d) : null;
   if (stoneMap) stoneMap.wrapS = stoneMap.wrapT = THREE.RepeatWrapping;
-  const sharedStoneMat = trackMat(new THREE.MeshStandardMaterial({
-    vertexColors: true, map: stoneMap, roughness: 0.86, metalness: 0.04,
-  }));
+  const woodMap = hasDom ? makeWoodTex(0x9a6846, 0x5d3b24) : null;
+  if (woodMap) woodMap.wrapS = woodMap.wrapT = THREE.RepeatWrapping;
+
+  const sharedBatchMats = createBatchMaterialLibrary(THREE, {
+    stoneMap,
+    woodMap,
+    fog: true,
+    trackMat,
+  });
+
+  const sharedStoneMat = sharedBatchMats.stone;
   const sharedFoliageMat = makeToon({ vertexColors: true });
-  const sharedBrassMat = trackMat(new THREE.MeshStandardMaterial({
-    vertexColors: true, metalness: 0.76, roughness: 0.33,
-    emissive: 0x6e4510,
-    emissiveIntensity: 0.10,
-  }));
+
+  // 灵动波纹水纹贴图 (兼容浏览器与无 DOM 的 Node 自检)
+  const ripplePixels = new Uint8Array(64 * 64 * 4);
+  for (let y = 0; y < 64; y++) {
+    for (let x = 0; x < 64; x++) {
+      const u = (x / 64) * TAU;
+      const v = (y / 64) * TAU;
+      const wave = 0.5 + 0.28 * Math.sin(u * 3 + Math.cos(v * 2)) + 0.22 * Math.cos(v * 4 - u * 2);
+      const val = clamp(Math.round(196 + wave * 58), 0, 255);
+      const idx = (y * 64 + x) * 4;
+      ripplePixels[idx] = val;
+      ripplePixels[idx + 1] = clamp(val + 8, 0, 255);
+      ripplePixels[idx + 2] = 255;
+      ripplePixels[idx + 3] = 255;
+    }
+  }
+  const rippleWaterTex = trackTex(new THREE.DataTexture(ripplePixels, 64, 64, THREE.RGBAFormat));
+  rippleWaterTex.wrapS = THREE.RepeatWrapping;
+  rippleWaterTex.wrapT = THREE.RepeatWrapping;
+  rippleWaterTex.repeat.set(3.5, 3.5);
+  rippleWaterTex.magFilter = THREE.LinearFilter;
+  rippleWaterTex.minFilter = THREE.LinearFilter;
+  rippleWaterTex.needsUpdate = true;
+
+  function createRippleWaterSurface({
+    radiusTop = 10.5,
+    radiusBottom = 10.0,
+    height = 0.36,
+    segments = 32,
+    color = 0x46a8bd,
+    emissive = 0x1d687d,
+    emissiveIntensity = 0.38,
+    opacity = 0.74,
+  } = {}) {
+    const tex = trackTex(rippleWaterTex.clone());
+    tex.needsUpdate = true;
+    const mat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color,
+        map: tex,
+        emissive: new THREE.Color(emissive),
+        emissiveIntensity,
+        roughness: 0.14,
+        metalness: 0.16,
+        envMapIntensity: 1.25,
+        transparent: true,
+        opacity,
+      })
+    );
+    const geo = trackGeo(new THREE.CylinderGeometry(radiusTop, radiusBottom, height, segments));
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.receiveShadow = true;
+    bindMetallicReflection(THREE, mesh, mat);
+    return {
+      mesh,
+      mat,
+      animate(time, pulse = 0) {
+        tex.offset.x = (time * 0.035) % 1;
+        tex.offset.y = (Math.sin(time * 0.42) * 0.08) % 1;
+        mesh.rotation.y = Math.sin(time * 0.25) * 0.04;
+        mat.emissiveIntensity = emissiveIntensity + pulse * 0.36 + 0.06 * Math.sin(time * 2.4);
+      },
+    };
+  }
 
   const tmpMat4 = new THREE.Matrix4();
   const tmpQuat = new THREE.Quaternion();
@@ -188,7 +726,92 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     return tmpMat4.compose(tmpPos, tmpQuat, tmpScale).clone();
   }
 
-  // 按三套时段色板对静态顶点着色: 对齐主光源 (-46, 62, 38), 仅地表 opts.ground 混入中间调
+  function enableShadow(mesh, cast = true, receive = true) {
+    mesh.castShadow = cast;
+    mesh.receiveShadow = receive;
+    return mesh;
+  }
+
+  // 通用 Blender 岛屿资产解码器: 解码 staticBatches / batches 与全部带 pivot 的 animParts
+  function decodeIslandAsset(asset, scale = 1024, { cloneDynamicMats = false } = {}) {
+    const container = new THREE.Group();
+    container.name = 'blender-island-asset';
+    const staticGroup = new THREE.Group();
+    staticGroup.name = 'static-batches';
+    container.add(staticGroup);
+
+    const staticBatches = asset?.staticBatches || asset?.batches || {};
+    const staticMeshes = {};
+
+    for (const bName of STANDARD_BATCH_KEYS) {
+      if (!staticBatches[bName]) continue;
+      const geo = trackGeo(decodePackedBatchGeometry(THREE, staticBatches[bName], scale));
+      if (!geo) continue;
+      const mat = sharedBatchMats[bName] || sharedBatchMats.stone;
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.name = 'batch-' + bName;
+      mesh.castShadow = bName !== 'ember';
+      mesh.receiveShadow = bName !== 'ember';
+      if (bName === 'metal' || bName === 'crystal') {
+        bindMetallicReflection(THREE, mesh, mat);
+      }
+      staticGroup.add(mesh);
+      staticMeshes[bName] = mesh;
+    }
+
+    const animGroups = {};
+    const rawAnim = asset?.animParts || {};
+    for (const [partName, partSpec] of Object.entries(rawAnim)) {
+      if (!partSpec) continue;
+      const pivot = Array.isArray(partSpec.pivot) ? partSpec.pivot : [0, 0, 0];
+      const partBatches = partSpec.batches || partSpec.staticBatches || partSpec;
+      const pGroup = new THREE.Group();
+      pGroup.name = 'anim-' + partName;
+      pGroup.position.set(Number(pivot[0]) || 0, Number(pivot[1]) || 0, Number(pivot[2]) || 0);
+      pGroup.userData.basePivot = pGroup.position.clone();
+      const partMats = {};
+
+      for (const bName of STANDARD_BATCH_KEYS) {
+        if (!Array.isArray(partBatches[bName])) continue;
+        const geo = trackGeo(decodePackedBatchGeometry(THREE, partBatches[bName], scale));
+        if (!geo) continue;
+        // 自动核验: 若打包顶点中心仍在世界 pivot 附近而非局部 [0,0,0], 自动归零到局部 pivot
+        if (geo.boundingSphere && Math.hypot(pivot[0], pivot[1], pivot[2]) > 2.5) {
+          const c = geo.boundingSphere.center;
+          const distToWorld = Math.hypot(c.x - pivot[0], c.y - pivot[1], c.z - pivot[2]);
+          const distToLocal = Math.hypot(c.x, c.y, c.z);
+          if (distToWorld + 1.0 < distToLocal) {
+            geo.translate(-pivot[0], -pivot[1], -pivot[2]);
+            geo.computeBoundingSphere();
+          }
+        }
+        const baseMat = sharedBatchMats[bName] || sharedBatchMats.stone;
+        const mat = cloneDynamicMats ? trackMat(baseMat.clone()) : baseMat;
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.name = partName + '-' + bName;
+        mesh.castShadow = bName !== 'ember';
+        mesh.receiveShadow = bName !== 'ember';
+        if (bName === 'metal' || bName === 'crystal') {
+          bindMetallicReflection(THREE, mesh, mat);
+        }
+        pGroup.add(mesh);
+        partMats[bName] = mat;
+      }
+      pGroup.userData.partMats = partMats;
+      container.add(pGroup);
+      animGroups[partName] = pGroup;
+    }
+
+    return {
+      container,
+      staticGroup,
+      staticMeshes,
+      animGroups,
+      mounts: asset?.mounts || {},
+    };
+  }
+
+  // 以下保留首岛外环断桥信驿的程序化合并绘制辅助函数
   function makePalettePainter(pal, baseHex, opts = {}) {
     const base = new THREE.Color(baseHex);
     const yMin = opts.yMin ?? -6;
@@ -219,14 +842,12 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       }
       const rim = clamp(1 - Math.abs(ny), 0, 1) * smoothstep(0.3, 1.0, h);
       out.lerp(colRim, rim * rimStrength);
-      // Subtle variations across strata, baked into the existing vertex colours.
       const grain = Math.sin(x * 2.7 + z * 1.9 + y * 4.1);
-      out.multiplyScalar(0.82 + h * 0.13 + grain * 0.045);
+      out.multiplyScalar(0.84 + h * 0.12 + grain * 0.04);
       return out;
     };
   }
 
-  // 将多个带变换与色板函数的几何体合并为单一顶点着色 BufferGeometry, 严控 Draw Calls 与 0 NaN
   function mergeParts(parts) {
     const posArr = [];
     const normArr = [];
@@ -285,8 +906,7 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     return out;
   }
 
-  // 可选回退水彩墨边外壳: 先按焊接顶点平滑法线再外推 0.14m 消除非索引裂边; 默认不挂载以省去一倍三角面
-  function buildSmoothInkHullMesh(mergedGeo, thickness = 0.14) {
+  function buildSmoothInkHullMesh(mergedGeo, thickness = 0.12) {
     const srcP = mergedGeo.attributes.position;
     const srcN = mergedGeo.attributes.normal;
     const smoothMap = new Map();
@@ -342,7 +962,8 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     return m;
   }
 
-  function registerFallbackOutline(parentGroup, mergedGeo, thickness = 0.14) {
+  function registerFallbackOutline(parentGroup, mergedGeo, thickness = 0.12) {
+    if (!mergedGeo || mergedGeo.index) return;
     const rec = { parentGroup, mergedGeo, thickness, mesh: null };
     outlineTargets.push(rec);
     if (fallbackOutlinesEnabled) {
@@ -351,166 +972,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     }
   }
 
-  function enableShadow(mesh, cast = true, receive = true) {
-    mesh.castShadow = cast;
-    mesh.receiveShadow = receive;
-    return mesh;
-  }
-
-  // 雕琢多层浮空微缩星岛底座 (带顶面曲率阶地, 中层断崖岩层与底部倒锥悬空石笋)
-  function buildFloatingIslandParts(pal, opts = {}) {
-    const radius = opts.radius ?? 19.5;
-    const deckY = opts.deckY ?? 0.28;
-    const depth = opts.depth ?? 11.4;
-    const seed = opts.seed ?? 101;
-    const topColor = opts.topColor ?? pal.midtone;
-    const cliffColor = opts.cliffColor ?? pal.stoneMid;
-    const underColor = opts.underColor ?? pal.shadow;
-    const pierPos = opts.pierPos ?? [3.4, 10.5];
-    const rand = lcg(seed);
-    const parts = [];
-
-    // 1. 主浮岛三层阶梯岩盘与倒悬石根
-    const segs = 28;
-    const upperCyl = new THREE.CylinderGeometry(radius, radius * 0.93, 1.35, segs, 2);
-    const upAttr = upperCyl.attributes.position;
-    for (let i = 0; i < upAttr.count; i++) {
-      const x = upAttr.getX(i);
-      const y = upAttr.getY(i);
-      const z = upAttr.getZ(i);
-      const r = Math.hypot(x, z);
-      if (r > 0.5) {
-        const a = Math.atan2(z, x);
-        const wave = 1 + 0.085 * Math.sin(a * 5 + seed) + 0.05 * Math.cos(a * 9 - seed * 0.7);
-        const topLift = y > 0 ? 0.14 * Math.sin(x * 0.22) * Math.cos(z * 0.22) * smoothstep(8, radius, r) : 0;
-        upAttr.setXYZ(i, x * wave, y + topLift, z * wave);
-      }
-    }
-    parts.push({
-      geo: upperCyl,
-      matrix: composeM4(0, deckY - 0.675, -1.2),
-      paint: makePalettePainter(pal, topColor, {
-        yMin: -2,
-        yMax: 2.2,
-        bounce: 0.25,
-        ground: opts.groundTop === true,
-      }),
-    });
-    upperCyl.dispose();
-
-    const midStrata = new THREE.CylinderGeometry(radius * 0.91, radius * 0.64, depth * 0.42, 22, 3);
-    const midAttr = midStrata.attributes.position;
-    for (let i = 0; i < midAttr.count; i++) {
-      const x = midAttr.getX(i);
-      const y = midAttr.getY(i);
-      const z = midAttr.getZ(i);
-      const a = Math.atan2(z, x);
-      const jag = 1 + 0.13 * Math.sin(a * 7 + y * 0.6) + 0.07 * Math.cos(a * 11 - seed);
-      midAttr.setXYZ(i, x * jag, y, z * jag);
-    }
-    parts.push({
-      geo: midStrata,
-      matrix: composeM4(0, deckY - 1.35 - depth * 0.21, -1.2),
-      paint: makePalettePainter(pal, cliffColor, { yMin: -7, yMax: 1, bounce: 0.42 }),
-    });
-    midStrata.dispose();
-
-    const keelCone = new THREE.ConeGeometry(radius * 0.62, depth * 0.58, 16, 2);
-    const keelAttr = keelCone.attributes.position;
-    for (let i = 0; i < keelAttr.count; i++) {
-      const x = keelAttr.getX(i);
-      const y = keelAttr.getY(i);
-      const z = keelAttr.getZ(i);
-      const a = Math.atan2(z, x);
-      const jag = 1 + 0.16 * Math.cos(a * 6 + y * 0.5);
-      keelAttr.setXYZ(i, x * jag, y, z * jag);
-    }
-    parts.push({
-      geo: keelCone,
-      matrix: composeM4(0, deckY - 1.35 - depth * 0.42 - depth * 0.29, -1.2, 1, 1, 1, Math.PI, 0, 0),
-      paint: makePalettePainter(pal, underColor, { yMin: -13, yMax: -3, bounce: 0.52 }),
-    });
-    keelCone.dispose();
-
-    // 2. 底部副石笋与外围悬浮碎礁
-    const shardGeo = new THREE.DodecahedronGeometry(1, 0);
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * TAU + rand() * 0.45;
-      const dist = radius + 2.2 + rand() * 3.4;
-      const sx = 1.1 + rand() * 1.3;
-      const sy = 1.4 + rand() * 2.1;
-      const y = deckY - 1.8 + (rand() - 0.35) * 3.6;
-      parts.push({
-        geo: shardGeo,
-        matrix: composeM4(
-          Math.cos(a) * dist,
-          y,
-          -1.2 + Math.sin(a) * dist,
-          sx,
-          sy,
-          sx * 0.88,
-          rand() * 0.4,
-          a,
-          rand() * 0.3
-        ),
-        paint: makePalettePainter(pal, i % 2 ? cliffColor : underColor, { yMin: -8, yMax: 4 }),
-      });
-    }
-    shardGeo.dispose();
-
-    // Fit the painted stone coping to the same radial profile as the island rim.
-    const coping = new THREE.BoxGeometry(1, 1, 1);
-    for (let i = 0; i < segs; i++) {
-      const a = (i + 0.5) * TAU / segs;
-      const r = radius * (1 + 0.085 * Math.sin(a * 5 + seed) + 0.05 * Math.cos(a * 9 - seed * 0.7)) - 0.62;
-      const x = r * Math.cos(a), z = r * Math.sin(a);
-      const y = deckY + 0.14 * Math.sin(x * 0.22) * Math.cos(z * 0.22);
-      parts.push({
-        geo: coping,
-        matrix: composeM4(x, y - 0.1, z - 1.2, 0.86, 0.38, r * TAU / segs * 0.86, 0, -a),
-        paint: makePalettePainter(pal, i % 4 ? cliffColor : pal.stoneTop),
-      });
-    }
-    coping.dispose();
-
-    // 3. 飞船专属停泊栈桥平台与黄铜系缆桩
-    if (pierPos) {
-      const [px, pz] = pierPos;
-      const pierR = opts.pierRadius ?? 4.6;
-      const pierY = opts.pierDeckY ?? deckY;
-      const pierSlab = new THREE.CylinderGeometry(pierR, pierR + 0.45, 0.72, 12);
-      const bollard = new THREE.CylinderGeometry(0.22, 0.28, 0.82, 8);
-      parts.push({
-        geo: pierSlab,
-        matrix: composeM4(px, pierY - 0.34, pz),
-        paint: makePalettePainter(pal, pal.stoneTop, { yMin: -1, yMax: 2 }),
-      });
-      for (const side of [-1, 1]) {
-        parts.push({
-          geo: bollard,
-          matrix: composeM4(px + side * (pierR - 0.85), pierY + 0.4, pz + 1.8),
-          paint: makePalettePainter(pal, pal.brass, { yMin: 0, yMax: 2 }),
-        });
-      }
-      // Radial brass inlays share the pier draw call.
-      const band = new THREE.TorusGeometry(pierR - 0.22, 0.055, 5, 48);
-      parts.push({ geo: band, matrix: composeM4(px, pierY + 0.035, pz, 1, 1, 1, Math.PI / 2), paint: pal.brass });
-      const tick = new THREE.BoxGeometry(0.085, 0.046, 0.34);
-      for (let i = 0; i < 24; i++) {
-        const a = i * TAU / 24;
-        const r = pierR - 0.64;
-        parts.push({ geo: tick, matrix: composeM4(px + Math.sin(a) * r, pierY + 0.044, pz + Math.cos(a) * r, 1, 1, i % 3 ? 1 : 1.7, 0, a), paint: pal.brass });
-      }
-      band.dispose();
-      tick.dispose();
-      pierSlab.dispose();
-      bollard.dispose();
-    }
-
-    return parts;
-  }
-
-  // 蓬松多层叶簇几何: 法线按球心径向发散, 呈现手绘水彩团块体积感
   function createFluffyBushGeometry() {
     const lobes = [
       [0, 0.48, 0, 0.78],
@@ -566,63 +1027,334 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     return mesh;
   }
 
-  // 创建齿圈几何体 (用于第 4 岛天文星盘齿轮)
-  function buildGearWheelGeo(teeth, outerR, innerR, holeR, depth) {
-    const shape = new THREE.Shape();
-    for (let i = 0; i < teeth; i++) {
-      const steps = [
-        [0.0, innerR],
-        [0.15, outerR],
-        [0.52, outerR],
-        [0.68, innerR],
-      ];
-      for (let s = 0; s < steps.length; s++) {
-        const a = ((i + steps[s][0]) / teeth) * TAU;
-        const r = steps[s][1];
-        const x = Math.cos(a) * r;
-        const y = Math.sin(a) * r;
-        if (i === 0 && s === 0) shape.moveTo(x, y);
-        else shape.lineTo(x, y);
-      }
+  // 柔和接触阴影贴花、随风微摆立体草簇野花、以及 smoothstep 羽化空气微光雾材质
+  const contactPixels = new Uint8Array(64 * 64 * 4);
+  for (let y = 0; y < 64; y++) {
+    for (let x = 0; x < 64; x++) {
+      const dx = (x - 31.5) / 31.5;
+      const dy = (y - 31.5) / 31.5;
+      const d = Math.min(1, Math.hypot(dx, dy));
+      const a = Math.pow(1 - smoothstep(0.08, 1.0, d), 1.75);
+      const idx = (y * 64 + x) * 4;
+      contactPixels[idx] = 24;
+      contactPixels[idx + 1] = 22;
+      contactPixels[idx + 2] = 44;
+      contactPixels[idx + 3] = Math.round(a * 255);
     }
-    shape.closePath();
-    const hole = new THREE.Path();
-    hole.absarc(0, 0, holeR, 0, TAU, true);
-    shape.holes.push(hole);
-    const geo = new THREE.ExtrudeGeometry(shape, {
-      depth,
-      bevelEnabled: true,
-      bevelThickness: 0.06,
-      bevelSize: 0.06,
-      bevelSegments: 1,
-      steps: 1,
-    });
-    geo.translate(0, 0, -depth * 0.5);
-    return geo;
+  }
+  const contactShadowTex = trackTex(new THREE.DataTexture(contactPixels, 64, 64, THREE.RGBAFormat));
+  contactShadowTex.magFilter = THREE.LinearFilter;
+  contactShadowTex.minFilter = THREE.LinearFilter;
+  contactShadowTex.needsUpdate = true;
+  const sharedContactGeo = trackGeo(new THREE.PlaneGeometry(1, 1));
+  sharedContactGeo.rotateX(-Math.PI / 2);
+
+  function addContactShadows(parentGroup, spots) {
+    for (const [x, y, z, rx = 3.2, rz = rx, opacity = 0.34, tintHex = 0xffffff] of spots) {
+      const mat = trackMat(
+        new THREE.MeshBasicMaterial({
+          map: contactShadowTex,
+          color: tintHex,
+          transparent: true,
+          opacity,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -2,
+          polygonOffsetUnits: -2,
+        })
+      );
+      mat.userData.tcSkipGeometry = true;
+      const disc = new THREE.Mesh(sharedContactGeo, mat);
+      disc.position.set(x, y + 0.018, z);
+      disc.scale.set(rx * 2, 1, rz * 2);
+      disc.renderOrder = 1;
+      parentGroup.add(disc);
+    }
   }
 
-  // 创建箱庭浮动标牌 (支持浏览器 helpers.makeTextSprite 与无 DOM Node 回退)
-  function createFloatingLabel(title, subtitle, worldPos, accentHex = 0xffd19a) {
+  function buildGrassClumpGeo() {
+    const pos = [];
+    const nrm = [];
+    const col = [];
+    const blades = [
+      [0.0, 0.0, 0.0, 0.62, 0.12, 0.06],
+      [-0.14, 0.08, 0.65, 0.54, 0.11, 0.22],
+      [0.15, 0.06, -0.55, 0.56, 0.11, 0.20],
+      [0.04, -0.15, 1.85, 0.50, 0.10, 0.24],
+      [-0.12, -0.11, -1.95, 0.52, 0.10, 0.23],
+      [0.18, -0.06, 1.15, 0.44, 0.09, 0.28],
+      [-0.18, 0.12, 2.55, 0.46, 0.09, 0.27],
+    ];
+    const rootC = new THREE.Color(0x3a6e4a);
+    const tipC = new THREE.Color(0xb8e673);
+    const tmpC = new THREE.Color();
+    for (const [ox, oz, yaw, h, w, bend] of blades) {
+      const ca = Math.cos(yaw);
+      const sa = Math.sin(yaw);
+      const segs = 3;
+      for (let s = 0; s < segs; s++) {
+        const t0 = s / segs;
+        const t1 = (s + 1) / segs;
+        const w0 = w * (1 - t0 * 0.78);
+        const w1 = w * (1 - t1 * 0.88);
+        const y0 = t0 * h;
+        const y1 = t1 * h;
+        const b0 = bend * t0 * t0;
+        const b1 = bend * t1 * t1;
+        const p0L = [ox - ca * w0 + sa * b0, y0, oz - sa * w0 + ca * b0];
+        const p0R = [ox + ca * w0 + sa * b0, y0, oz + sa * w0 + ca * b0];
+        const p1L = [ox - ca * w1 + sa * b1, y1, oz - sa * w1 + ca * b1];
+        const p1R = [ox + ca * w1 + sa * b1, y1, oz + sa * w1 + ca * b1];
+        const nx = sa * 0.45;
+        const ny = 0.76;
+        const nz = ca * 0.45;
+        for (const [va, vb, vc, ta, tb, tc] of [
+          [p0L, p0R, p1R, t0, t0, t1],
+          [p0L, p1R, p1L, t0, t1, t1],
+        ]) {
+          for (const [pt, tt] of [[va, ta], [vb, tb], [vc, tc]]) {
+            pos.push(pt[0], pt[1], pt[2]);
+            nrm.push(nx, ny, nz);
+            tmpC.copy(rootC).lerp(tipC, tt);
+            col.push(tmpC.r, tmpC.g, tmpC.b);
+          }
+        }
+      }
+    }
+    const g = trackGeo(new THREE.BufferGeometry());
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    g.computeBoundingSphere();
+    return g;
+  }
+
+  function buildWildflowerGeo() {
+    const parts = [];
+    const petalGeo = new THREE.SphereGeometry(0.085, 6, 5);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * TAU;
+      parts.push({
+        geo: petalGeo,
+        matrix: composeM4(Math.cos(a) * 0.095, 0.34, Math.sin(a) * 0.095, 1.15, 0.42, 0.85, 0.18, -a, 0),
+        paint: 0xffffff,
+      });
+    }
+    parts.push({
+      geo: petalGeo,
+      matrix: composeM4(0, 0.36, 0, 0.72, 0.58, 0.72),
+      paint: 0xffe27a,
+    });
+    const merged = mergeParts(parts);
+    petalGeo.dispose();
+    return merged;
+  }
+
+  const sharedGrassClumpGeo = buildGrassClumpGeo();
+  const sharedWildflowerGeo = buildWildflowerGeo();
+  const sharedGrassMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.76,
+      metalness: 0.02,
+      side: THREE.DoubleSide,
+    })
+  );
+  const sharedFlowerMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.48,
+      metalness: 0.02,
+      emissive: 0xffd27a,
+      emissiveIntensity: 0.24,
+    })
+  );
+
+  function createSwayingMeadow(spots, {
+    grassTints = [0x92cf68, 0x7ab85a, 0xa8dc74, 0x67a456],
+    flowerColors = [0xfff2b0, 0xffb3a0, 0x9ef7e4, 0xffd166],
+    flowerStride = 2,
+  } = {}) {
+    const holder = new THREE.Group();
+    holder.name = 'storybook-meadow-tufts';
+    if (!Array.isArray(spots) || spots.length === 0) {
+      return { group: holder, animate() {} };
+    }
+    const grassInst = new THREE.InstancedMesh(sharedGrassClumpGeo, sharedGrassMat, spots.length);
+    grassInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    grassInst.castShadow = false;
+    grassInst.receiveShadow = true;
+    const flowerSpots = spots.filter((_, idx) => idx % flowerStride === 0);
+    const flowerInst = flowerSpots.length > 0
+      ? new THREE.InstancedMesh(sharedWildflowerGeo, sharedFlowerMat, flowerSpots.length)
+      : null;
+    if (flowerInst) {
+      flowerInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      holder.add(flowerInst);
+    }
+    spots.forEach(([x, y, z, s = 1, yaw = 0], idx) => {
+      grassInst.setMatrixAt(idx, composeM4(x, y, z, s, s, s, 0, yaw, 0));
+      grassInst.setColorAt(idx, tmpCol.setHex(grassTints[idx % grassTints.length]));
+    });
+    grassInst.instanceMatrix.needsUpdate = true;
+    if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
+    if (flowerInst) {
+      flowerSpots.forEach(([x, y, z, s = 1, yaw = 0], fIdx) => {
+        const fs = s * 0.95;
+        flowerInst.setMatrixAt(fIdx, composeM4(x + 0.08, y + 0.02, z + 0.06, fs, fs, fs, 0, yaw + 0.6, 0));
+        flowerInst.setColorAt(fIdx, tmpCol.setHex(flowerColors[fIdx % flowerColors.length]));
+      });
+      flowerInst.instanceMatrix.needsUpdate = true;
+      if (flowerInst.instanceColor) flowerInst.instanceColor.needsUpdate = true;
+    }
+    holder.add(grassInst);
+
+    function animate(time) {
+      for (let i = 0; i < spots.length; i++) {
+        const [x, y, z, s = 1, yaw = 0] = spots[i];
+        const breeze = Math.sin(time * 2.05 + x * 0.42 + z * 0.34) * 0.085;
+        grassInst.setMatrixAt(i, composeM4(x, y, z, s, s, s, breeze * 0.6, yaw, breeze));
+      }
+      grassInst.instanceMatrix.needsUpdate = true;
+      if (flowerInst) {
+        for (let fIdx = 0; fIdx < flowerSpots.length; fIdx++) {
+          const [x, y, z, s = 1, yaw = 0] = flowerSpots[fIdx];
+          const fs = s * 0.95;
+          const breeze = Math.sin(time * 2.05 + x * 0.42 + z * 0.34 + 0.3) * 0.095;
+          flowerInst.setMatrixAt(fIdx, composeM4(x + 0.08, y + 0.02, z + 0.06, fs, fs, fs, breeze * 0.6, yaw + 0.6, breeze));
+        }
+        flowerInst.instanceMatrix.needsUpdate = true;
+      }
+    }
+    return { group: holder, animate };
+  }
+
+  function sampleRingTuftSpots({
+    cx = -1.0,
+    cz = -1.0,
+    y = 0.28,
+    radii = [7.8, 11.4, 14.8],
+    counts = [10, 14, 16],
+    zMin = -16.0,
+    zMax = 16.0,
+    shipPose = null,
+    avoid = [],
+    seed = 101,
+  } = {}) {
+    const rnd = lcg(seed);
+    const out = [];
+    radii.forEach((rad, rIdx) => {
+      const cnt = counts[rIdx] || 12;
+      for (let i = 0; i < cnt; i++) {
+        const a = TAU * ((i + rnd() * 0.65) / cnt);
+        const rr = rad + (rnd() - 0.5) * 1.35;
+        const px = cx + Math.cos(a) * rr;
+        const pz = cz + Math.sin(a) * rr;
+        if (pz < zMin || pz > zMax) continue;
+        if (shipPose && Math.hypot(px - shipPose.x, pz - shipPose.z) < 5.35) continue;
+        let blocked = false;
+        for (const [ax, az, ar] of avoid) {
+          if (Math.hypot(px - ax, pz - az) < ar) {
+            blocked = true;
+            break;
+          }
+        }
+        if (blocked) continue;
+        out.push([px, y, pz, 0.84 + rnd() * 0.46, rnd() * TAU]);
+      }
+    });
+    return out;
+  }
+
+  function createFeatheredMistMaterial(colorHex = 0x9ef7e4, maxOpacity = 0.13, useInstanceColor = false) {
+    const mat = trackMat(
+      new THREE.ShaderMaterial({
+        uniforms: {
+          uColor: { value: new THREE.Color(colorHex) },
+          uOpacity: { value: clamp(maxOpacity, 0.0, 0.15) },
+          uTime: { value: 0 },
+        },
+        vertexShader: `
+          varying vec2 vUv;
+          varying vec3 vViewNormal;
+          varying vec3 vViewDir;
+          ${useInstanceColor ? 'varying vec3 vInstColor;' : ''}
+          void main() {
+            vUv = uv;
+            ${useInstanceColor ? 'vInstColor = instanceColor;' : ''}
+            mat4 modelMat = modelMatrix;
+            #ifdef USE_INSTANCING
+              modelMat = modelMatrix * instanceMatrix;
+            #endif
+            vec4 mvPos = viewMatrix * modelMat * vec4(position, 1.0);
+            vViewNormal = normalize(mat3(viewMatrix) * mat3(modelMat) * normal);
+            vViewDir = normalize(-mvPos.xyz);
+            gl_Position = projectionMatrix * mvPos;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uColor;
+          uniform float uOpacity;
+          uniform float uTime;
+          varying vec2 vUv;
+          varying vec3 vViewNormal;
+          varying vec3 vViewDir;
+          ${useInstanceColor ? 'varying vec3 vInstColor;' : ''}
+          void main() {
+            float edge = pow(clamp(abs(dot(normalize(vViewNormal), normalize(vViewDir))), 0.0, 1.0), 2.25);
+            float ends = smoothstep(0.0, 0.24, vUv.y) * (1.0 - smoothstep(0.32, 1.0, vUv.y));
+            float shimmer = 0.90 + 0.10 * sin(vUv.y * 12.0 - uTime * 2.4);
+            float alpha = uOpacity * edge * ends * shimmer;
+            if (alpha < 0.0015) discard;
+            vec3 col = uColor;
+            ${useInstanceColor ? 'col *= vInstColor;' : ''}
+            gl_FragColor = vec4(col, alpha);
+          }
+        `,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        toneMapped: false,
+      })
+    );
+    mat.userData.tcSkipGeometry = true;
+    return mat;
+  }
+
+  // 超大高反差胡桃木鎏金地标浮牌 (零穿模 depthTest:false + renderOrder:14 + 屏幕安全区自动钳制)
+  function createFloatingLabel(spec, worldPos, accentHex = 0xffd19a) {
+    const labelSpec =
+      typeof spec === 'string'
+        ? { titleZh: spec, subZh: '', titleEn: spec, subEn: '' }
+        : spec;
+    const isEn = currentLang === 'en';
+    const title = isEn ? (labelSpec.titleEn || labelSpec.titleZh) : labelSpec.titleZh;
+    const subtitle = isEn ? (labelSpec.subEn || labelSpec.subZh) : labelSpec.subZh;
+
     let sp = null;
-    if (typeof helpers.makeTextSprite === 'function' && typeof document !== 'undefined') {
+    if (typeof helpers.makeTextSprite === 'function' && hasDom) {
       sp = helpers.makeTextSprite({
         title,
         subtitle,
-        width: 468,
-        height: 196,
-        bg: 'rgba(16, 12, 30, 0.94)',
+        width: 620,
+        height: 244,
+        pad: 26,
+        bg: 'rgba(22, 14, 28, 0.94)',
         border: '#' + accentHex.toString(16).padStart(6, '0'),
-        borderWidth: 6,
-        titleColor: '#fff8e8',
-        subtitleColor: '#ffe7a4',
-        subtitleBg: 'rgba(8, 6, 18, 0.64)',
-        titleSize: 56,
-        subtitleSize: 38,
+        borderWidth: 8,
+        titleColor: '#fff9ec',
+        subtitleColor: '#ffe596',
+        subtitleBg: 'rgba(10, 7, 18, 0.74)',
+        titleSize: 68,
+        subtitleSize: 43,
         weight: 800,
         subtitleWeight: 700,
-        titleY: 0.37,
+        titleY: 0.36,
         subtitleY: 0.77,
-        scale: 1.72,
+        scale: 2.34,
       });
     } else {
       const mat = trackMat(
@@ -630,27 +1362,35 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
           map: softGlowTex,
           color: accentHex,
           transparent: true,
-          opacity: 0.78,
+          opacity: 0.85,
+          depthTest: false,
           depthWrite: false,
         })
       );
       sp = new THREE.Sprite(mat);
-      sp.scale.set(4.1, 1.72, 1);
+      sp.scale.set(5.95, 2.34, 1);
+    }
+    if (sp.material) {
+      sp.material.depthTest = false;
+      sp.material.depthWrite = false;
     }
     sp.name = 'diorama-label';
-    sp.renderOrder = 5;
+    sp.renderOrder = 14;
     sp.position.copy(worldPos);
     sp.visible = labelsVisible;
+    sp.userData.bilingualSpec = labelSpec;
+    sp.userData.anchorPos = worldPos.clone();
+    sp.userData.stationKey = buildingStationKey;
     allLabels.push(sp);
     return sp;
   }
 
-  // 预定义 8 大站点舞台构图, 停泊位, 高度探测函数与卡牌落点
+  // 8 大站点舞台构图: 第 2 至 8 站全面采用非对称三分之四对角线绘本机位 (飞船斜泊左前石砌码头, 正面炉膛咕嘟与侧面半木书屋同时朝向镜头, 中景至右景 68% 黄金视野无遮挡留给主体建筑奇观)
   function makeStageSpec(key) {
     if (key === 'island-1') {
       return {
         shipPose: { x: -10.6, y: 0, z: -10.8, yaw: 0.42 },
-        camPreset: { yaw: -2.4, pitch: 0.14, distance: 26.0, lookY: 4.3 },
+        camPreset: { yaw: -2.4, pitch: 0.15, distance: 25.5, lookY: 4.3 },
         terrainHeight: (x, z) => {
           const r = Math.hypot(x, z);
           if (r < 56.5) return 0;
@@ -678,26 +1418,26 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
 
     if (key === 'island-2') {
       return {
-        shipPose: { x: 3.4, y: 0.28, z: 10.4, yaw: 0.34 },
-        camPreset: { yaw: 0.14, pitch: 0.22, distance: 29.0, lookY: 5.2 },
+        shipPose: { x: -6.2, y: 0.28, z: 9.6, yaw: 0.06 },
+        camPreset: { yaw: 0.24, pitch: 0.18, distance: 27.8, lookX: -0.8, lookY: 5.5, lookZ: 0.8 },
         terrainHeight: (x, z) => {
-          const dPier = Math.hypot(x - 3.4, z - 10.4);
-          if (dPier <= 5.2) return 0.28;
-          const r = Math.hypot(x, z + 1.2);
-          if (r <= 19.8) return 0.28 + (1 - smoothstep(-8, 5, z)) * 0.62;
+          const dPier = Math.hypot(x - -6.2, z - 9.6);
+          if (dPier <= 5.3) return 0.28;
+          const r = Math.hypot(x + 1.2, z + 1.2);
+          if (r <= 19.8) return 0.28 + (1 - smoothstep(-8, 3, z)) * 1.65;
           return -8.0;
         },
         dropTargets: [
           {
             id: 'sft_demo',
-            labelZh: '示范礼仪盘',
-            labelEn: 'SFT Demo Pan',
+            labelZh: '礼貌示范灯塔',
+            labelEn: 'Polite Demo Tower',
             worldPos: new THREE.Vector3(-8.4, 8.0, -5.8),
           },
           {
             id: 'dpo_truth',
-            labelZh: '偏好校准枢',
-            labelEn: 'DPO Truth Pivot',
+            labelZh: '诚实纠偏灯塔',
+            labelEn: 'Honest Truth Tower',
             worldPos: new THREE.Vector3(5.6, 8.0, -5.8),
           },
         ],
@@ -706,28 +1446,28 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
 
     if (key === 'island-3') {
       return {
-        shipPose: { x: 3.5, y: 0.28, z: 10.6, yaw: 0.34 },
-        camPreset: { yaw: 0.24, pitch: 0.27, distance: 28.5, lookY: 5.0 },
+        shipPose: { x: -5.8, y: 0.28, z: 9.4, yaw: 0.05 },
+        camPreset: { yaw: 0.24, pitch: 0.19, distance: 27.4, lookX: -0.6, lookY: 5.2, lookZ: 0.8 },
         terrainHeight: (x, z) => {
-          const dPier = Math.hypot(x - 3.5, z - 10.6);
-          if (dPier <= 4.4) return 0.28;
+          const dPier = Math.hypot(x - -5.8, z - 9.4);
+          if (dPier <= 5.3) return 0.28;
           const dBasin = Math.hypot(x + 1.2, z + 2.4);
-          if (dBasin < 10.5) return 0.15;
-          const r = Math.hypot(x, z + 1.2);
+          if (dBasin < 9.2) return 0.15;
+          const r = Math.hypot(x + 1.0, z + 1.2);
           if (r <= 20.5) return 0.42;
           return -8.0;
         },
         dropTargets: [
           {
             id: 'version_tag',
-            labelZh: '机型铭牌区',
-            labelEn: 'Model Version Plaque',
+            labelZh: '机型铭牌书台',
+            labelEn: 'Model Version Desk',
             worldPos: new THREE.Vector3(-8.6, 4.95, -0.8),
           },
           {
             id: 'query_focus',
-            labelZh: '问题焦点区',
-            labelEn: 'Query Focus Stele',
+            labelZh: '问题焦点书碑',
+            labelEn: 'Question Focus Stele',
             worldPos: new THREE.Vector3(5.6, 4.95, -1.2),
           },
         ],
@@ -736,27 +1476,27 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
 
     if (key === 'island-4') {
       return {
-        shipPose: { x: 3.5, y: 0.28, z: 10.5, yaw: 0.35 },
-        camPreset: { yaw: 0.11, pitch: 0.19, distance: 30.0, lookY: 5.6 },
+        shipPose: { x: -6.0, y: 0.28, z: 9.6, yaw: 0.06 },
+        camPreset: { yaw: 0.25, pitch: 0.17, distance: 29.2, lookX: -0.6, lookY: 6.2, lookZ: 0.4 },
         terrainHeight: (x, z) => {
-          const dPier = Math.hypot(x - 3.5, z - 10.5);
-          if (dPier <= 5.2) return 0.28;
-          const r = Math.hypot(x, z + 1.2);
-          if (r <= 20.5) return 0.28 + (1 - smoothstep(-10, 2, z)) * 2.4;
+          const dPier = Math.hypot(x - -6.0, z - 9.6);
+          if (dPier <= 5.3) return 0.28;
+          const r = Math.hypot(x + 1.0, z + 1.2);
+          if (r <= 20.5) return 0.28 + (1 - smoothstep(-10, 2, z)) * 2.2;
           return -8.5;
         },
         dropTargets: [
           {
             id: 'cot_gears',
             labelZh: '慢思考星盘轮',
-            labelEn: 'CoT Astrolabe Gears',
-            worldPos: new THREE.Vector3(-8.6, 8.2, -6.2),
+            labelEn: 'Stepwise Astrolabe',
+            worldPos: new THREE.Vector3(5.2, 7.8, -2.4),
           },
           {
             id: 'rlvr_bell',
             labelZh: '山顶验算洪钟',
-            labelEn: 'RLVR Verifier Bell',
-            worldPos: new THREE.Vector3(-7.6, 16.4, -4.2),
+            labelEn: 'Summit Check Bell',
+            worldPos: new THREE.Vector3(-6.6, 16.4, -6.6),
           },
         ],
       };
@@ -764,24 +1504,24 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
 
     if (key === 'island-5') {
       return {
-        shipPose: { x: 3.6, y: 0.28, z: 10.6, yaw: 0.33 },
-        camPreset: { yaw: 0.12, pitch: 0.21, distance: 28.5, lookY: 5.0 },
+        shipPose: { x: -6.0, y: 0.28, z: 9.8, yaw: 0.06 },
+        camPreset: { yaw: 0.24, pitch: 0.19, distance: 27.6, lookX: -0.5, lookY: 5.3, lookZ: 0.8 },
         terrainHeight: (x, z) => {
-          const dPier = Math.hypot(x - 3.6, z - 10.6);
+          const dPier = Math.hypot(x - -6.0, z - 9.8);
           if (dPier <= 5.4) return 0.28;
-          const r = Math.hypot(x, z + 1.2);
+          const r = Math.hypot(x + 1.0, z + 1.2);
           return r <= 21.0 ? 0.28 : -9.0;
         },
         dropTargets: [
           {
             id: 'mcp_gate',
-            labelZh: '六角符文验权闸',
-            labelEn: 'Hex Permission Gate',
+            labelZh: '六角安全验权闸',
+            labelEn: 'Hex Safety Gate',
             worldPos: new THREE.Vector3(-8.6, 5.4, -3.4),
           },
           {
             id: 'dispatch_crane',
-            labelZh: '百工调度吊臂',
+            labelZh: '百工派单吊臂',
             labelEn: 'Dispatch Gantry Crane',
             worldPos: new THREE.Vector3(6.4, 13.5, -4.4),
           },
@@ -791,26 +1531,26 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
 
     if (key === 'island-6') {
       return {
-        shipPose: { x: 3.2, y: 0.28, z: 10.6, yaw: 0.32 },
-        camPreset: { yaw: 0.32, pitch: 0.26, distance: 29.0, lookY: 5.1 },
+        shipPose: { x: -5.8, y: 0.28, z: 9.6, yaw: 0.06 },
+        camPreset: { yaw: 0.22, pitch: 0.20, distance: 27.4, lookX: -0.4, lookY: 5.0, lookZ: 1.0 },
         terrainHeight: (x, z) => {
-          const dPier = Math.hypot(x - 3.2, z - 10.6);
-          if (dPier <= 5.2) return 0.28;
-          const r = Math.hypot(x, z + 1.2);
-          return r <= 21.5 ? 0.28 : -8.5;
+          const dPier = Math.hypot(x - -5.8, z - 9.6);
+          if (dPier <= 5.3) return 0.28;
+          const r = Math.hypot(x + 1.2, z + 1.6);
+          return r <= 21.4 ? 0.28 : -8.5;
         },
         dropTargets: [
           {
             id: 'moe_router',
-            labelZh: '八棱专家分流环',
-            labelEn: 'MoE Prism Router',
-            worldPos: new THREE.Vector3(5.6, 6.4, -5.6),
+            labelZh: '八路分工星盘',
+            labelEn: 'Eight Way Router',
+            worldPos: new THREE.Vector3(-1.2, 5.8, -4.4),
           },
           {
             id: 'kd_cradle',
-            labelZh: '子母蒸馏伴飞坞',
-            labelEn: 'Distillation Cradle',
-            worldPos: new THREE.Vector3(-10.5, 4.45, 6.4),
+            labelZh: '徒弟小艇伴飞坞',
+            labelEn: 'Apprentice Boat Dock',
+            worldPos: new THREE.Vector3(6.6, 4.4, 1.8),
           },
         ],
       };
@@ -818,53 +1558,54 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
 
     if (key === 'clinic') {
       return {
-        shipPose: { x: 1.8, y: 0.28, z: 9.8, yaw: 0.28 },
-        camPreset: { yaw: 0.36, pitch: 0.21, distance: 29.0, lookY: 4.1 },
+        shipPose: { x: -5.4, y: 0.28, z: 9.4, yaw: 0.08 },
+        camPreset: { yaw: 0.24, pitch: 0.18, distance: 26.8, lookX: -0.2, lookY: 4.9, lookZ: 1.0 },
         terrainHeight: (x, z) => {
-          const dPier = Math.hypot(x - 1.8, z - 9.8);
-          if (dPier <= 5.2) return 0.28;
-          const r = Math.hypot(x, z + 1.0);
-          return r <= 21.0 ? 0.12 : -9.0;
+          const dPier = Math.hypot(x - -5.4, z - 9.4);
+          if (dPier <= 5.3) return 0.28;
+          const r = Math.hypot(x + 0.6, z + 1.2);
+          return r <= 21.0 ? 0.16 : -9.0;
         },
         dropTargets: [
           {
             id: 'clinic_altar',
-            labelZh: '夜蚀诊断星坛',
-            labelEn: 'Eclipse Diagnostic Altar',
-            worldPos: new THREE.Vector3(5.6, 3.0, -3.4),
+            labelZh: '夜蚀排障星坛',
+            labelEn: 'Eclipse Check Altar',
+            worldPos: new THREE.Vector3(5.6, 3.2, -3.4),
           },
           {
             id: 'ward_pillar',
-            labelZh: '护栏警戒残柱',
+            labelZh: '安全警戒断柱',
             labelEn: 'Guard Warning Pillar',
-            worldPos: new THREE.Vector3(-8.1, 9.8, 7.8),
+            worldPos: new THREE.Vector3(-14.1, 10.6, 7.6),
           },
         ],
       };
     }
 
-    // forge: 晨曦天空造物港 (白石星轨圆坛顶面 0.74, 船脚与圆坛高度对齐 0.76)
     return {
-      shipPose: { x: 0.0, y: 0.76, z: 7.4, yaw: 0.26 },
-      camPreset: { yaw: 0.32, pitch: 0.21, distance: 29.5, lookY: 5.2 },
+      shipPose: { x: -5.4, y: 0.76, z: 8.6, yaw: 0.08 },
+      camPreset: { yaw: 0.22, pitch: 0.18, distance: 28.4, lookX: 0.0, lookY: 5.6, lookZ: 0.6 },
       terrainHeight: (x, z) => {
+        const dPier = Math.hypot(x - -5.4, z - 8.6);
+        if (dPier <= 5.5) return 0.76;
         const r = Math.hypot(x, z + 0.8);
-        if (r <= 12.8) return 0.76;
-        if (r <= 21.8) return 0.32 + smoothstep(12.8, 20.0, r) * 0.45;
+        if (r <= 15.6) return 0.76;
+        if (r <= 22.0) return 0.36 + smoothstep(15.6, 20.5, r) * 0.4;
         return -8.5;
       },
       dropTargets: [
         {
           id: 'forge_core',
-          labelZh: '五芒造物星枢',
-          labelEn: 'Pentagram Forge Core',
-          worldPos: new THREE.Vector3(-6.2, 5.2, -3.0),
+          labelZh: '天工锻造铁砧',
+          labelEn: 'Master Forge Anvil',
+          worldPos: new THREE.Vector3(1.8, 4.2, 1.8),
         },
         {
           id: 'armillary_ring',
-          labelZh: '破晓浑天星环',
-          labelEn: 'Dawn Armillary Ring',
-          worldPos: new THREE.Vector3(0.0, 15.4, -5.4),
+          labelZh: '破晓天工星环',
+          labelEn: 'Dawn Celestial Ring',
+          worldPos: new THREE.Vector3(0.0, 15.8, -5.8),
         },
       ],
     };
@@ -873,8 +1614,127 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
   const stageSpecs = Object.fromEntries(DIORAMA_KEYS.map(k => [k, makeStageSpec(k)]));
   const mounted = new Map();
 
+  // 屏幕安全区自动钳制与非对称绘本对角线镜头锚点校准
+  const camCheckDir = new THREE.Vector3();
+  const labelNdcA = new THREE.Vector3();
+  const labelNdcB = new THREE.Vector3();
+
+  function clampActiveLabelsToSafeScreen(camera) {
+    if (!camera || !activeKey || activeKey === 'island-1' || !labelsVisible) return;
+    const entry = mounted.get(activeKey);
+    if (!entry || !entry.group.visible) return;
+    camera.updateMatrixWorld();
+    const activeSprites = allLabels.filter(
+      sp => sp && sp.visible && sp.userData && sp.userData.stationKey === activeKey
+    );
+    if (activeSprites.length === 0) return;
+
+    const projRecords = [];
+    for (const sp of activeSprites) {
+      if (sp.userData.anchorPos) {
+        sp.position.copy(sp.userData.anchorPos);
+      }
+      labelNdcA.copy(sp.position).project(camera);
+      if (!Number.isFinite(labelNdcA.x) || !Number.isFinite(labelNdcA.y) || labelNdcA.z >= 1.0) {
+        continue;
+      }
+      let maxY = 0.68;
+      if (labelNdcA.x < -0.34) {
+        maxY = 0.56;
+      } else if (activeKey === 'clinic' && labelNdcA.x > 0.30) {
+        maxY = 0.58;
+      }
+      const nx = clamp(labelNdcA.x, -0.78, 0.78);
+      const ny = clamp(labelNdcA.y, -0.50, maxY);
+      projRecords.push({ sp, nx, ny, nz: labelNdcA.z, origX: labelNdcA.x, origY: labelNdcA.y, maxY });
+    }
+
+    if (projRecords.length === 2) {
+      const a = projRecords[0];
+      const b = projRecords[1];
+      const dx = b.nx - a.nx;
+      const dy = b.ny - a.ny;
+      if (Math.abs(dx) < 0.28 && Math.abs(dy) < 0.17) {
+        const pushX = (0.29 - Math.abs(dx)) * 0.5 * (dx >= 0 ? 1 : -1);
+        a.nx = clamp(a.nx - pushX, -0.78, 0.78);
+        b.nx = clamp(b.nx + pushX, -0.78, 0.78);
+      }
+    }
+
+    for (const rec of projRecords) {
+      if (Math.abs(rec.nx - rec.origX) > 1e-4 || Math.abs(rec.ny - rec.origY) > 1e-4) {
+        labelNdcB.set(rec.nx, rec.ny, rec.nz).unproject(camera);
+        if (rec.sp.parent && rec.sp.parent.isObject3D) {
+          rec.sp.parent.worldToLocal(labelNdcB);
+        }
+        rec.sp.position.copy(labelNdcB);
+      }
+    }
+  }
+
+  function syncDioramaCameraAndLabels(camera) {
+    if (!camera || !activeKey || activeKey === 'island-1') return;
+    if (scene?.userData?.tcCinemaActive) return;
+    const entry = mounted.get(activeKey);
+    if (!entry || !entry.group.visible) return;
+
+    if (hasDom) {
+      const cinemaEl = document.getElementById('cinemaOverlay');
+      if (cinemaEl && cinemaEl.classList.contains('active')) return;
+      const introEl = document.getElementById('intro');
+      if (introEl && !introEl.classList.contains('hidden')) return;
+      const finaleEl = document.getElementById('finale');
+      if (finaleEl && !finaleEl.classList.contains('hidden')) return;
+    }
+
+    const spec = stageSpecs[activeKey];
+    const preset = spec?.camPreset;
+    const sp = spec?.shipPose;
+    if (preset && sp && Number.isFinite(preset.lookX) && Number.isFinite(preset.lookZ)) {
+      let isFollowView = camera.fov > 47.0 && camera.fov < 53.0;
+      if (hasDom) {
+        const camBtn = document.getElementById('camBtn');
+        if (camBtn) {
+          const txt = camBtn.textContent || '';
+          if (txt.includes('俯瞰') || txt.includes('Overview') || txt.includes('近景') || txt.includes('Cinema')) {
+            isFollowView = false;
+          }
+        }
+      }
+      if (isFollowView) {
+        camera.getWorldDirection(camCheckDir);
+        const dirH = Math.hypot(camCheckDir.x, camCheckDir.z);
+        if (dirH > 1e-4) {
+          const perpShip = Math.abs((sp.x - camera.position.x) * camCheckDir.z - (sp.z - camera.position.z) * camCheckDir.x) / dirH;
+          const perpLook = Math.abs((preset.lookX - camera.position.x) * camCheckDir.z - (preset.lookZ - camera.position.z) * camCheckDir.x) / dirH;
+          if (perpLook > perpShip * 0.5 + 0.08) {
+            const shiftX = preset.lookX - sp.x;
+            const shiftZ = preset.lookZ - sp.z;
+            camera.position.x += shiftX;
+            camera.position.z += shiftZ;
+            camera.lookAt(preset.lookX, preset.lookY - 0.15, preset.lookZ);
+            camera.updateMatrixWorld();
+          }
+        }
+      }
+    }
+
+    clampActiveLabelsToSafeScreen(camera);
+  }
+
+  const prevSyncIsland1Camera = scene?.userData?.tcSyncIsland1Camera;
+  if (scene && scene.userData) {
+    scene.userData.tcSyncDioramaCamera = syncDioramaCameraAndLabels;
+    scene.userData.tcSyncIsland1Camera = (cam, dt) => {
+      if (typeof prevSyncIsland1Camera === 'function') {
+        prevSyncIsland1Camera(cam, dt);
+      }
+      syncDioramaCameraAndLabels(cam, dt);
+    };
+  }
+
   // =========================================================================
-  // 1. island-1: 断桥风车信驿 (外环三层浮崖, 跨渊断裂枕木悬索信桥, 信风旗阵)
+  // 1. island-1: 首岛远崖断桥风车信驿 (外扩至 r=68..71m, 不干扰首岛 6 座词屋)
   // =========================================================================
   function buildIsland1(stage) {
     const pal = PALETTES.daylight;
@@ -887,7 +1747,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     const coneGeo = new THREE.ConeGeometry(1, 1, 9);
     const rockGeo = new THREE.DodecahedronGeometry(1, 0);
 
-    // 外环三段新月浮空岩阶 (外扩至 r=68..71m 且下移 -2.4m, 彻底远离第 1 岛全部字堡与庭院)
     const arcs = [
       [0.12, 1.15, 68.0],
       [1.75, 2.72, 71.0],
@@ -919,7 +1778,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       }
     }
 
-    // 东侧断桥桥头石台与云渊彼岸悬浮信驿孤岛 (x=58.0 -> x=74.0)
     cliffParts.push(
       {
         geo: boxGeo,
@@ -936,7 +1794,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
         matrix: composeM4(74.0, -3.7, -17.4, 4.1, 8.6, 3.9, Math.PI, 0.4, 0),
         paint: makePalettePainter(pal, pal.shadow, { yMin: -9, yMax: 1 }),
       },
-      // 彼岸信驿石塔与尖顶
       {
         geo: cylGeo,
         matrix: composeM4(74.4, 4.4, -17.8, 1.45, 4.6, 1.45),
@@ -949,7 +1806,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       }
     );
 
-    // 云渊外围悬浮小碎石岛
     for (const [fx, fy, fz, fs] of [
       [65.5, -3.6, -6.2, 1.5],
       [68.8, -2.0, -22.5, 1.8],
@@ -964,11 +1820,9 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     }
 
     const cliffMerged = mergeParts(cliffParts);
-    const cliffMesh = enableShadow(new THREE.Mesh(cliffMerged, sharedStoneMat));
-    group.add(cliffMesh);
+    group.add(enableShadow(new THREE.Mesh(cliffMerged, sharedStoneMat)));
     registerFallbackOutline(group, cliffMerged, 0.14);
 
-    // 悬索桥龙门木架, 断裂主缆与信风旗杆合批
     const rigParts = [];
     const bridgeDir = new THREE.Vector3(72.0 - 58.6, 2.0 - 1.0, -16.6 - -11.2);
     const bridgeYaw = Math.atan2(bridgeDir.z, bridgeDir.x);
@@ -992,7 +1846,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       });
     }
 
-    // 断裂悬索弧线 (两端垂落深渊)
     for (const side of [-1.25, 1.25]) {
       const ox = -Math.sin(bridgeYaw) * side;
       const oz = Math.cos(bridgeYaw) * side;
@@ -1026,7 +1879,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       rightCable.dispose();
     }
 
-    // 信风旗阵 8 根高耸旗杆 (分布在远崖边远眺点)
     const flagPoles = [
       [-64.5, -0.8, 18.5],
       [-61.8, -0.9, 24.2],
@@ -1051,10 +1903,8 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
         }
       );
     }
-    const rigMesh = enableShadow(new THREE.Mesh(mergeParts(rigParts), sharedStoneMat));
-    group.add(rigMesh);
+    group.add(enableShadow(new THREE.Mesh(mergeParts(rigParts), sharedStoneMat)));
 
-    // 悬索桥断裂枕木 InstancedMesh (中间缺口留空, 断口两侧枕木随风摇摆)
     const sleeperGeo = trackGeo(new THREE.BoxGeometry(0.62, 0.16, 2.55));
     const sleeperMat = makeToon({ color: 0xc99f72 });
     const sleeperSlots = [0.06, 0.13, 0.2, 0.27, 0.34, 0.66, 0.73, 0.8, 0.87, 0.94];
@@ -1064,7 +1914,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     sleepers.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     group.add(sleepers);
 
-    // 迎风信风旗阵 InstancedMesh
     const bannerGeo = trackGeo(new THREE.ConeGeometry(0.36, 1.65, 4));
     bannerGeo.rotateZ(-Math.PI / 2);
     bannerGeo.translate(0.82, 0, 0);
@@ -1078,7 +1927,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     if (banners.instanceColor) banners.instanceColor.needsUpdate = true;
     group.add(banners);
 
-    // 断桥深渊飞舞信笺 InstancedMesh
     const letterGeo = trackGeo(new THREE.PlaneGeometry(0.56, 0.38));
     const letterMat = trackMat(
       new THREE.MeshBasicMaterial({ color: 0xfff3d6, side: THREE.DoubleSide })
@@ -1087,22 +1935,26 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     letters.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     group.add(letters);
 
-    // 蓬松球面法线叶簇
-    const foliage = populateFluffyFoliage(pal, [
-      [72.8, 2.3, -15.6, 1.35, 0.3, 1],
-      [75.6, 2.3, -19.0, 1.15, 1.4, 0],
-      [-65.8, -0.8, 17.2, 1.5, 2.1, 1],
-      [63.2, -0.8, 16.2, 1.45, 0.8, 2],
-      [56.8, 1.0, -7.2, 1.2, 1.9, 0],
-      [-4.2, -0.9, -69.4, 1.4, 2.7, 1],
-    ]);
-    group.add(foliage);
+    group.add(
+      populateFluffyFoliage(pal, [
+        [72.8, 2.3, -15.6, 1.35, 0.3, 1],
+        [75.6, 2.3, -19.0, 1.15, 1.4, 0],
+        [-65.8, -0.8, 17.2, 1.5, 2.1, 1],
+        [63.2, -0.8, 16.2, 1.45, 0.8, 2],
+        [56.8, 1.0, -7.2, 1.2, 1.9, 0],
+        [-4.2, -0.9, -69.4, 1.4, 2.7, 1],
+      ])
+    );
 
     group.add(
       createFloatingLabel(
-        '断桥信风悬索',
-        'Broken Mail Bridge',
-        new THREE.Vector3(65.3, 6.0, -13.8),
+        {
+          titleZh: '断桥信风悬索',
+          subZh: '送信断桥待修通',
+          titleEn: 'Broken Mail Bridge',
+          subEn: 'Bridge Waiting for Words',
+        },
+        new THREE.Vector3(65.3, 6.4, -13.8),
         0xe8c77a
       )
     );
@@ -1134,7 +1986,7 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       banners.instanceMatrix.needsUpdate = true;
 
       for (let i = 0; i < 14; i++) {
-        const cyc = ((time * 0.28 + i * 0.073) % 1 + 1) % 1;
+        const cyc = (((time * 0.28 + i * 0.073) % 1) + 1) % 1;
         const a = cyc * TAU + i;
         const lx = 65.3 + Math.cos(a) * (1.8 + cyc * 2.6);
         const ly = -1.6 + cyc * 7.4;
@@ -1149,321 +2001,116 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
   }
 
   // =========================================================================
-  // 2. island-2: 双月天平礼仪港 (赭石潮汐礁盘, 黄铜星象双盘巨型天平拱门, 暖灯回廊)
+  // 2. island-2: 好坏对比双灯塔 (Blender 高精度双灯塔 + 中央星盘罗盘指针 + 石拱桥)
   // =========================================================================
   function buildIsland2(stage) {
-    const pal = PALETTES.twilight;
     const group = new THREE.Group();
     group.name = 'diorama-island-2';
 
-    const baseParts = buildFloatingIslandParts(pal, {
-      radius: 20.2,
-      deckY: 0.28,
-      depth: 11.6,
-      seed: 202,
-      topColor: pal.stoneTop,
-      cliffColor: pal.midtone,
-      underColor: pal.shadow,
-      pierPos: [3.4, 10.4],
-    });
+    const asset = islands2To5?.['island-2'];
+    const decoded = decodeIslandAsset(asset, SCALE_2TO5, { cloneDynamicMats: true });
+    group.add(decoded.container);
 
-    const boxGeo = new THREE.BoxGeometry(1, 1, 1);
-    const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 14);
-    const torusGeo = new THREE.TorusGeometry(1, 0.09, 8, 28);
-    const sphereGeo = new THREE.SphereGeometry(1, 14, 10);
+    const needle = decoded.animGroups.compassNeedle || null;
+    const leftPt = decoded.mounts.sftDemo || [-8.4, 8.0, -5.8];
+    const rightPt = decoded.mounts.dpoTruth || [5.6, 8.0, -5.8];
+    stage.dropTargets[0].worldPos.set(leftPt[0], leftPt[1], leftPt[2]);
+    stage.dropTargets[1].worldPos.set(rightPt[0], rightPt[1], rightPt[2]);
 
-    // 阶梯高台与西侧暖灯拱门回廊 (7 座赭石新月拱门)
-    baseParts.push({
-      geo: cylGeo,
-      matrix: composeM4(-2.8, 0.75, -5.8, 8.8, 0.95, 6.2),
-      paint: makePalettePainter(pal, pal.stoneTop, { yMin: 0, yMax: 4 }),
-    });
+    addContactShadows(group, [
+      [stage.shipPose.x, stage.shipPose.y, stage.shipPose.z, 4.4, 4.4, 0.36],
+      [-8.4, 2.08, -5.8, 3.6, 3.6, 0.34],
+      [5.6, 2.08, -5.8, 3.6, 3.6, 0.34],
+      [-1.4, 0.28, 0.6, 5.4, 5.4, 0.24],
+    ]);
 
-    const lanternSpots = [];
-    for (let i = 0; i < 6; i++) {
-      const a = Math.PI * 0.74 + i * 0.28;
-      const rx = -2.0 + Math.cos(a) * 14.2;
-      const rz = -1.8 + Math.sin(a) * 13.0;
-      baseParts.push(
-        {
-          geo: cylGeo,
-          matrix: composeM4(rx, 2.35, rz, 0.42, 4.1, 0.42),
-          paint: makePalettePainter(pal, pal.stoneTop, { yMin: 0, yMax: 6 }),
-        },
-        {
-          geo: boxGeo,
-          matrix: composeM4(rx, 4.48, rz, 1.85, 0.36, 0.72, 0, -a + Math.PI / 2, 0),
-          paint: makePalettePainter(pal, pal.midtone, { yMin: 3, yMax: 6 }),
-        }
-      );
-      lanternSpots.push([rx, 3.85, rz]);
-    }
-
-    // 巨型天平拱门双主柱与顶部双月星象环 (-2.8, y, -5.8)
-    for (const side of [-1, 1]) {
-      const px = -2.8 + side * 4.4;
-      baseParts.push(
-        {
-          geo: cylGeo,
-          matrix: composeM4(px, 6.4, -5.8, 0.92, 10.6, 0.92),
-          paint: makePalettePainter(pal, pal.stoneTop, { yMin: 0, yMax: 14 }),
-        },
-        {
-          geo: boxGeo,
-          matrix: composeM4(px, 1.65, -5.8, 2.3, 1.2, 2.3),
-          paint: makePalettePainter(pal, pal.midtone, { yMin: 0, yMax: 4 }),
-        },
-        {
-          geo: torusGeo,
-          matrix: composeM4(px, 12.1, -5.8, 0.95, 0.95, 0.95, 0, 0, side * 0.4),
-          paint: makePalettePainter(pal, pal.brass, { yMin: 10, yMax: 15 }),
-        }
-      );
-    }
-    // 拱门顶梁与双月星环
-    baseParts.push(
+    const meadow = createSwayingMeadow(
+      sampleRingTuftSpots({
+        cx: -1.4,
+        cz: 0.4,
+        y: 0.24,
+        radii: [6.8, 10.4, 14.2],
+        counts: [10, 14, 16],
+        zMin: -2.0,
+        zMax: 14.8,
+        shipPose: stage.shipPose,
+        avoid: [[-1.4, 0.6, 5.6]],
+        seed: 202,
+      }),
       {
-        geo: boxGeo,
-        matrix: composeM4(-2.8, 11.75, -5.8, 10.6, 0.72, 1.15),
-        paint: makePalettePainter(pal, pal.brass, { yMin: 10, yMax: 15 }),
-      },
-      {
-        geo: torusGeo,
-        matrix: composeM4(-2.8, 13.6, -5.8, 2.15, 2.15, 1.4),
-        paint: makePalettePainter(pal, pal.brass, { yMin: 11, yMax: 16 }),
-      },
-      {
-        geo: torusGeo,
-        matrix: composeM4(-2.35, 13.6, -5.75, 1.45, 1.45, 1.1),
-        paint: makePalettePainter(pal, pal.highlight, { yMin: 11, yMax: 16 }),
+        grassTints: [0x8ec865, 0xa5d870, 0x74ae58, 0xb8df78],
+        flowerColors: [0xfff0aa, 0xffb39e, 0xffe082, 0x9ef5e2],
       }
     );
+    group.add(meadow.group);
 
-    const islandGeo = mergeParts(baseParts);
-    const islandMesh = enableShadow(new THREE.Mesh(islandGeo, sharedStoneMat));
-    group.add(islandMesh);
-    registerFallbackOutline(group, islandGeo, 0.14);
+    // 柔和暮光广场暖金补光
+    const plazaFill = new THREE.PointLight(0xffcb85, 13, 24, 1.5);
+    plazaFill.position.set(-1.4, 5.6, 2.4);
+    group.add(plazaFill);
 
-    // 回廊暖灯发光球合批
-    const glowParts = lanternSpots.map(([lx, ly, lz]) => ({
-      geo: sphereGeo,
-      matrix: composeM4(lx, ly, lz, 0.28, 0.34, 0.28),
-      paint: 0xffd19a,
-    }));
-    glowParts.push({
-      geo: sphereGeo,
-      matrix: composeM4(-2.8, 11.75, -5.1, 0.44, 0.44, 0.3),
-      paint: 0xffe4ad,
-    });
-    const lanternMesh = new THREE.Mesh(
-      mergeParts(glowParts),
-      trackMat(new THREE.MeshBasicMaterial({ vertexColors: true }))
-    );
-    group.add(lanternMesh);
-
-    // 可动巨型天平横梁枢轴 (-2.8, 11.4, -5.8): 动态旋转件采用均匀基底顶点色, 受光完全交由实时 Toon 光源
-    const beamPivot = new THREE.Group();
-    beamPivot.position.set(-2.8, 11.4, -5.8);
-    group.add(beamPivot);
-
-    const beamParts = [
-      {
-        geo: boxGeo,
-        matrix: composeM4(0, 0, 0, 12.2, 0.38, 0.46),
-        paint: pal.brass,
-      },
-      {
-        geo: torusGeo,
-        matrix: composeM4(0, 0, 0, 0.88, 0.88, 0.88),
-        paint: pal.highlight,
-      },
-      {
-        geo: sphereGeo,
-        matrix: composeM4(-5.7, 0, 0, 0.34, 0.34, 0.34),
-        paint: pal.brass,
-      },
-      {
-        geo: sphereGeo,
-        matrix: composeM4(5.7, 0, 0, 0.34, 0.34, 0.34),
-        paint: pal.brass,
-      },
-    ];
-    const beamMesh = enableShadow(new THREE.Mesh(mergeParts(beamParts), sharedBrassMat));
-    beamPivot.add(beamMesh);
-
-    // 左盘: 迎合蜜糖金钟 (sft_demo)
-    const honeyPivot = new THREE.Group();
-    honeyPivot.position.set(-5.6, 0, 0);
-    beamPivot.add(honeyPivot);
-
-    const bellParts = [
-      ...[-0.95, 0.95].map(ox => ({
-        geo: cylGeo,
-        matrix: composeM4(ox, -1.75, 0, 0.045, 3.5, 0.045, 0, 0, ox * -0.26),
-        paint: pal.brass,
-      })),
-      {
-        geo: cylGeo,
-        matrix: composeM4(0, -1.75, 0.95, 0.045, 3.5, 0.045, 0.26, 0, 0),
-        paint: pal.brass,
-      },
-      {
-        geo: cylGeo,
-        matrix: composeM4(0, -3.55, 0, 2.05, 0.24, 2.05),
-        paint: pal.brass,
-      },
-      // 蜜糖金钟主体
-      {
-        geo: cylGeo,
-        matrix: composeM4(0, -2.55, 0, 0.72, 1.55, 1.24),
-        paint: 0xffc65c,
-      },
-      {
-        geo: sphereGeo,
-        matrix: composeM4(0, -1.75, 0, 0.72, 0.56, 0.72),
-        paint: 0xffe49c,
-      },
-    ];
-    const honeyMat = trackMat(sharedBrassMat.clone());
-    const honeyBellMesh = enableShadow(new THREE.Mesh(mergeParts(bellParts), honeyMat));
-    honeyPivot.add(honeyBellMesh);
-
-    // 右盘: 求真青石铁砧 (dpo_truth)
-    const truthPivot = new THREE.Group();
-    truthPivot.position.set(5.6, 0, 0);
-    beamPivot.add(truthPivot);
-
-    const anvilParts = [
-      ...[-0.95, 0.95].map(ox => ({
-        geo: cylGeo,
-        matrix: composeM4(ox, -1.75, 0, 0.045, 3.5, 0.045, 0, 0, ox * -0.26),
-        paint: pal.brass,
-      })),
-      {
-        geo: cylGeo,
-        matrix: composeM4(0, -1.75, 0.95, 0.045, 3.5, 0.045, 0.26, 0, 0),
-        paint: pal.brass,
-      },
-      {
-        geo: cylGeo,
-        matrix: composeM4(0, -3.55, 0, 2.05, 0.24, 2.05),
-        paint: pal.brass,
-      },
-      // 求真青石铁砧
-      {
-        geo: boxGeo,
-        matrix: composeM4(0, -3.1, 0, 1.55, 0.58, 0.95),
-        paint: 0x4e7e86,
-      },
-      {
-        geo: boxGeo,
-        matrix: composeM4(0.14, -2.52, 0, 2.15, 0.62, 1.05),
-        paint: 0x72b0b5,
-      },
-    ];
-    const truthAnvilMesh = enableShadow(new THREE.Mesh(mergeParts(anvilParts), sharedStoneMat));
-    const truthGemMat = trackMat(
-      new THREE.MeshBasicMaterial({ color: 0x8ef5e2 })
-    );
-    const truthGem = new THREE.Mesh(
-      trackGeo(new THREE.OctahedronGeometry(0.42, 0)),
-      truthGemMat
-    );
-    truthGem.position.set(0, -1.85, 0);
-    truthPivot.add(truthAnvilMesh, truthGem);
-
-    // 迎合警报紫色迷雾粒子 InstancedMesh
-    const mistGeo = trackGeo(new THREE.IcosahedronGeometry(0.48, 1));
-    const mistMat = trackMat(
+    // 迎合偏移时的低矮地面罗盘微光环 (彻底清除左灯塔墙面穿模紫圆片)
+    const compassWarnMat = trackMat(
       new THREE.MeshBasicMaterial({
-        color: 0xb968ff,
+        color: 0xffb878,
         transparent: true,
         opacity: 0,
         depthWrite: false,
+        blending: THREE.AdditiveBlending,
       })
     );
-    const mistMesh = new THREE.InstancedMesh(mistGeo, mistMat, 14);
-    mistMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    mistMesh.visible = false;
-    honeyPivot.add(mistMesh);
-
-    const foliage = populateFluffyFoliage(pal, [
-      [-11.8, 0.55, 3.8, 1.35, 0.4, 2],
-      [-13.4, 0.55, -2.6, 1.15, 1.6, 0],
-      [9.4, 0.45, -4.4, 1.3, 2.2, 1],
-      [11.2, 0.45, 1.8, 1.1, 0.9, 2],
-    ]);
-    group.add(foliage);
+    const compassWarnRing = new THREE.Mesh(
+      trackGeo(new THREE.TorusGeometry(3.45, 0.065, 8, 36)),
+      compassWarnMat
+    );
+    compassWarnRing.position.set(-1.4, 0.56, 0.6);
+    compassWarnRing.rotation.x = Math.PI / 2;
+    compassWarnRing.visible = false;
+    group.add(compassWarnRing);
 
     const lblSft = createFloatingLabel(
-      '示范礼仪盘',
-      'SFT Demo Pan',
-      stage.dropTargets[0].worldPos,
+      {
+        titleZh: '礼貌示范灯塔',
+        subZh: '好坏对比双灯塔',
+        titleEn: 'Polite Demo Tower',
+        subEn: 'Good vs Bad Twin Towers',
+      },
+      new THREE.Vector3(leftPt[0] - 0.8, leftPt[1] + 3.2, leftPt[2] + 2.6),
       0xffd19a
     );
     const lblDpo = createFloatingLabel(
-      '偏好校准枢',
-      'DPO Truth Pivot',
-      stage.dropTargets[1].worldPos,
+      {
+        titleZh: '诚实纠偏灯塔',
+        subZh: '好坏对比双灯塔',
+        titleEn: 'Honest Truth Tower',
+        subEn: 'Good vs Bad Twin Towers',
+      },
+      new THREE.Vector3(rightPt[0] + 0.6, rightPt[1] + 4.0, rightPt[2] + 2.6),
       0x8ef5e2
     );
     group.add(lblSft, lblDpo);
 
-    boxGeo.dispose();
-    cylGeo.dispose();
-    torusGeo.dispose();
-    sphereGeo.dispose();
-
-    let curTilt = 0;
+    let curYaw = 0;
     let warnAmount = 0;
-
-    function syncBalanceTargets() {
-      beamPivot.updateWorldMatrix(true, true);
-      stage.dropTargets[0].worldPos.set(-5.6, -3.4, 0).applyMatrix4(beamPivot.matrixWorld);
-      stage.dropTargets[1].worldPos.set(5.6, -3.4, 0).applyMatrix4(beamPivot.matrixWorld);
-      lblSft.position.copy(stage.dropTargets[0].worldPos).y += 2.3;
-      lblSft.position.x = Math.min(-11.4, lblSft.position.x - 3.6);
-      lblDpo.position.copy(stage.dropTargets[1].worldPos);
-      lblDpo.position.x = Math.max(8.2, lblDpo.position.x + 2.8);
-      lblDpo.position.y += 2.3;
-    }
-    syncBalanceTargets();
 
     function update(dt, time, telemetry = {}) {
       const rawAngle = Number.isFinite(telemetry.compassAngle) ? telemetry.compassAngle : 0;
       const warn = telemetry.sycophancyWarn === true;
-      const targetTilt = clamp(rawAngle * 0.42 + (warn ? 0.26 : 0), -0.44, 0.44);
-      curTilt += (targetTilt - curTilt) * Math.min(1, dt * 4.8);
+      const targetYaw = clamp(rawAngle * 0.72 + (warn ? 0.58 : -0.18), -1.15, 1.15);
+      curYaw += (targetYaw - curYaw) * Math.min(1, dt * 4.8);
       warnAmount += ((warn ? 1 : 0) - warnAmount) * Math.min(1, dt * 5.2);
 
-      const idleBreath = Math.sin(time * 1.15) * 0.022;
-      beamPivot.rotation.z = curTilt + idleBreath;
+      meadow.animate(time);
 
-      const bellShake = warnAmount * Math.sin(time * 24.0) * 0.24;
-      honeyPivot.rotation.z = -beamPivot.rotation.z + bellShake;
-      truthPivot.rotation.z = -beamPivot.rotation.z;
-      truthGem.rotation.y = time * 1.4;
+      if (needle) {
+        const jitter = warnAmount * Math.sin(time * 24.0) * 0.14;
+        needle.rotation.y = curYaw + Math.sin(time * 1.3) * 0.04 + jitter;
+      }
 
-      honeyMat.emissive.setHex(warnAmount > 0.25 ? 0x7c22a8 : 0x6e4510);
-      honeyMat.emissiveIntensity = 0.22 + warnAmount * (0.48 + 0.3 * Math.sin(time * 12));
-
-      // 同步父链世界矩阵后再计算落点世界坐标与紫色迷雾
-      syncBalanceTargets();
-
-      mistMesh.visible = warnAmount > 0.02;
-      if (mistMesh.visible) {
-        mistMat.opacity = 0.58 * warnAmount;
-        for (let i = 0; i < 14; i++) {
-          const p = ((time * 0.62 + i * 0.071) % 1 + 1) % 1;
-          const a = i * 2.1 + time * 1.5;
-          const r = 0.45 + p * 1.9;
-          const mx = Math.cos(a) * r;
-          const my = -2.8 + p * 4.2;
-          const mz = Math.sin(a) * r;
-          const sc = Math.sin(Math.PI * p) * (0.55 + p * 0.85) * warnAmount;
-          mistMesh.setMatrixAt(i, composeM4(mx, my, mz, sc, sc, sc, a, a, 0));
-        }
-        mistMesh.instanceMatrix.needsUpdate = true;
+      compassWarnRing.visible = warnAmount > 0.02;
+      if (compassWarnRing.visible) {
+        compassWarnMat.opacity = 0.14 * warnAmount * (0.82 + 0.18 * Math.sin(time * 3.8));
+        compassWarnRing.rotation.z = time * 0.45;
       }
     }
 
@@ -1471,212 +2118,109 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
   }
 
   // =========================================================================
-  // 3. island-3: 云海水晶潮汐书库 (翡翠琉璃环礁, 螺旋折光水晶灯塔, 8 座浮空石碑书卷)
+  // 3. island-3: 翻书查证飞艇港 (Blender 威尼斯藏书回廊 + 查证大飞艇 + 灵动潮汐水面)
   // =========================================================================
   function buildIsland3(stage) {
-    const pal = PALETTES.starlight;
     const group = new THREE.Group();
     group.name = 'diorama-island-3';
 
-    const baseParts = buildFloatingIslandParts(pal, {
-      radius: 20.8,
-      deckY: 0.28,
-      depth: 11.8,
-      seed: 303,
-      topColor: pal.stoneTop,
-      cliffColor: pal.midtone,
-      underColor: pal.shadow,
-      pierPos: [3.5, 10.6],
-      pierRadius: 3.7,
-    });
+    const asset = islands2To5?.['island-3'];
+    const decoded = decodeIslandAsset(asset, SCALE_2TO5, { cloneDynamicMats: true });
+    group.add(decoded.container);
 
-    const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 14);
-    const boxGeo = new THREE.BoxGeometry(1, 1, 1);
-    const octGeo = new THREE.OctahedronGeometry(1, 0);
-    const torusGeo = new THREE.TorusGeometry(1, 0.08, 8, 28);
+    const airship = decoded.animGroups.airship || null;
+    const verPt = decoded.mounts.versionTag || [-8.6, 4.95, -0.8];
+    const qryPt = decoded.mounts.queryFocus || [5.6, 4.95, -1.2];
+    stage.dropTargets[0].worldPos.set(verPt[0], verPt[1], verPt[2]);
+    stage.dropTargets[1].worldPos.set(qryPt[0], qryPt[1], qryPt[2]);
 
-    // 翡翠环礁外堤石阶与中央螺旋水晶灯塔基座 (-2.4, y, -6.2)
-    for (let i = 0; i < 10; i++) {
-      const a = Math.PI * 0.58 + (i / 9) * Math.PI * 1.48;
-      const rx = -1.2 + Math.cos(a) * 15.6;
-      const rz = -1.6 + Math.sin(a) * 14.2;
-      baseParts.push({
-        geo: boxGeo,
-        matrix: composeM4(rx, 0.85 + (i % 3) * 0.25, rz, 3.2, 1.15, 2.2, 0, -a, 0),
-        paint: makePalettePainter(pal, pal.bounce, { yMin: -1, yMax: 3, rim: 0.35 }),
-      });
-    }
+    addContactShadows(group, [
+      [stage.shipPose.x, stage.shipPose.y, stage.shipPose.z, 4.4, 4.4, 0.34],
+      [8.8, 0.42, -6.4, 2.5, 2.5, 0.30],
+      [-8.6, 0.42, -0.8, 2.4, 2.4, 0.28],
+      [5.6, 0.42, -1.2, 2.4, 2.4, 0.28],
+    ]);
 
-    const lx = -2.4;
-    const lz = -6.4;
-    baseParts.push(
+    const meadow = createSwayingMeadow(
+      sampleRingTuftSpots({
+        cx: -1.2,
+        cz: -1.2,
+        y: 0.08,
+        radii: [12.0, 15.0, 17.4],
+        counts: [10, 14, 14],
+        zMin: 1.4,
+        zMax: 16.5,
+        shipPose: stage.shipPose,
+        avoid: [[-1.5, -1.6, 11.2]],
+        seed: 303,
+      }),
       {
-        geo: cylGeo,
-        matrix: composeM4(lx, 1.6, lz, 2.6, 2.6, 2.6),
-        paint: makePalettePainter(pal, pal.stoneTop, { yMin: 0, yMax: 5 }),
-      },
-      {
-        geo: cylGeo,
-        matrix: composeM4(lx, 5.8, lz, 1.45, 6.2, 1.75),
-        paint: makePalettePainter(pal, pal.midtone, { yMin: 2, yMax: 12, rim: 0.4 }),
-      },
-      {
-        geo: torusGeo,
-        matrix: composeM4(lx, 9.2, lz, 1.68, 1.68, 1.68, Math.PI / 2, 0, 0),
-        paint: makePalettePainter(pal, pal.brass, { yMin: 8, yMax: 12 }),
+        grassTints: [0x82c66a, 0x9bd672, 0x6bad5c, 0xb2e27e],
+        flowerColors: [0xfff4bc, 0x9ef5e4, 0xffc692, 0xffe07d],
       }
     );
-    // 螺旋黄铜外肋
-    const helixPts = Array.from({ length: 28 }, (_, i) => {
-      const u = i / 27;
-      const a = u * TAU * 2.2;
-      const r = 1.82 - u * 0.34;
-      return new THREE.Vector3(lx + Math.cos(a) * r, 2.6 + u * 6.6, lz + Math.sin(a) * r);
+    group.add(meadow.group);
+
+    // 环形书院内廊暖橙阅读点光源群 (彻底提亮回廊书架死黑暗部)
+    for (const [lx, ly, lz, inten] of [
+      [-6.8, 4.4, -5.8, 16],
+      [-1.5, 4.8, -8.8, 18],
+      [3.8, 4.4, -5.8, 16],
+    ]) {
+      const readLight = new THREE.PointLight(0xffba68, inten, 17, 1.45);
+      readLight.position.set(lx, ly, lz);
+      group.add(readLight);
+    }
+
+    // 灵动波纹半透明高光潮汐海湾水面 (随 kvFill 涨落, 绝不漫上停机坪)
+    const water = createRippleWaterSurface({
+      radiusTop: 9.8,
+      radiusBottom: 9.2,
+      height: 0.48,
+      color: 0x3ba6bc,
+      emissive: 0x1f7284,
+      emissiveIntensity: 0.46,
+      opacity: 0.76,
     });
-    const helixGeo = new THREE.TubeGeometry(
-      new THREE.CatmullRomCurve3(helixPts),
-      36,
-      0.09,
-      6,
-      false
-    );
-    baseParts.push({
-      geo: helixGeo,
-      paint: makePalettePainter(pal, pal.brass, { yMin: 2, yMax: 11 }),
-    });
-    helixGeo.dispose();
+    water.mesh.position.set(-1.2, 0.36, -2.4);
+    group.add(water.mesh);
 
-    const baseGeo = mergeParts(baseParts);
-    group.add(enableShadow(new THREE.Mesh(baseGeo, sharedStoneMat)));
-    registerFallbackOutline(group, baseGeo, 0.14);
-
-    // 灯塔顶部折光水晶核
-    const lensMat = glazed({
-      color: 0x8ef5e6,
-      emissive: 0x3ec8c0,
-      emissiveIntensity: 0.72,
-    });
-    const lighthouseLens = enableShadow(new THREE.Mesh(trackGeo(octGeo.clone()), lensMat));
-    lighthouseLens.position.set(lx, 11.4, lz);
-    lighthouseLens.scale.set(1.28, 2.15, 1.28);
-    group.add(lighthouseLens);
-
-    // 环礁内盆发光潮水盘 (严格对齐内盆半径 10.2/9.6, 涨潮仅淹没内盆中段第 3-5 座书碑, 绝不漫上栈桥与飞船)
-    const tideGeo = trackGeo(new THREE.CylinderGeometry(10.2, 9.6, 0.55, 32));
-    const tideMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        color: 0x2f8e98,
-        emissive: new THREE.Color(0x1f6e7a),
-        emissiveIntensity: 0.52,
-        transparent: true,
-        opacity: 0.74,
-        roughness: 0.24,
-        metalness: 0.06,
-      })
-    );
-    const tidalSea = new THREE.Mesh(tideGeo, tideMat);
-    tidalSea.position.set(-1.2, 0.42, -2.4);
-    tidalSea.receiveShadow = true;
-    group.add(tidalSea);
-
-    // 8 座浮空发光石碑书卷 (索引 2, 3, 4 即第 3-5 座处于潮道中段较低水位)
-    const steleProtoParts = [
-      {
-        geo: boxGeo,
-        matrix: composeM4(0, 0, 0, 1.26, 2.35, 0.34),
-        paint: makePalettePainter(pal, pal.stoneTop, { yMin: -1.5, yMax: 1.5, rim: 0.4 }),
-      },
-      {
-        geo: boxGeo,
-        matrix: composeM4(0, 0.08, 0.19, 0.86, 1.66, 0.08),
-        paint: 0xffe4a8,
-      },
-      {
-        geo: octGeo,
-        matrix: composeM4(0, 1.46, 0, 0.24, 0.36, 0.24),
-        paint: 0x92f4e8,
-      },
-    ];
-    const steleGeo = mergeParts(steleProtoParts);
-
-    const steleCoords = [
-      [-11.2, 3.35, 2.4, 0.48],
-      [-8.6, 3.45, -0.8, 0.32], // idx 1: 机型铭牌区 (version_tag)
-      [-6.6, 1.75, -5.4, 0.15], // idx 2: 第 3 座 (内盆中间遗忘区)
-      [-2.0, 1.68, -9.6, 0.0], // idx 3: 第 4 座 (内盆中间遗忘区)
-      [2.6, 1.75, -8.6, -0.22], // idx 4: 第 5 座 (内盆中间遗忘区)
-      [6.4, 3.25, -5.2, -0.42],
-      [4.8, 3.45, -1.2, -0.35], // idx 6: 问题焦点区 (query_focus)
-      [8.6, 3.3, 2.2, -0.56],
-    ];
-
-    const steles = steleCoords.map(([sx, sy, sz, yaw], idx) => {
-      const isMiddle = idx >= 2 && idx <= 4;
-      const isFrontTarget = idx === 1 || idx === 6;
-      const mat = trackMat(
-        new THREE.MeshToonMaterial({
-          vertexColors: true,
-          gradientMap: celGrad,
-          emissive: new THREE.Color(isFrontTarget ? 0x3b8c88 : 0x1d4058),
-          emissiveIntensity: isFrontTarget ? 0.35 : 0.18,
-        })
-      );
-      const m = enableShadow(new THREE.Mesh(steleGeo, mat));
-      m.position.set(sx, sy, sz);
-      m.rotation.y = yaw;
-      group.add(m);
-      return { mesh: m, mat, baseX: sx, baseY: sy, baseZ: sz, isMiddle, isFrontTarget, idx };
-    });
-
-    // 两道柔和青金溯源光束 (ragActive 时从水晶灯塔顶核射向 idx 1 与 idx 6)
-    const beamUnitGeo = trackGeo(new THREE.CylinderGeometry(0.11, 0.34, 1, 10, 1, true));
-    const beamMat = trackMat(
-      new THREE.MeshBasicMaterial({
-        color: 0x8ef5dc,
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide,
-      })
-    );
-    const ragBeams = [1, 6].map(() => {
+    // 飞艇射向机型铭牌与问题焦点的两道 smoothstep 羽化空气微光雾锥 (opacity <= 0.13)
+    const beamUnitGeo = trackGeo(new THREE.CylinderGeometry(0.28, 0.96, 1, 18, 1, true));
+    const beamMat = createFeatheredMistMaterial(0xa4fae6, 0.13, false);
+    const ragBeams = [0, 1].map(() => {
       const b = new THREE.Mesh(beamUnitGeo, beamMat);
       b.visible = false;
+      b.renderOrder = 4;
       group.add(b);
       return b;
     });
 
-    const foliage = populateFluffyFoliage(pal, [
-      [-13.8, 1.15, -3.5, 1.25, 0.5, 2],
-      [9.8, 1.1, -6.5, 1.2, 1.8, 1],
-      [-7.2, 1.1, -13.2, 1.35, 2.4, 2],
-    ]);
-    group.add(foliage);
-
     const lblVer = createFloatingLabel(
-      '机型铭牌区',
-      'Model Version Plaque',
-      stage.dropTargets[0].worldPos,
+      {
+        titleZh: '机型铭牌书台',
+        subZh: '翻书查证飞艇港',
+        titleEn: 'Model Version Desk',
+        subEn: 'Fact Check Airship Port',
+      },
+      new THREE.Vector3(verPt[0] - 0.2, verPt[1] + 2.7, verPt[2] + 1.6),
       0xffc46b
     );
     const lblQuery = createFloatingLabel(
-      '问题焦点区',
-      'Query Focus Stele',
-      stage.dropTargets[1].worldPos,
+      {
+        titleZh: '问题焦点书碑',
+        subZh: '翻书查证飞艇港',
+        titleEn: 'Question Focus Stele',
+        subEn: 'Fact Check Airship Port',
+      },
+      new THREE.Vector3(qryPt[0] + 0.4, qryPt[1] + 2.7, qryPt[2] + 1.6),
       0x8ef5dc
     );
     group.add(lblVer, lblQuery);
 
-    cylGeo.dispose();
-    boxGeo.dispose();
-    octGeo.dispose();
-    torusGeo.dispose();
-
-    let tideCur = 0.42;
+    let tideCur = 0.36;
     let ragBlend = 0;
-    const beamOrigin = new THREE.Vector3(lx, 11.4, lz);
-    const beamTarget = new THREE.Vector3();
+    const beamOrigin = new THREE.Vector3();
     const beamDir = new THREE.Vector3();
     const upAxis = new THREE.Vector3(0, 1, 0);
 
@@ -1685,407 +2229,101 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       const flooded = kvFill > 0.82;
       const ragActive = telemetry.ragActive === true;
 
-      const targetTide = flooded ? 2.98 : 0.38 + kvFill * 0.65;
+      const targetTide = flooded ? 1.85 : 0.32 + kvFill * 0.45;
       tideCur += (targetTide - tideCur) * Math.min(1, dt * 4.2);
       ragBlend += ((ragActive ? 1 : 0) - ragBlend) * Math.min(1, dt * 6.0);
 
-      tidalSea.position.y = tideCur + Math.sin(time * 1.9) * 0.05;
-      tideMat.emissiveIntensity = flooded ? 0.86 + 0.16 * Math.sin(time * 4.5) : 0.46;
-      tideMat.opacity = flooded ? 0.86 : 0.7;
+      meadow.animate(time);
+      water.mesh.position.y = tideCur + Math.sin(time * 1.9) * 0.045;
+      water.animate(time, flooded ? 0.65 : ragBlend * 0.35);
 
-      lighthouseLens.rotation.y = time * (0.9 + ragBlend * 1.8);
-      lensMat.emissiveIntensity = 0.65 + ragBlend * 0.85;
+      if (airship) {
+        const base = airship.userData.basePivot;
+        airship.position.x = base.x + Math.sin(time * 0.8) * 0.35;
+        airship.position.y = base.y + Math.sin(time * 1.65) * 0.28 + ragBlend * 0.65;
+        airship.position.z = base.z + Math.cos(time * 0.7) * 0.25 + ragBlend * 0.85;
+        airship.rotation.z = Math.sin(time * 1.3) * 0.045;
+        airship.rotation.y = Math.sin(time * 0.6) * 0.14 - ragBlend * 0.18;
+        beamOrigin.set(airship.position.x, airship.position.y - 0.85, airship.position.z);
+      } else {
+        beamOrigin.set(4.6, 10.6, -5.6);
+      }
 
-      steles.forEach(s => {
-        const bob = Math.sin(time * 1.7 + s.idx * 0.85) * 0.14;
-        const sink = s.isMiddle && flooded ? -0.58 : 0;
-        const lift = s.isFrontTarget ? ragBlend * 0.38 : 0;
-        s.mesh.position.y = s.baseY + bob + sink + lift;
-        if (s.isMiddle) {
-          const drown = smoothstep(1.5, 2.75, tideCur);
-          s.mat.emissive.setHex(drown > 0.45 ? 0x102238 : 0x265470);
-          s.mat.emissiveIntensity = (1 - drown * 0.78) * 0.25;
-        } else if (s.isFrontTarget) {
-          s.mat.emissive.setHex(ragBlend > 0.2 ? 0x62e8d4 : 0x3b8c88);
-          s.mat.emissiveIntensity = 0.3 + ragBlend * 0.75;
-        }
-      });
-
-      stage.dropTargets[0].worldPos.set(steles[1].baseX, steles[1].mesh.position.y + 1.5, steles[1].baseZ);
-      stage.dropTargets[1].worldPos.set(steles[6].baseX, steles[6].mesh.position.y + 1.5, steles[6].baseZ);
-      lblVer.position.copy(stage.dropTargets[0].worldPos).y += 0.75;
-      lblQuery.position.copy(stage.dropTargets[1].worldPos);
-      lblQuery.position.x = Math.max(7.4, lblQuery.position.x);
-      lblQuery.position.y += 0.75;
-
-      const targetIndices = [1, 6];
-      ragBeams.forEach((beam, bIdx) => {
+      ragBeams.forEach((beam, idx) => {
         beam.visible = ragBlend > 0.02;
         if (!beam.visible) return;
-        const st = steles[targetIndices[bIdx]];
-        beamTarget.set(st.mesh.position.x, st.mesh.position.y + 0.4, st.mesh.position.z);
-        beamDir.subVectors(beamTarget, beamOrigin);
+        const target = stage.dropTargets[idx].worldPos;
+        beamDir.subVectors(target, beamOrigin);
         const dist = Math.max(0.01, beamDir.length());
         beam.position.copy(beamOrigin).addScaledVector(beamDir, 0.5);
         beam.scale.set(1, dist, 1);
         beamDir.divideScalar(dist);
         beam.quaternion.setFromUnitVectors(upAxis, beamDir);
       });
-      beamMat.opacity = ragBlend * (0.38 + 0.1 * Math.sin(time * 5.2));
+      beamMat.uniforms.uTime.value = time;
+      beamMat.uniforms.uOpacity.value = ragBlend * (0.115 + 0.02 * Math.sin(time * 3.6));
     }
 
     return { group, stage, update };
   }
 
   // =========================================================================
-  // 4. island-4: 星盘发条悬崖 (黑曜石断崖, 三环天文黄铜齿轮星盘, 长摆锤, 流光沙漏瀑布, 山顶洪钟)
+  // 4. island-4: 分步验算大钟塔 (Blender 哥特钟楼 + 三环咬合星盘齿轮 + 山顶验算青铜洪钟)
   // =========================================================================
   function buildIsland4(stage) {
-    const pal = PALETTES.starlight;
     const group = new THREE.Group();
     group.name = 'diorama-island-4';
 
-    const baseParts = buildFloatingIslandParts(pal, {
-      radius: 20.6,
-      deckY: 0.28,
-      depth: 12.2,
-      seed: 404,
-      topColor: pal.midtone,
-      cliffColor: 0x2a385c,
-      underColor: pal.shadow,
-      pierPos: [3.5, 10.5],
-    });
+    const asset = islands2To5?.['island-4'];
+    const decoded = decodeIslandAsset(asset, SCALE_2TO5, { cloneDynamicMats: true });
+    group.add(decoded.container);
 
-    const octGeo = new THREE.CylinderGeometry(1, 1, 1, 8);
-    const octTaperGeo = new THREE.CylinderGeometry(0.76, 1, 1, 8);
-    const octSpireGeo = new THREE.ConeGeometry(1, 1, 8);
-    const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 14);
-    const coneGeo = new THREE.ConeGeometry(1, 1, 10);
-    const archRingGeo = new THREE.TorusGeometry(4.85, 0.22, 8, 8);
+    const ringOuter = decoded.animGroups.ringOuter || null;
+    const ringMid = decoded.animGroups.ringMid || null;
+    const ringInner = decoded.animGroups.ringInner || null;
+    const bellGroup = decoded.animGroups.bell || null;
 
-    // 八角收分黑曜石与黄铜尖拱钟塔 (-3.0, y=0..21.0, -8.0) + 两侧尖顶飞扶壁 + 八角沙漏台 (零正方盒堆叠)
-    baseParts.push(
-      // 第一阶: 八角斜面黑曜石勒脚基座与黄铜压边
+    const armPt = decoded.mounts.armillaryPivot || [5.2, 7.5, -2.4];
+    const bellPt = decoded.mounts.rlvrBell || decoded.mounts.bellPivot || [-6.6, 16.4, -6.6];
+    stage.dropTargets[0].worldPos.set(armPt[0], armPt[1] + 0.4, armPt[2]);
+    stage.dropTargets[1].worldPos.set(bellPt[0], bellPt[1], bellPt[2]);
+
+    addContactShadows(group, [
+      [stage.shipPose.x, stage.shipPose.y, stage.shipPose.z, 4.4, 4.4, 0.36],
+      [-6.6, 2.58, -6.6, 5.2, 5.2, 0.38],
+      [5.2, 1.58, -2.4, 4.8, 4.8, 0.34],
+    ]);
+
+    const meadow = createSwayingMeadow(
+      sampleRingTuftSpots({
+        cx: -0.8,
+        cz: -0.6,
+        y: 0.22,
+        radii: [8.8, 12.2, 15.2],
+        counts: [9, 13, 15],
+        zMin: 2.2,
+        zMax: 15.4,
+        shipPose: stage.shipPose,
+        avoid: [[5.2, -2.4, 6.2], [-6.4, -6.4, 8.2]],
+        seed: 404,
+      }),
       {
-        geo: octTaperGeo,
-        matrix: composeM4(-3.0, 1.85, -8.0, 5.5, 3.5, 4.35, 0, Math.PI / 8, 0),
-        paint: makePalettePainter(pal, 0x222e4e, { yMin: 0, yMax: 15, rim: 0.36 }),
-      },
-      {
-        geo: octGeo,
-        matrix: composeM4(-3.0, 3.66, -8.0, 4.36, 0.26, 3.45, 0, Math.PI / 8, 0),
-        paint: makePalettePainter(pal, pal.brass, { yMin: 2, yMax: 12 }),
-      },
-      // 第二阶: 八角收分星盘钟身主塔与正面八角黄铜星盘外圈框
-      {
-        geo: octTaperGeo,
-        matrix: composeM4(-3.0, 6.72, -8.0, 4.25, 5.9, 3.38, 0, Math.PI / 8, 0),
-        paint: makePalettePainter(pal, 0x28365a, { yMin: 2, yMax: 16, rim: 0.38 }),
-      },
-      {
-        geo: archRingGeo,
-        matrix: composeM4(-3.0, 8.2, -6.28, 1, 1, 1, 0, 0, Math.PI / 8),
-        paint: makePalettePainter(pal, pal.brass, { yMin: 4, yMax: 13 }),
-      },
-      {
-        geo: octGeo,
-        matrix: composeM4(-3.0, 9.76, -8.0, 3.42, 0.26, 2.78, 0, Math.PI / 8, 0),
-        paint: makePalettePainter(pal, pal.brass, { yMin: 8, yMax: 16 }),
-      },
-      // 第三阶: 上层收分黑曜石塔颈与八角挑檐钟亭石座
-      {
-        geo: octTaperGeo,
-        matrix: composeM4(-3.0, 11.65, -8.0, 3.28, 3.6, 2.72, 0, Math.PI / 8, 0),
-        paint: makePalettePainter(pal, 0x2e3f66, { yMin: 8, yMax: 17, rim: 0.4 }),
-      },
-      {
-        geo: octGeo,
-        matrix: composeM4(-3.0, 13.56, -8.0, 3.18, 0.42, 2.95, 0, Math.PI / 8, 0),
-        paint: makePalettePainter(pal, pal.stoneTop, { yMin: 12, yMax: 17 }),
-      },
-      {
-        geo: octGeo,
-        matrix: composeM4(-3.0, 13.84, -8.0, 3.34, 0.18, 3.1, 0, Math.PI / 8, 0),
-        paint: makePalettePainter(pal, pal.brass, { yMin: 13, yMax: 17 }),
-      },
-      // 西翼八角收分哥特副塔尖针与斜撑飞扶壁 (-7.5, y=0..12.4, -7.8)
-      {
-        geo: octTaperGeo,
-        matrix: composeM4(-7.5, 2.75, -7.8, 2.25, 5.3, 2.15, 0, Math.PI / 8, 0),
-        paint: makePalettePainter(pal, pal.shadow, { yMin: 0, yMax: 12, rim: 0.34 }),
-      },
-      {
-        geo: octTaperGeo,
-        matrix: composeM4(-7.5, 7.35, -7.8, 1.58, 4.1, 1.52, 0, Math.PI / 8, 0),
-        paint: makePalettePainter(pal, 0x273558, { yMin: 3, yMax: 12, rim: 0.38 }),
-      },
-      {
-        geo: octGeo,
-        matrix: composeM4(-7.5, 9.48, -7.8, 1.32, 0.22, 1.28, 0, Math.PI / 8, 0),
-        paint: makePalettePainter(pal, pal.brass, { yMin: 8, yMax: 12 }),
-      },
-      {
-        geo: octSpireGeo,
-        matrix: composeM4(-7.5, 10.9, -7.8, 1.38, 2.65, 1.32, 0, Math.PI / 8, 0),
-        paint: makePalettePainter(pal, pal.brass, { yMin: 9, yMax: 13 }),
-      },
-      {
-        geo: octGeo,
-        matrix: composeM4(-5.45, 9.15, -7.9, 0.24, 3.1, 0.32, 0, 0, -0.92),
-        paint: makePalettePainter(pal, pal.brass, { yMin: 7, yMax: 12 }),
-      },
-      // 东翼八角收分沙漏承托石塔 (3.4, y=0..7.8, -5.8) 与飞扶壁连拱
-      {
-        geo: octTaperGeo,
-        matrix: composeM4(3.4, 2.15, -5.8, 2.42, 4.1, 2.32, 0, Math.PI / 8, 0),
-        paint: makePalettePainter(pal, 0x263558, { yMin: 0, yMax: 10, rim: 0.35 }),
-      },
-      {
-        geo: octTaperGeo,
-        matrix: composeM4(3.4, 5.85, -5.8, 1.76, 3.4, 1.72, 0, Math.PI / 8, 0),
-        paint: makePalettePainter(pal, 0x2f4369, { yMin: 3, yMax: 10, rim: 0.38 }),
-      },
-      {
-        geo: octGeo,
-        matrix: composeM4(3.4, 7.66, -5.8, 1.92, 0.32, 1.88, 0, Math.PI / 8, 0),
-        paint: makePalettePainter(pal, pal.brass, { yMin: 6, yMax: 10 }),
-      },
-      {
-        geo: octGeo,
-        matrix: composeM4(0.45, 6.85, -6.9, 0.22, 3.8, 0.3, 0, 0.36, 0.96),
-        paint: makePalettePainter(pal, pal.brass, { yMin: 5, yMax: 10 }),
+        grassTints: [0x6fb26a, 0x86c678, 0x5d9c62, 0x9ed884],
+        flowerColors: [0xffe999, 0x9ef5ea, 0xffd27a, 0xc8e4ff],
       }
     );
+    group.add(meadow.group);
 
-    // 八根镂空黄铜拱柱支撑的尖拱钟亭 (y=13.9..17.0)
-    const belfryRx = 2.52;
-    const belfryRz = 2.32;
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * TAU + Math.PI / 8;
-      const cx = -3.0 + Math.cos(a) * belfryRx;
-      const cz = -8.0 + Math.sin(a) * belfryRz;
-      baseParts.push(
-        {
-          geo: cylGeo,
-          matrix: composeM4(cx, 15.38, cz, 0.17, 2.92, 0.17),
-          paint: makePalettePainter(pal, pal.brass, { yMin: 13, yMax: 18 }),
-        },
-        {
-          geo: octGeo,
-          matrix: composeM4(cx, 14.02, cz, 0.27, 0.22, 0.27, 0, a, 0),
-          paint: makePalettePainter(pal, pal.stoneTop, { yMin: 13, yMax: 16 }),
-        },
-        {
-          geo: octGeo,
-          matrix: composeM4(cx, 16.78, cz, 0.26, 0.2, 0.26, 0, a, 0),
-          paint: makePalettePainter(pal, pal.highlight, { yMin: 15, yMax: 18 }),
-        }
-      );
-      // 相邻双柱之间的哥特尖拱斜肋
-      const nextA = ((i + 1) / 8) * TAU + Math.PI / 8;
-      const nx = -3.0 + Math.cos(nextA) * belfryRx;
-      const nz = -8.0 + Math.sin(nextA) * belfryRz;
-      const mx = (cx + nx) * 0.5;
-      const mz = (cz + nz) * 0.5;
-      const chordYaw = Math.atan2(nx - cx, nz - cz);
-      const halfSpan = Math.hypot(nx - cx, nz - cz) * 0.5;
-      for (const s of [-1, 1]) {
-        const ax = mx + s * (nx - cx) * 0.24;
-        const az = mz + s * (nz - cz) * 0.24;
-        baseParts.push({
-          geo: octGeo,
-          matrix: composeM4(ax, 16.72, az, 0.095, halfSpan * 1.16, 0.095, s * 0.68, chordYaw, 0),
-          paint: makePalettePainter(pal, pal.brass, { yMin: 15, yMax: 18 }),
-        });
-      }
-    }
+    // 清透天青主补光 + 表盘与钟楼暖金内照明 (彻底告别黑曜石钟塔死黑暗部)
+    const towerCyanFill = new THREE.PointLight(0x7edcff, 24, 30, 1.35);
+    towerCyanFill.position.set(-2.6, 11.4, 2.2);
+    const dialWarmLight = new THREE.PointLight(0xffcb74, 19, 20, 1.45);
+    dialWarmLight.position.set(-6.4, 12.2, -2.1);
+    const astroWarmLight = new THREE.PointLight(0xffd488, 14, 16, 1.5);
+    astroWarmLight.position.set(5.2, 7.6, 1.2);
+    group.add(towerCyanFill, dialWarmLight, astroWarmLight);
 
-    // 攒尖铜瓦飞檐八角钟塔顶 (双层八角飞檐 + 宝顶星针, y=16.95..21.1)
-    baseParts.push(
-      {
-        geo: octGeo,
-        matrix: composeM4(-3.0, 16.96, -8.0, 2.86, 0.24, 2.66, 0, Math.PI / 8, 0),
-        paint: makePalettePainter(pal, pal.brass, { yMin: 16, yMax: 19 }),
-      },
-      {
-        geo: octSpireGeo,
-        matrix: composeM4(-3.0, 17.56, -8.0, 3.68, 1.15, 3.42, 0, Math.PI / 8, 0),
-        paint: makePalettePainter(pal, 0x3b6e75, { yMin: 16, yMax: 20, rim: 0.45 }),
-      },
-      {
-        geo: octGeo,
-        matrix: composeM4(-3.0, 17.06, -8.0, 3.74, 0.11, 3.48, 0, Math.PI / 8, 0),
-        paint: makePalettePainter(pal, pal.brass, { yMin: 16, yMax: 19 }),
-      },
-      {
-        geo: octSpireGeo,
-        matrix: composeM4(-3.0, 19.08, -8.0, 2.38, 2.42, 2.22, 0, Math.PI / 8, 0),
-        paint: makePalettePainter(pal, pal.brass, { yMin: 17, yMax: 21, rim: 0.48 }),
-      },
-      {
-        geo: octSpireGeo,
-        matrix: composeM4(-3.0, 20.68, -8.0, 0.26, 1.25, 0.26, 0, Math.PI / 8, 0),
-        paint: makePalettePainter(pal, pal.highlight, { yMin: 19, yMax: 22 }),
-      }
-    );
-
-    // 流光沙漏黄铜与琉璃外框 (3.4, 9.6, -5.8)
-    baseParts.push(
-      {
-        geo: coneGeo,
-        matrix: composeM4(3.4, 10.6, -5.8, 1.15, 1.8, 1.15, Math.PI, 0, 0),
-        paint: makePalettePainter(pal, 0x7cb8d8, { yMin: 8, yMax: 12, rim: 0.5 }),
-      },
-      {
-        geo: coneGeo,
-        matrix: composeM4(3.4, 8.8, -5.8, 1.15, 1.8, 1.15),
-        paint: makePalettePainter(pal, 0x7cb8d8, { yMin: 7, yMax: 11, rim: 0.5 }),
-      },
-      {
-        geo: cylGeo,
-        matrix: composeM4(3.4, 11.55, -5.8, 1.35, 0.22, 1.35),
-        paint: makePalettePainter(pal, pal.brass),
-      },
-      {
-        geo: cylGeo,
-        matrix: composeM4(3.4, 7.85, -5.8, 1.35, 0.22, 1.35),
-        paint: makePalettePainter(pal, pal.brass),
-      },
-      // 沙漏底部承接星池与八角叠级步阶台
-      {
-        geo: cylGeo,
-        matrix: composeM4(3.4, 0.55, -5.45, 2.15, 0.52, 2.15),
-        paint: makePalettePainter(pal, pal.bounce, { yMin: 0, yMax: 2, rim: 0.45 }),
-      },
-      {
-        geo: octGeo,
-        matrix: composeM4(-0.5, 0.62, 2.1, 2.45, 0.36, 2.45, 0, Math.PI / 8, 0),
-        paint: makePalettePainter(pal, pal.stoneTop, { yMin: 0, yMax: 2 }),
-      },
-      {
-        geo: octGeo,
-        matrix: composeM4(-1.2, 0.96, 0.2, 2.05, 0.38, 2.05, 0, Math.PI / 8, 0),
-        paint: makePalettePainter(pal, pal.stoneTop, { yMin: 0, yMax: 3 }),
-      }
-    );
-
-    const cliffGeo = mergeParts(baseParts);
-    group.add(enableShadow(new THREE.Mesh(cliffGeo, sharedStoneMat)));
-    registerFallbackOutline(group, cliffGeo, 0.14);
-
-    // 三环同心巨型天文黄铜齿轮星盘 (-3.0, 8.2, -6.05): 动态旋转件采用均匀基底色与温暖黄铜 Toon 材质
-    const gearSpecs = [
-      { teeth: 10, outer: 2.05, inner: 1.65, hole: 0.85, depth: 0.34, z: -5.75, color: 0xffe09c },
-      { teeth: 16, outer: 3.55, inner: 3.05, hole: 2.22, depth: 0.3, z: -5.95, color: 0xe6ad52 },
-      { teeth: 22, outer: 5.15, inner: 4.58, hole: 3.72, depth: 0.28, z: -6.15, color: 0xc98b3b },
-    ];
-    const gearRings = gearSpecs.map(spec => {
-      const g = buildGearWheelGeo(spec.teeth, spec.outer, spec.inner, spec.hole, spec.depth);
-      const merged = mergeParts([{ geo: g, paint: spec.color }]);
-      g.dispose();
-      const mat = trackMat(sharedBrassMat.clone());
-      const m = enableShadow(new THREE.Mesh(merged, mat));
-      m.position.set(-3.0, 8.2, spec.z);
-      group.add(m);
-      return { mesh: m, mat };
-    });
-
-    // 外环 6 颗慢思考步数星辰宝石 (随 thinkSteps 0..6 逐颗点亮)
-    const jewelGeo = trackGeo(new THREE.OctahedronGeometry(0.42, 0));
-    const jewelMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    const stepJewels = new THREE.InstancedMesh(jewelGeo, jewelMat, 6);
-    stepJewels.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    group.add(stepJewels);
-
-    // 巨型长摆锤 (-3.0, 8.2, -5.5): 动态摆动件采用均匀基底顶点色
-    const pendulumPivot = new THREE.Group();
-    pendulumPivot.position.set(-3.0, 8.2, -5.45);
-    const pendParts = [
-      {
-        geo: cylGeo,
-        matrix: composeM4(0, -3.1, 0, 0.09, 6.2, 0.09),
-        paint: pal.brass,
-      },
-      {
-        geo: cylGeo,
-        matrix: composeM4(0, -6.2, 0, 0.95, 0.36, 0.95, Math.PI / 2, 0, 0),
-        paint: pal.highlight,
-      },
-    ];
-    const pendMesh = enableShadow(new THREE.Mesh(mergeParts(pendParts), sharedBrassMat));
-    pendulumPivot.add(pendMesh);
-    group.add(pendulumPivot);
-
-    // 沙漏流光瀑布柱
-    const waterfallMat = trackMat(
-      new THREE.MeshBasicMaterial({
-        color: 0xffd584,
-        transparent: true,
-        opacity: 0.82,
-      })
-    );
-    const waterfall = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.18, 0.46, 7.6, 10)),
-      waterfallMat
-    );
-    waterfall.position.set(3.4, 4.1, -5.45);
-    group.add(waterfall);
-
-    // 悬吊雕纹验算铜钟与钟摆锤 (以钟亭拱顶为悬点摆动) + 金环谐振光波
-    const bellMat = glazed({
-      roughness: 0.32, metalness: 0.78,
-      color: 0xf2c15e,
-      emissive: 0x7a4e16,
-      emissiveIntensity: 0.26,
-    });
-    const bellRuneMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xffe49c }));
-    const summitBell = new THREE.Group();
-    summitBell.position.set(-3.0, 16.65, -8.0);
-    const bellYoke = enableShadow(
-      new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.24, 0.06, 8, 16)), bellMat)
-    );
-    bellYoke.position.y = -0.18;
-    const bellCrown = enableShadow(
-      new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.42, 0.78, 0.62, 16)), bellMat)
-    );
-    bellCrown.position.y = -0.62;
-    const bellSkirt = enableShadow(
-      new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.78, 1.24, 0.86, 16)), bellMat)
-    );
-    bellSkirt.position.y = -1.32;
-    const bellLip = enableShadow(
-      new THREE.Mesh(trackGeo(new THREE.TorusGeometry(1.18, 0.085, 8, 24)), bellMat)
-    );
-    bellLip.position.y = -1.72;
-    bellLip.rotation.x = Math.PI / 2;
-    const runeBandUpper = new THREE.Mesh(
-      trackGeo(new THREE.TorusGeometry(0.84, 0.042, 6, 20)),
-      bellRuneMat
-    );
-    runeBandUpper.position.y = -0.96;
-    runeBandUpper.rotation.x = Math.PI / 2;
-    const runeBandLower = new THREE.Mesh(
-      trackGeo(new THREE.TorusGeometry(1.04, 0.045, 6, 22)),
-      bellRuneMat
-    );
-    runeBandLower.position.y = -1.42;
-    runeBandLower.rotation.x = Math.PI / 2;
-
-    const bellClapper = new THREE.Group();
-    bellClapper.position.y = -0.45;
-    const clapperRod = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 1.5, 8)),
-      sharedBrassMat
-    );
-    clapperRod.position.y = -0.75;
-    const clapperBall = enableShadow(
-      new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.25, 12, 10)), bellMat)
-    );
-    clapperBall.position.y = -1.56;
-    bellClapper.add(clapperRod, clapperBall);
-    summitBell.add(bellYoke, bellCrown, bellSkirt, bellLip, runeBandUpper, runeBandLower, bellClapper);
-    group.add(summitBell);
-
+    // 洪钟通过验算时的金色谐振光环
     const haloMat = trackMat(
       new THREE.MeshBasicMaterial({
         color: 0xffd27a,
@@ -2096,49 +2334,87 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       })
     );
     const bellHalo = new THREE.Mesh(
-      trackGeo(new THREE.TorusGeometry(1.65, 0.11, 8, 36)),
+      trackGeo(new THREE.TorusGeometry(1.75, 0.08, 8, 36)),
       haloMat
     );
-    bellHalo.position.set(-3.0, 14.95, -8.0);
+    bellHalo.position.set(bellPt[0], bellPt[1] - 1.2, bellPt[2]);
     bellHalo.rotation.x = Math.PI / 2;
     bellHalo.visible = false;
     group.add(bellHalo);
 
-    // 奖励黑客作弊紫红电弧 InstancedMesh
-    const arcGeo = trackGeo(new THREE.BoxGeometry(0.14, 1.85, 0.14));
-    const arcMat = trackMat(
-      new THREE.MeshBasicMaterial({
-        color: 0xff4499,
+    // 纤细温润金色星轨微粒环与柔光晕 (彻底替换刺眼洋红 2D 粗直线!)
+    const orbitHaloMat = trackMat(
+      new THREE.SpriteMaterial({
+        map: softGlowTex,
+        color: 0xffd88a,
         transparent: true,
-        opacity: 0,
+        opacity: 0.12,
+        depthWrite: false,
         blending: THREE.AdditiveBlending,
       })
     );
-    const hackArcs = new THREE.InstancedMesh(arcGeo, arcMat, 10);
-    hackArcs.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    hackArcs.visible = false;
-    group.add(hackArcs);
+    const orbitHalo = new THREE.Sprite(orbitHaloMat);
+    orbitHalo.position.set(armPt[0], armPt[1], armPt[2] + 0.2);
+    orbitHalo.scale.set(7.8, 7.8, 1);
+    group.add(orbitHalo);
 
-    const foliage = populateFluffyFoliage(pal, [
-      [-11.6, 0.8, 1.2, 1.35, 0.4, 3],
-      [10.2, 0.7, -1.8, 1.25, 1.9, 2],
-      [-9.5, 10.4, -7.2, 1.1, 1.1, 1],
-    ]);
-    group.add(foliage);
-
-    const gearsLabel = createFloatingLabel('慢思考星盘轮', 'CoT Astrolabe', stage.dropTargets[0].worldPos, 0xffc46b);
-    gearsLabel.position.z = -3.4;
-    group.add(
-      gearsLabel,
-      createFloatingLabel('山顶验算洪钟', 'RLVR Summit Bell', stage.dropTargets[1].worldPos, 0xbfd6ff)
+    const orbitTrackMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xffe29a,
+        transparent: true,
+        opacity: 0.16,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
     );
+    const orbitTrackA = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(3.38, 0.018, 6, 48)), orbitTrackMat);
+    orbitTrackA.position.set(armPt[0], armPt[1], armPt[2]);
+    orbitTrackA.rotation.set(0.42, 0.24, 0.18);
+    const orbitTrackB = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(3.72, 0.014, 6, 48)), orbitTrackMat);
+    orbitTrackB.position.set(armPt[0], armPt[1], armPt[2]);
+    orbitTrackB.rotation.set(-0.55, -0.28, 0.62);
+    group.add(orbitTrackA, orbitTrackB);
 
-    octGeo.dispose();
-    octTaperGeo.dispose();
-    octSpireGeo.dispose();
-    cylGeo.dispose();
-    coneGeo.dispose();
-    archRingGeo.dispose();
+    const moteCount = 28;
+    const moteGeo = trackGeo(new THREE.OctahedronGeometry(0.075, 0));
+    const moteMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    const starMotes = new THREE.InstancedMesh(moteGeo, moteMat, moteCount);
+    starMotes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    for (let i = 0; i < moteCount; i++) {
+      starMotes.setColorAt(i, tmpCol.setHex(i % 3 === 0 ? 0x9ef7ea : (i % 2 === 0 ? 0xffe49c : 0xffc970)));
+    }
+    if (starMotes.instanceColor) starMotes.instanceColor.needsUpdate = true;
+    group.add(starMotes);
+
+    const lblGears = createFloatingLabel(
+      {
+        titleZh: '慢思考星盘轮',
+        subZh: '分步验算大钟塔',
+        titleEn: 'Stepwise Gear Ring',
+        subEn: 'Step Check Clock Tower',
+      },
+      new THREE.Vector3(armPt[0] + 0.4, armPt[1] + 4.1, armPt[2] + 1.2),
+      0xffc46b
+    );
+    const lblBell = createFloatingLabel(
+      {
+        titleZh: '山顶验算洪钟',
+        subZh: '分步验算大钟塔',
+        titleEn: 'Summit Check Bell',
+        subEn: 'Step Check Clock Tower',
+      },
+      new THREE.Vector3(bellPt[0] - 0.1, bellPt[1] - 1.8, bellPt[2] + 3.6),
+      0xc4dcff
+    );
+    group.add(lblGears, lblBell);
 
     let gearPhase = 0;
     let passGlow = 0;
@@ -2153,197 +2429,128 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       passGlow += ((isPass ? 1 : 0) - passGlow) * Math.min(1, dt * 5.0);
       hackGlow += ((isHack ? 1 : 0) - hackGlow) * Math.min(1, dt * 7.0);
 
-      const baseSpeed = 0.16 + steps * 0.28;
+      meadow.animate(time);
+
+      const baseSpeed = 0.24 + steps * 0.32;
       if (isHack) {
-        // 齿轮卡顿抽搐
-        gearPhase += dt * baseSpeed * (Math.sin(time * 32) > 0.25 ? 1.8 : -0.55);
+        gearPhase += dt * baseSpeed * (Math.sin(time * 32) > 0.25 ? 1.5 : -0.45);
       } else {
         gearPhase += dt * baseSpeed;
       }
 
-      gearRings.forEach((g, idx) => {
-        const engaged = idx === 0 || (idx === 1 && steps >= 2) || (idx === 2 && steps >= 4);
-        const dir = idx % 2 === 0 ? 1 : -1;
-        const mult = engaged ? 1.0 - idx * 0.22 : 0.08;
-        g.mesh.rotation.z = gearPhase * dir * mult;
-        if (isHack) {
-          g.mat.emissive.setHex(0xb8287a);
-          g.mat.emissiveIntensity = 0.45 + 0.35 * Math.sin(time * 24 + idx);
-        } else if (isPass) {
-          g.mat.emissive.setHex(0xffb84d);
-          g.mat.emissiveIntensity = 0.35 + passGlow * 0.45;
-        } else {
-          g.mat.emissive.setHex(engaged ? 0x7a4e18 : 0x1e2348);
-          g.mat.emissiveIntensity = engaged ? 0.28 : 0.08;
-        }
-      });
-
-      // 6 颗外环步数宝石
-      for (let i = 0; i < 6; i++) {
-        const lit = i < steps;
-        const a = (i / 6) * TAU + gearRings[2].mesh.rotation.z * 0.35;
-        const jx = -3.0 + Math.cos(a) * 5.65;
-        const jy = 8.2 + Math.sin(a) * 5.65;
-        const sc = lit ? 1.15 + 0.14 * Math.sin(time * 4 + i) : 0.62;
-        stepJewels.setMatrixAt(i, composeM4(jx, jy, -5.55, sc, sc, sc, 0, time * 2, a));
-        stepJewels.setColorAt(
-          i,
-          tmpCol.setHex(isHack && lit ? 0xff4da6 : lit ? 0xffd878 : 0x2f4368)
-        );
+      if (ringOuter) {
+        ringOuter.rotation.y = gearPhase * 0.72;
+        ringOuter.rotation.x = Math.sin(time * 0.7) * 0.16;
       }
-      stepJewels.instanceMatrix.needsUpdate = true;
-      if (stepJewels.instanceColor) stepJewels.instanceColor.needsUpdate = true;
+      if (ringMid) {
+        const engaged = steps >= 2 ? 1.05 : 0.18;
+        ringMid.rotation.x = -gearPhase * engaged;
+        ringMid.rotation.z = Math.cos(time * 0.8) * 0.2;
+      }
+      if (ringInner) {
+        const engaged = steps >= 4 ? 1.42 : 0.22;
+        ringInner.rotation.z = gearPhase * engaged;
+        ringInner.rotation.y = -gearPhase * 0.55;
+      }
 
-      const swingAmp = 0.16 + steps * 0.035;
-      pendulumPivot.rotation.z = Math.sin(time * (1.8 + steps * 0.18)) * swingAmp * (1 - hackGlow * 0.7);
-      waterfall.scale.x = 0.88 + 0.16 * Math.sin(time * 7.0);
-      waterfall.scale.z = waterfall.scale.x;
+      if (bellGroup) {
+        const bellSwing =
+          (0.05 + passGlow * 0.22) * Math.sin(time * (passGlow > 0.1 ? 8.4 : 2.1));
+        bellGroup.rotation.z = bellSwing;
+      }
 
-      // 山顶洪钟与钟摆锤谐振
-      const bellSwing = (0.045 + passGlow * 0.19) * Math.sin(time * (passGlow > 0.1 ? 8.6 : 2.2));
-      summitBell.rotation.z = bellSwing;
-      bellClapper.rotation.z = bellSwing * 0.68 + Math.sin(time * (passGlow > 0.1 ? 8.6 : 2.2) - 0.55) * (0.06 + passGlow * 0.16);
-      bellMat.emissiveIntensity = 0.18 + passGlow * 0.95;
       bellHalo.visible = passGlow > 0.02;
       if (bellHalo.visible) {
         const wave = (time * 0.85) % 1;
-        bellHalo.scale.setScalar(1 + wave * 2.6);
-        haloMat.opacity = (1 - wave) * 0.78 * passGlow;
+        bellHalo.scale.setScalar(1 + wave * 2.4);
+        haloMat.opacity = (1 - wave) * 0.45 * passGlow;
       }
 
-      // 作弊紫红电弧
-      hackArcs.visible = hackGlow > 0.03;
-      if (hackArcs.visible) {
-        arcMat.opacity = hackGlow * (0.65 + 0.35 * Math.sin(time * 35));
-        for (let i = 0; i < 10; i++) {
-          const a = (i / 10) * TAU + Math.sin(time * 19 + i) * 0.4;
-          const r = 2.0 + (i % 3) * 1.45;
-          const ax = -3.0 + Math.cos(a) * r;
-          const ay = 8.2 + Math.sin(a) * r;
-          const sc = 0.6 + 0.6 * Math.abs(Math.sin(time * 27 + i * 1.7));
-          hackArcs.setMatrixAt(i, composeM4(ax, ay, -5.3, 1, sc, 1, 0, 0, a + time * 8));
-        }
-        hackArcs.instanceMatrix.needsUpdate = true;
+      orbitTrackA.rotation.z = time * 0.28;
+      orbitTrackB.rotation.z = -time * 0.22;
+      orbitTrackMat.opacity = 0.13 + hackGlow * 0.06;
+      orbitHaloMat.opacity = 0.11 + hackGlow * 0.04 + 0.02 * Math.sin(time * 2.4);
+      moteMat.opacity = 0.68 + hackGlow * 0.16;
+      for (let i = 0; i < moteCount; i++) {
+        const band = i % 2 === 0 ? 1 : -1;
+        const a = (i / moteCount) * TAU + time * (0.36 + hackGlow * 0.25) * band;
+        const r = 3.35 + (i % 3) * 0.24;
+        const tilt = band * 0.46;
+        const mx = armPt[0] + Math.cos(a) * r;
+        const my = armPt[1] + Math.sin(a) * r * Math.cos(tilt);
+        const mz = armPt[2] + Math.sin(a) * r * Math.sin(tilt);
+        const sc = 0.72 + 0.36 * Math.sin(time * 3.4 + i * 1.3);
+        starMotes.setMatrixAt(i, composeM4(mx, my, mz, sc, sc, sc, a, time, 0));
       }
+      starMotes.instanceMatrix.needsUpdate = true;
     }
 
     return { group, stage, update };
   }
 
   // =========================================================================
-  // 5. island-5: 百工蒸汽船坞与符文铁闸 (红铜钢桁架船坞, 龙门吊臂, 三道六边形符文闸门, 信使小飞艇)
+  // 5. island-5: 权限分开验权闸 (Blender 百工蒸汽船坞 + 龙门吊钩 + 运河信使小艇 + 六角护盾)
   // =========================================================================
   function buildIsland5(stage) {
-    const pal = PALETTES.twilight;
     const group = new THREE.Group();
     group.name = 'diorama-island-5';
 
-    const baseParts = buildFloatingIslandParts(pal, {
-      radius: 21.2,
-      deckY: 0.28,
-      depth: 11.4,
-      seed: 505,
-      topColor: 0xc98c6b,
-      cliffColor: 0x8e574c,
-      underColor: pal.shadow,
-      pierPos: [3.6, 10.6],
-    });
+    const asset = islands2To5?.['island-5'];
+    const decoded = decodeIslandAsset(asset, SCALE_2TO5, { cloneDynamicMats: true });
+    group.add(decoded.container);
 
-    const boxGeo = new THREE.BoxGeometry(1, 1, 1);
-    const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 10);
-    const hexRingGeo = new THREE.TorusGeometry(3.4, 0.32, 6, 6);
+    const craneHook = decoded.animGroups.craneHook || null;
+    const skiff = decoded.animGroups.skiff || null;
+    const gatePt = decoded.mounts.mcpGate || [-8.6, 5.4, -3.4];
+    const cranePt = decoded.mounts.dispatchCrane || [6.4, 13.5, -4.4];
+    stage.dropTargets[0].worldPos.set(gatePt[0], gatePt[1], gatePt[2]);
+    stage.dropTargets[1].worldPos.set(cranePt[0], cranePt[1], cranePt[2]);
 
-    // 悬空红铜钢桁架滑道, 船底红铜储汽罐与龙门吊臂双塔 (-2.6, y, -2..-13)
-    baseParts.push(
+    addContactShadows(group, [
+      [stage.shipPose.x, stage.shipPose.y, stage.shipPose.z, 4.4, 4.4, 0.36],
+      [-8.6, 0.96, -3.4, 4.8, 3.4, 0.34],
+      [6.4, 0.96, -4.4, 3.8, 3.4, 0.32],
+    ]);
+
+    const meadow = createSwayingMeadow(
+      sampleRingTuftSpots({
+        cx: -1.0,
+        cz: -1.2,
+        y: 0.25,
+        radii: [11.2, 14.4, 16.8],
+        counts: [9, 12, 14],
+        zMin: 3.4,
+        zMax: 16.2,
+        shipPose: stage.shipPose,
+        avoid: [[-1.8, 1.35, 3.8]],
+        seed: 505,
+      }),
       {
-        geo: boxGeo,
-        matrix: composeM4(-2.6, 0.65, -6.5, 8.2, 0.65, 16.4),
-        paint: makePalettePainter(pal, 0x564866, { yMin: -1, yMax: 3 }),
-      },
-      {
-        geo: cylGeo,
-        matrix: composeM4(-8.2, 2.4, -5.2, 1.45, 4.2, 1.45),
-        paint: makePalettePainter(pal, pal.midtone, { yMin: 0, yMax: 6 }),
-      },
-      {
-        geo: cylGeo,
-        matrix: composeM4(-8.2, 5.6, -5.2, 0.36, 2.8, 0.36),
-        paint: makePalettePainter(pal, pal.brass, { yMin: 3, yMax: 8 }),
+        grassTints: [0x82be62, 0x98ce6c, 0x6ea458, 0xb0da76],
+        flowerColors: [0xfff0aa, 0xffb69b, 0x9ef5dc, 0xffd275],
       }
     );
+    group.add(meadow.group);
 
-    // 龙门吊桥主框架 (z = -7.2)
-    for (const side of [-1, 1]) {
-      const gx = -2.2 + side * 6.4;
-      baseParts.push(
-        {
-          geo: boxGeo,
-          matrix: composeM4(gx, 6.2, -7.2, 0.95, 11.6, 1.15),
-          paint: makePalettePainter(pal, pal.midtone, { yMin: 0, yMax: 13 }),
-        },
-        {
-          geo: boxGeo,
-          matrix: composeM4(gx, 6.2, -5.8, 0.45, 11.2, 0.45, 0.12, 0, 0),
-          paint: makePalettePainter(pal, pal.shadow, { yMin: 0, yMax: 13 }),
-        }
-      );
-    }
-    baseParts.push({
-      geo: boxGeo,
-      matrix: composeM4(-2.2, 12.1, -7.2, 14.4, 0.92, 1.35),
-      paint: makePalettePainter(pal, pal.brass, { yMin: 10, yMax: 14 }),
+    const harborWarmLight = new THREE.PointLight(0xffc67a, 14, 22, 1.45);
+    harborWarmLight.position.set(-1.8, 5.4, 1.6);
+    group.add(harborWarmLight);
+
+    // 船坞运河灵动波纹水面
+    const canalWater = createRippleWaterSurface({
+      radiusTop: 6.4,
+      radiusBottom: 6.0,
+      height: 0.28,
+      color: 0x3b8fa2,
+      emissive: 0x1a5666,
+      emissiveIntensity: 0.38,
+      opacity: 0.72,
     });
+    canalWater.mesh.position.set(-1.8, 0.22, -5.6);
+    canalWater.mesh.scale.set(0.62, 1, 1.85);
+    group.add(canalWater.mesh);
 
-    // 三道六边形符文闸门外框 (z = -3.4, -6.8, -10.2)
-    const gateZs = [-3.4, -6.8, -10.2];
-    for (const gz of gateZs) {
-      baseParts.push({
-        geo: hexRingGeo,
-        matrix: composeM4(-2.6, 4.4, gz, 1, 1, 1, 0, 0, Math.PI / 6),
-        paint: makePalettePainter(pal, pal.brass, { yMin: 1, yMax: 9 }),
-      });
-    }
-
-    const dockGeo = mergeParts(baseParts);
-    group.add(enableShadow(new THREE.Mesh(dockGeo, sharedStoneMat)));
-    registerFallbackOutline(group, dockGeo, 0.14);
-
-    // 可旋转龙门吊臂与悬吊货舱 (-2.2, 11.8, -7.2): 动态旋转件采用均匀基底色
-    const cranePivot = new THREE.Group();
-    cranePivot.position.set(-2.2, 11.8, -7.2);
-    const craneParts = [
-      {
-        geo: boxGeo,
-        matrix: composeM4(0, 0.45, 2.2, 0.62, 0.56, 6.8),
-        paint: pal.brass,
-      },
-      {
-        geo: cylGeo,
-        matrix: composeM4(0, -1.5, 4.8, 0.07, 3.4, 0.07),
-        paint: pal.shadow,
-      },
-      {
-        geo: cylGeo,
-        matrix: composeM4(0, -3.4, 4.8, 0.68, 1.15, 0.68),
-        paint: pal.highlight,
-      },
-    ];
-    const craneMesh = enableShadow(new THREE.Mesh(mergeParts(craneParts), sharedBrassMat));
-    cranePivot.add(craneMesh);
-    group.add(cranePivot);
-
-    // 三道六边形左右开合铁闸扇叶 (6 扇合为 1 个 InstancedMesh)
-    const doorGeo = trackGeo(new THREE.BoxGeometry(1.55, 4.6, 0.24));
-    const doorMat = glazed({
-      color: 0x5c7290,
-      emissive: 0x276a6e,
-      emissiveIntensity: 0.28,
-    });
-    const gateDoors = enableShadow(new THREE.InstancedMesh(doorGeo, doorMat, 6));
-    gateDoors.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    group.add(gateDoors);
-
-    // 前闸翡翠青金六边形蜂窝验权护盾 (blocked 时亮起合拢)
+    // 独立审计拦截时亮起的翡翠青金六边形蜂窝验权护盾
     const shieldMat = trackMat(
       new THREE.MeshBasicMaterial({
         color: 0x7ef2d4,
@@ -2354,75 +2561,34 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
         side: THREE.DoubleSide,
       })
     );
-    const hexShield = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(3.25, 6)), shieldMat);
-    hexShield.position.set(-2.6, 4.4, -3.15);
+    const hexShield = new THREE.Mesh(trackGeo(new THREE.CircleGeometry(3.15, 6)), shieldMat);
+    hexShield.position.set(gatePt[0], gatePt[1] - 0.5, gatePt[2] + 0.3);
     hexShield.rotation.z = Math.PI / 6;
     hexShield.visible = false;
     group.add(hexShield);
 
-    // 信使小飞艇 (dispatched 时亮灯螺旋桨飞转待发)
-    const courierGroup = new THREE.Group();
-    courierGroup.position.set(-2.6, 3.6, -12.8);
-    const shipSphere = new THREE.SphereGeometry(1, 14, 10);
-    const courierParts = [
+    const lblGate = createFloatingLabel(
       {
-        geo: shipSphere,
-        matrix: composeM4(0, 1.15, 0, 1.25, 0.78, 2.05),
-        paint: pal.highlight,
+        titleZh: '六角安全验权闸',
+        subZh: '权限分开验权闸',
+        titleEn: 'Hex Safety Gate',
+        subEn: 'Split Permission Harbor',
       },
+      new THREE.Vector3(gatePt[0] - 0.2, gatePt[1] + 4.4, gatePt[2] + 1.8),
+      0x7ef2d4
+    );
+    const lblCrane = createFloatingLabel(
       {
-        geo: boxGeo,
-        matrix: composeM4(0, 0.05, 0, 0.88, 0.56, 1.35),
-        paint: pal.wood,
+        titleZh: '百工派单吊臂',
+        subZh: '权限分开验权闸',
+        titleEn: 'Dispatch Gantry Crane',
+        subEn: 'Split Permission Harbor',
       },
-    ];
-    shipSphere.dispose();
-    const courierMat = trackMat(
-      new THREE.MeshToonMaterial({
-        vertexColors: true,
-        gradientMap: celGrad,
-        emissive: new THREE.Color(0xffb85c),
-        emissiveIntensity: 0.12,
-      })
+      new THREE.Vector3(cranePt[0] + 0.2, cranePt[1] - 0.5, cranePt[2] + 2.4),
+      0xffd19a
     );
-    const courierBody = enableShadow(new THREE.Mesh(mergeParts(courierParts), courierMat));
-    const propMesh = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(1.65, 0.14, 0.18)),
-      sharedBrassMat
-    );
-    propMesh.position.set(0, 0.1, -1.05);
-    courierGroup.add(courierBody, propMesh);
-    group.add(courierGroup);
+    group.add(lblGate, lblCrane);
 
-    // 滑道两侧 6 盏状态航标灯 InstancedMesh
-    const lampGeo = trackGeo(new THREE.SphereGeometry(0.28, 10, 8));
-    const lampMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    const runwayLamps = new THREE.InstancedMesh(lampGeo, lampMat, 6);
-    gateZs.forEach((gz, idx) => {
-      for (let s = 0; s < 2; s++) {
-        const lx = -2.6 + (s === 0 ? -3.6 : 3.6);
-        runwayLamps.setMatrixAt(idx * 2 + s, composeM4(lx, 1.35, gz));
-      }
-    });
-    runwayLamps.instanceMatrix.needsUpdate = true;
-    group.add(runwayLamps);
-
-    const foliage = populateFluffyFoliage(pal, [
-      [10.8, 0.55, -2.5, 1.3, 0.5, 2],
-      [-12.6, 0.55, 3.6, 1.25, 1.7, 1],
-    ]);
-    group.add(foliage);
-
-    group.add(
-      createFloatingLabel('六角符文验权闸', 'Hex Permission Gate', stage.dropTargets[0].worldPos, 0x7ef2d4),
-      createFloatingLabel('百工调度吊臂', 'Dispatch Gantry Crane', stage.dropTargets[1].worldPos, 0xffd19a)
-    );
-
-    boxGeo.dispose();
-    cylGeo.dispose();
-    hexRingGeo.dispose();
-
-    let gateOpen = 0.55;
     let shieldGlow = 0;
     let dispatchProg = 0;
 
@@ -2432,292 +2598,244 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       const isBlocked = tState === 'blocked';
       const isDispatched = tState === 'dispatched';
 
-      const targetOpen = isBlocked ? 0.0 : isDispatched ? 1.0 : 0.52;
-      gateOpen += (targetOpen - gateOpen) * Math.min(1, dt * 6.0);
       shieldGlow += ((isBlocked ? 1 : 0) - shieldGlow) * Math.min(1, dt * 6.5);
       dispatchProg += ((isDispatched ? 1 : 0) - dispatchProg) * Math.min(1, dt * 4.5);
 
-      // 吊臂运转
-      const craneSpeed = isCalling ? 2.1 : 0.35;
-      const craneAmp = isCalling ? 0.52 : 0.08;
-      cranePivot.rotation.y = Math.sin(time * craneSpeed) * craneAmp;
+      meadow.animate(time);
+      canalWater.animate(time, dispatchProg * 0.4);
 
-      // 三道六角闸门左右合拢或开启
-      gateZs.forEach((gz, idx) => {
-        const slide = 0.8 + gateOpen * 1.85;
-        gateDoors.setMatrixAt(idx * 2, composeM4(-2.6 - slide, 4.4, gz));
-        gateDoors.setMatrixAt(idx * 2 + 1, composeM4(-2.6 + slide, 4.4, gz));
-      });
-      gateDoors.instanceMatrix.needsUpdate = true;
-      doorMat.emissive.setHex(isBlocked ? 0x3ad6b8 : isDispatched ? 0x62e884 : 0x3a4660);
-      doorMat.emissiveIntensity = isBlocked ? 0.65 : 0.25;
+      if (craneHook) {
+        const base = craneHook.userData.basePivot;
+        const speed = isCalling ? 2.4 : 0.85;
+        const amp = isCalling ? 0.22 : 0.05;
+        craneHook.rotation.z = Math.sin(time * speed) * amp;
+        craneHook.rotation.x = Math.cos(time * speed * 0.8) * amp * 0.6;
+        craneHook.position.y = base.y + Math.sin(time * 1.6) * 0.25 - (isCalling ? 0.55 : 0);
+      }
 
-      // 翡翠青金蜂窝护盾
+      if (skiff) {
+        const base = skiff.userData.basePivot;
+        skiff.position.y = base.y + Math.sin(time * 2.3) * 0.08 + dispatchProg * 0.16;
+        skiff.position.z = base.z + dispatchProg * 2.45;
+        skiff.rotation.x = Math.sin(time * 2.1) * 0.04;
+        skiff.rotation.z = Math.cos(time * 1.8) * 0.05;
+      }
+
       hexShield.visible = shieldGlow > 0.02;
       if (hexShield.visible) {
-        shieldMat.opacity = shieldGlow * (0.48 + 0.14 * Math.sin(time * 6.0));
+        shieldMat.opacity = shieldGlow * (0.38 + 0.10 * Math.sin(time * 6.0));
         hexShield.scale.setScalar(0.96 + 0.05 * Math.sin(time * 4.5));
       }
-
-      // 信使小飞艇待发
-      courierGroup.position.y = 3.6 + Math.sin(time * 2.2) * 0.18 + dispatchProg * 0.55;
-      courierGroup.position.z = -12.8 + dispatchProg * 1.65;
-      propMesh.rotation.z = time * (isDispatched ? 22.0 : 2.5);
-      courierMat.emissiveIntensity = 0.12 + dispatchProg * 0.72;
-
-      // 航标灯颜色
-      const lampHex = isBlocked ? 0x7ef2d4 : isDispatched ? 0x8ef58a : isCalling ? 0xffc864 : 0xd98a6a;
-      for (let i = 0; i < 6; i++) {
-        runwayLamps.setColorAt(i, tmpCol.setHex(lampHex));
-      }
-      if (runwayLamps.instanceColor) runwayLamps.instanceColor.needsUpdate = true;
     }
 
     return { group, stage, update };
   }
 
   // =========================================================================
-  // 6. island-6: 极光棱镜群星港 (极夜冰晶镜海, 8 座彩晶棱镜方尖碑, 子母伴飞浮坞)
+  // 6. island-6: 八路专家水晶亭 (Blender 8 座飞檐水晶神龛亭 + 蒸馏观测穹顶 + 伴飞小蒸汽艇)
   // =========================================================================
   function buildIsland6(stage) {
-    const pal = PALETTES.starlight;
     const group = new THREE.Group();
     group.name = 'diorama-island-6';
 
-    const baseParts = buildFloatingIslandParts(pal, {
-      radius: 21.5,
-      deckY: 0.28,
-      depth: 12.0,
-      seed: 606,
-      topColor: 0x8fb4dc,
-      cliffColor: pal.midtone,
-      underColor: pal.shadow,
-      pierPos: [3.2, 10.6],
-    });
+    const asset = islands6To8?.['island-6'];
+    const decoded = decodeIslandAsset(asset, SCALE_6TO8, { cloneDynamicMats: true });
+    group.add(decoded.container);
 
-    const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 6);
-    const coneGeo = new THREE.ConeGeometry(1, 1, 6);
-    const torusGeo = new THREE.TorusGeometry(1, 0.08, 8, 28);
+    const apprenticeBoat = decoded.animGroups.apprenticeBoat || null;
+    const obsPt = decoded.mounts.observatory || [-1.2, 5.2, -4.4];
+    const dockPt = decoded.mounts.apprenticeDock || [6.6, 2.65, 1.8];
+    const shrines = Array.isArray(decoded.mounts.shrines) && decoded.mounts.shrines.length === 8
+      ? decoded.mounts.shrines
+      : Array.from({ length: 8 }, (_, i) => {
+          const a = Math.PI * 0.82 + (i / 7) * Math.PI * 1.36;
+          return [-1.2 + Math.cos(a) * 13.6, 0.68, -1.6 + Math.sin(a) * 13.6, a];
+        });
 
-    // 8 座棱镜黄铜基座与西侧子母伴飞浮坞 (-7.8, y, 4.2)
+    stage.dropTargets[0].worldPos.set(obsPt[0], obsPt[1] + 0.6, obsPt[2]);
+    stage.dropTargets[1].worldPos.set(dockPt[0], dockPt[1] + 1.8, dockPt[2]);
+
     const expertColors = [
-      0xff967e, 0xffc867, 0xd9e982, 0x7cead9, 0x79d6fc, 0xa2aefc, 0xd3a1ff, 0xf399d7,
+      0xff967e, 0xffca6b, 0xcfe87a, 0x74eedc, 0x74d6fc, 0x9caafc, 0xd09eff, 0xf498d6,
     ];
-    const obeliskCoords = Array.from({ length: 8 }, (_, i) => {
-      const a = Math.PI * 0.82 + (i / 7) * Math.PI * 1.36;
-      const r = 13.6;
-      return [-1.2 + Math.cos(a) * r, -1.6 + Math.sin(a) * r, a];
-    });
 
-    for (const [ox, oz] of obeliskCoords) {
-      baseParts.push({
-        geo: cylGeo,
-        matrix: composeM4(ox, 0.82, oz, 1.85, 1.1, 1.85),
-        paint: makePalettePainter(pal, pal.brass, { yMin: 0, yMax: 3 }),
-      });
-    }
+    const shadowSpecs = [
+      [stage.shipPose.x, stage.shipPose.y, stage.shipPose.z, 4.4, 4.4, 0.36],
+      [-1.2, 0.34, -4.4, 3.8, 3.8, 0.32],
+      [dockPt[0], 0.28, dockPt[2], 2.8, 2.8, 0.30],
+      ...shrines.map(([sx, , sz]) => [sx, 0.56, sz, 2.4, 2.4, 0.30]),
+    ];
+    addContactShadows(group, shadowSpecs);
 
-    // 子母伴飞浮坞栈台与外环冰晶簇尖碑
-    baseParts.push(
+    const meadow = createSwayingMeadow(
+      sampleRingTuftSpots({
+        cx: -1.2,
+        cz: -1.6,
+        y: 0.29,
+        radii: [12.0, 14.8, 16.8],
+        counts: [10, 12, 14],
+        zMin: 2.8,
+        zMax: 16.2,
+        shipPose: stage.shipPose,
+        avoid: [[dockPt[0], dockPt[2], 3.8], ...shrines.map(([sx, , sz]) => [sx, sz, 2.9])],
+        seed: 606,
+      }),
       {
-        geo: cylGeo,
-        matrix: composeM4(-7.8, 0.72, 4.2, 3.2, 0.9, 3.2),
-        paint: makePalettePainter(pal, pal.rim, { yMin: 0, yMax: 3, rim: 0.45 }),
-      },
-      {
-        geo: torusGeo,
-        matrix: composeM4(-7.8, 1.3, 4.2, 2.4, 2.4, 2.4, Math.PI / 2, 0, 0),
-        paint: makePalettePainter(pal, pal.brass),
-      },
-      {
-        geo: coneGeo,
-        matrix: composeM4(-13.8, 2.4, 6.2, 1.35, 4.4, 1.35, 0.14, 0.4, -0.18),
-        paint: makePalettePainter(pal, pal.rim, { yMin: 0, yMax: 6, rim: 0.55 }),
-      },
-      {
-        geo: coneGeo,
-        matrix: composeM4(11.4, 2.2, 5.6, 1.25, 3.9, 1.25, -0.12, -0.3, 0.16),
-        paint: makePalettePainter(pal, pal.rim, { yMin: 0, yMax: 6, rim: 0.55 }),
+        grassTints: [0x6bb87a, 0x82cc8c, 0x5da272, 0x98dc9e],
+        flowerColors: [0x9ef7ea, 0xffe49c, 0xf5b2e0, 0x9ad8ff],
       }
     );
+    group.add(meadow.group);
 
-    const atollGeo = mergeParts(baseParts);
-    group.add(enableShadow(new THREE.Mesh(atollGeo, sharedStoneMat)));
-    registerFallbackOutline(group, atollGeo, 0.14);
+    // 八座水晶亭顶部瓦面天青极光补光 + 蒸馏炉暖金照明 + 每座亭内柔和八色水晶点光晕
+    const sanctuarySkyLight = new THREE.PointLight(0x8ce8ff, 22, 34, 1.35);
+    sanctuarySkyLight.position.set(-1.2, 9.2, 1.2);
+    const retortWarmLight = new THREE.PointLight(0xffc674, 15, 18, 1.45);
+    retortWarmLight.position.set(-1.2, 3.8, -2.2);
+    group.add(sanctuarySkyLight, retortWarmLight);
 
-    // 极夜冰晶镜海盘
-    const mirrorIce = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(13.2, 12.6, 0.22, 32)),
-      glazed({
-        color: 0x6c9cc8,
-        emissive: 0x244e70,
-        emissiveIntensity: 0.36,
-      })
-    );
-    mirrorIce.position.set(-1.2, 0.34, -1.6);
-    mirrorIce.receiveShadow = true;
-    group.add(mirrorIce);
-
-    // 8 座彩晶棱镜方尖碑 (独立材质以精确呈现 activeExperts 点亮与 routerCollapsed 1号碑赤红过载)
-    const obeliskProto = mergeParts([
-      {
-        geo: cylGeo,
-        matrix: composeM4(0, 3.4, 0, 0.95, 6.8, 0.95),
-        paint: 0xffffff,
-      },
-      {
-        geo: coneGeo,
-        matrix: composeM4(0, 7.75, 0, 0.95, 1.9, 0.95),
-        paint: 0xffffff,
-      },
-    ]);
-
-    const obelisks = obeliskCoords.map(([ox, oz, a], idx) => {
-      const baseHex = expertColors[idx];
-      const mat = glazed({
-        color: baseHex,
-        emissive: baseHex,
-        emissiveIntensity: 0.22,
-      });
-      const m = enableShadow(new THREE.Mesh(obeliskProto, mat));
-      m.position.set(ox, 1.35, oz);
-      m.rotation.y = -a;
-      group.add(m);
-      return { mesh: m, mat, baseHex, x: ox, z: oz, idx };
+    shrines.forEach(([sx, sy, sz], idx) => {
+      const spMat = trackMat(
+        new THREE.SpriteMaterial({
+          map: softGlowTex,
+          color: expertColors[idx],
+          transparent: true,
+          opacity: 0.26,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      const innerGlow = new THREE.Sprite(spMat);
+      innerGlow.position.set(sx, sy + 2.4, sz);
+      innerGlow.scale.set(3.8, 3.8, 1);
+      group.add(innerGlow);
     });
 
-    // 冲天极光光柱 InstancedMesh (最多 8 道)
-    const pillarBeamGeo = trackGeo(new THREE.CylinderGeometry(0.42, 0.88, 12.5, 10, 1, true));
-    pillarBeamGeo.translate(0, 6.25, 0);
-    const pillarBeamMat = trackMat(
-      new THREE.MeshBasicMaterial({
-        color: 0xffffff,
-        transparent: true,
-        opacity: 0.42,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide,
-      })
+    // 八角中央极光镜池灵动波纹水面
+    const mirrorPool = createRippleWaterSurface({
+      radiusTop: 10.4,
+      radiusBottom: 10.0,
+      height: 0.24,
+      segments: 16,
+      color: 0x5eb2e2,
+      emissive: 0x28628c,
+      emissiveIntensity: 0.42,
+      opacity: 0.72,
+    });
+    mirrorPool.mesh.position.set(-1.2, 0.32, -1.6);
+    group.add(mirrorPool.mesh);
+
+    // 徒弟小蒸汽艇周圈蒸馏共鸣金环
+    const kdRing = new THREE.Mesh(
+      trackGeo(new THREE.TorusGeometry(1.95, 0.055, 8, 28)),
+      trackMat(new THREE.MeshBasicMaterial({ color: 0xffcf75, transparent: true, opacity: 0.72 }))
     );
+    kdRing.position.set(dockPt[0], dockPt[1] - 0.15, dockPt[2]);
+    kdRing.rotation.x = Math.PI / 2;
+    group.add(kdRing);
+
+    // 低矮克制、向上柔和消散的棱镜微光雾 (height=2.85m, opacity<=0.13, 绝不冲高或触碰顶栏!)
+    const pillarBeamGeo = trackGeo(new THREE.CylinderGeometry(0.24, 0.92, 2.85, 16, 1, true));
+    pillarBeamGeo.translate(0, 1.425, 0);
+    const pillarBeamMat = createFeatheredMistMaterial(0xffffff, 0.13, true);
     const auroraPillars = new THREE.InstancedMesh(pillarBeamGeo, pillarBeamMat, 8);
     auroraPillars.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    auroraPillars.renderOrder = 4;
+    for (let i = 0; i < 8; i++) {
+      auroraPillars.setColorAt(i, tmpCol.setHex(expertColors[i]));
+    }
+    if (auroraPillars.instanceColor) auroraPillars.instanceColor.needsUpdate = true;
     group.add(auroraPillars);
 
-    // 棱镜碑至主船连线光束 InstancedMesh
-    const linkBeamGeo = trackGeo(new THREE.CylinderGeometry(0.09, 0.14, 1, 8, 1, true));
-    const linkBeamMat = trackMat(
-      new THREE.MeshBasicMaterial({
-        color: 0xffffff,
-        transparent: true,
-        opacity: 0.56,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      })
-    );
+    // 激活神龛至飞船的柔和微光流雾丝
+    const linkBeamGeo = trackGeo(new THREE.CylinderGeometry(0.12, 0.24, 1, 12, 1, true));
+    const linkBeamMat = createFeatheredMistMaterial(0xffffff, 0.11, true);
     const shipLinks = new THREE.InstancedMesh(linkBeamGeo, linkBeamMat, 8);
     shipLinks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    shipLinks.renderOrder = 4;
+    for (let i = 0; i < 8; i++) {
+      shipLinks.setColorAt(i, tmpCol.setHex(expertColors[i]));
+    }
+    if (shipLinks.instanceColor) shipLinks.instanceColor.needsUpdate = true;
     group.add(shipLinks);
 
-    // 子母伴飞徒弟小艇与蒸馏共鸣金环 (-7.8, 2.4, 4.2)
-    const skiffMat = makeToon({ color: 0xffd584, emissive: 0x8c5c1e, emissiveIntensity: 0.3 });
-    const apprenticeSkiff = enableShadow(
-      new THREE.Mesh(trackGeo(new THREE.OctahedronGeometry(0.95, 0)), skiffMat)
-    );
-    apprenticeSkiff.position.set(-7.8, 2.55, 4.2);
-    apprenticeSkiff.scale.set(0.95, 0.65, 1.55);
-    const kdRing = new THREE.Mesh(
-      trackGeo(new THREE.TorusGeometry(1.75, 0.07, 8, 28)),
-      trackMat(new THREE.MeshBasicMaterial({ color: 0xffc46b }))
-    );
-    kdRing.position.set(-7.8, 2.45, 4.2);
-    kdRing.rotation.x = Math.PI / 2;
-    group.add(apprenticeSkiff, kdRing);
-
-    // 路由坍缩 1 号碑过载冒烟粒子 InstancedMesh
-    const smokeGeo = trackGeo(new THREE.IcosahedronGeometry(0.55, 1));
+    // 路由拥堵时 1 号神龛低矮柔和暖珊瑚蒸汽微团 (绝不遮景)
+    const smokeGeo = trackGeo(new THREE.IcosahedronGeometry(0.32, 1));
     const smokeMat = trackMat(
       new THREE.MeshBasicMaterial({
-        color: 0xff4a3d,
+        color: 0xff9478,
         transparent: true,
         opacity: 0,
         depthWrite: false,
+        blending: THREE.AdditiveBlending,
       })
     );
-    const overloadSmoke = new THREE.InstancedMesh(smokeGeo, smokeMat, 12);
+    const overloadSmoke = new THREE.InstancedMesh(smokeGeo, smokeMat, 8);
     overloadSmoke.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     overloadSmoke.visible = false;
     group.add(overloadSmoke);
 
-    group.add(
-      createFloatingLabel('八棱专家分流环', 'MoE Prism Router', stage.dropTargets[0].worldPos, 0x7cead9),
-      createFloatingLabel('子母蒸馏伴飞坞', 'Distillation Cradle', stage.dropTargets[1].worldPos, 0xffc46b)
+    const lblRouter = createFloatingLabel(
+      {
+        titleZh: '八路分工星盘',
+        subZh: '八路专家水晶亭',
+        titleEn: 'Eight Way Router',
+        subEn: 'Eight Expert Shrines',
+      },
+      new THREE.Vector3(obsPt[0] + 0.4, obsPt[1] + 2.8, obsPt[2] + 1.4),
+      0x7cead9
     );
+    const lblCradle = createFloatingLabel(
+      {
+        titleZh: '徒弟小艇伴飞坞',
+        subZh: '小模型拜师学艺',
+        titleEn: 'Apprentice Boat Dock',
+        subEn: 'Small Model Learning',
+      },
+      new THREE.Vector3(dockPt[0] + 0.2, dockPt[1] + 3.4, dockPt[2] + 0.8),
+      0xffc46b
+    );
+    group.add(lblRouter, lblCradle);
 
-    cylGeo.dispose();
-    coneGeo.dispose();
-    torusGeo.dispose();
-
-    const shipHub = new THREE.Vector3(3.2, 4.6, 10.6);
-    const obTop = new THREE.Vector3();
+    const shipHub = new THREE.Vector3(stage.shipPose.x, 4.3, stage.shipPose.z);
+    const shrineTop = new THREE.Vector3();
     const linkDir = new THREE.Vector3();
     const upAxis = new THREE.Vector3(0, 1, 0);
 
     function update(dt, time, telemetry = {}) {
       const collapsed = telemetry.routerCollapsed === true;
-      const rawExperts = Array.isArray(telemetry.activeExperts)
-        ? telemetry.activeExperts
-        : [1, 5];
-      const activeSet = new Set(
-        rawExperts.map(n => clamp(Math.floor(Number(n) || 0), 0, 7))
-      );
+      const rawExperts = Array.isArray(telemetry.activeExperts) ? telemetry.activeExperts : [1, 5];
+      const activeSet = new Set(rawExperts.map(n => clamp(Math.floor(Number(n) || 0), 0, 7)));
 
-      obelisks.forEach((ob, idx) => {
-        if (collapsed) {
-          if (idx === 0) {
-            // 1 号碑赤红过载颤抖
-            ob.mat.color.setHex(0xff382e);
-            ob.mat.emissive.setHex(0xff2214);
-            ob.mat.emissiveIntensity = 1.25 + 0.45 * Math.sin(time * 26);
-            ob.mesh.position.x = ob.x + Math.sin(time * 38) * 0.16;
-            ob.mesh.position.y = 1.55;
-            auroraPillars.setMatrixAt(idx, composeM4(ob.x, 9.6, ob.z, 1.35, 1.2, 1.35));
-            auroraPillars.setColorAt(idx, tmpCol.setHex(0xff382e));
-          } else {
-            // 其余 7 碑彻底熄灭
-            ob.mat.color.setHex(0x28324a);
-            ob.mat.emissive.setHex(0x0a0d1a);
-            ob.mat.emissiveIntensity = 0.02;
-            ob.mesh.position.x = ob.x;
-            ob.mesh.position.y = 1.25;
-            auroraPillars.setMatrixAt(idx, composeM4(ob.x, 9.6, ob.z, 0.001, 0.001, 0.001));
-            auroraPillars.setColorAt(idx, tmpCol.setHex(0x000000));
-          }
-        } else {
-          const isOn = activeSet.has(idx);
-          ob.mat.color.setHex(ob.baseHex);
-          ob.mat.emissive.setHex(ob.baseHex);
-          ob.mat.emissiveIntensity = isOn ? 0.92 + 0.22 * Math.sin(time * 3.8 + idx) : 0.12;
-          ob.mesh.position.x = ob.x;
-          ob.mesh.position.y = isOn ? 1.65 + Math.sin(time * 2.4 + idx) * 0.18 : 1.32;
-          const bScale = isOn ? 0.95 + 0.12 * Math.sin(time * 3.2 + idx) : 0.001;
-          auroraPillars.setMatrixAt(idx, composeM4(ob.x, 9.8, ob.z, bScale, isOn ? 1 : 0.001, bScale));
-          auroraPillars.setColorAt(idx, tmpCol.setHex(ob.baseHex));
-        }
+      meadow.animate(time);
+      mirrorPool.animate(time, collapsed ? 0.35 : 0.15);
+      pillarBeamMat.uniforms.uTime.value = time;
+      linkBeamMat.uniforms.uTime.value = time;
 
-        const linkOn = collapsed ? idx === 0 : activeSet.has(idx);
-        if (linkOn) {
-          obTop.set(ob.mesh.position.x, ob.mesh.position.y + 7.6, ob.z);
-          linkDir.subVectors(shipHub, obTop);
+      shrines.forEach(([sx, sy, sz], idx) => {
+        const baseHex = expertColors[idx];
+        const isOn = collapsed ? idx === 0 : activeSet.has(idx);
+        const beamHex = collapsed && idx === 0 ? 0xff9a80 : baseHex;
+
+        if (isOn) {
+          const bScale = collapsed ? 1.02 : 0.88 + 0.08 * Math.sin(time * 2.6 + idx);
+          auroraPillars.setMatrixAt(idx, composeM4(sx, sy + 4.8, sz, bScale, 1, bScale));
+          auroraPillars.setColorAt(idx, tmpCol.setHex(beamHex));
+
+          shrineTop.set(sx, sy + 4.4, sz);
+          linkDir.subVectors(shipHub, shrineTop);
           const dist = Math.max(0.01, linkDir.length());
-          tmpPos.copy(obTop).addScaledVector(linkDir, 0.5);
+          tmpPos.copy(shrineTop).addScaledVector(linkDir, 0.5);
           linkDir.divideScalar(dist);
           tmpQuat.setFromUnitVectors(upAxis, linkDir);
           tmpScale.set(1, dist, 1);
           tmpMat4.compose(tmpPos, tmpQuat, tmpScale);
           shipLinks.setMatrixAt(idx, tmpMat4);
-          shipLinks.setColorAt(idx, tmpCol.setHex(collapsed ? 0xff382e : ob.baseHex));
+          shipLinks.setColorAt(idx, tmpCol.setHex(beamHex));
         } else {
-          shipLinks.setMatrixAt(idx, composeM4(0, -50, 0, 0.001, 0.001, 0.001));
+          auroraPillars.setMatrixAt(idx, composeM4(0, -60, 0, 0.001, 0.001, 0.001));
+          auroraPillars.setColorAt(idx, tmpCol.setHex(0x000000));
+          shipLinks.setMatrixAt(idx, composeM4(0, -60, 0, 0.001, 0.001, 0.001));
         }
       });
 
@@ -2726,22 +2844,28 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       shipLinks.instanceMatrix.needsUpdate = true;
       if (shipLinks.instanceColor) shipLinks.instanceColor.needsUpdate = true;
 
-      apprenticeSkiff.position.y = 2.55 + Math.sin(time * 2.3) * 0.2;
-      apprenticeSkiff.rotation.y = Math.sin(time * 1.1) * 0.24;
-      kdRing.rotation.z = time * 1.2;
+      if (apprenticeBoat) {
+        const base = apprenticeBoat.userData.basePivot;
+        apprenticeBoat.position.y = base.y + Math.sin(time * 2.2) * 0.24;
+        apprenticeBoat.position.x = base.x + Math.cos(time * 1.1) * 0.16;
+        apprenticeBoat.rotation.y = -0.36 + Math.sin(time * 0.95) * 0.18;
+        apprenticeBoat.rotation.z = Math.sin(time * 1.9) * 0.06;
+        apprenticeBoat.rotation.x = Math.cos(time * 1.6) * 0.05;
+      }
+      kdRing.rotation.z = time * 1.25;
+      kdRing.position.y = dockPt[1] - 0.15 + Math.sin(time * 2.2) * 0.12;
 
       overloadSmoke.visible = collapsed;
       if (collapsed) {
-        smokeMat.opacity = 0.64;
-        const ox = obelisks[0].x;
-        const oz = obelisks[0].z;
-        for (let i = 0; i < 12; i++) {
-          const p = ((time * 0.75 + i * 0.083) % 1 + 1) % 1;
-          const a = i * 1.9 + time * 2.1;
-          const sx = ox + Math.cos(a) * (0.4 + p * 1.7);
-          const sy = 9.5 + p * 5.2;
-          const sz = oz + Math.sin(a) * (0.4 + p * 1.7);
-          const sc = Math.sin(Math.PI * p) * (0.65 + p * 1.1);
+        smokeMat.opacity = 0.14;
+        const [ox, oy, oz] = shrines[0];
+        for (let i = 0; i < 8; i++) {
+          const p = (((time * 0.55 + i * 0.125) % 1) + 1) % 1;
+          const a = i * 1.9 + time * 1.6;
+          const sx = ox + Math.cos(a) * (0.3 + p * 1.1);
+          const sy = oy + 4.9 + p * 2.1;
+          const sz = oz + Math.sin(a) * (0.3 + p * 1.1);
+          const sc = Math.sin(Math.PI * p) * (0.45 + p * 0.65);
           overloadSmoke.setMatrixAt(i, composeM4(sx, sy, sz, sc, sc, sc, a, a, 0));
         }
         overloadSmoke.instanceMatrix.needsUpdate = true;
@@ -2752,150 +2876,168 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
   }
 
   // =========================================================================
-  // 7. clinic: 夜蚀风暴决战海 (沉没星轨古祭坛, 五根残柱警报微光, 暗紫雷暴环绕碎石)
+  // 7. clinic: 夜蚀风暴古剧场 (Blender 下沉式古剧场 + 5 根凹槽雕花断柱与悬链火盆)
   // =========================================================================
   function buildClinic(stage) {
     const pal = PALETTES.starlight;
     const group = new THREE.Group();
     group.name = 'diorama-clinic';
 
-    const baseParts = buildFloatingIslandParts(pal, {
-      radius: 21.2,
-      deckY: 0.14,
-      depth: 12.2,
-      seed: 707,
-      topColor: 0x2a3154,
-      cliffColor: 0x1d2242,
-      underColor: 0x12152e,
-      pierPos: [1.8, 9.8],
-    });
+    const asset = islands6To8?.clinic;
+    const decoded = decodeIslandAsset(asset, SCALE_6TO8, { cloneDynamicMats: false });
+    group.add(decoded.container);
 
-    const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 10);
-    const torusGeo = new THREE.TorusGeometry(1, 0.05, 8, 36);
+    const altarPt = decoded.mounts.altar || [5.6, 2.8, -3.4];
+    const brokenPillars =
+      Array.isArray(decoded.mounts.pillars) && decoded.mounts.pillars.length === 5
+        ? decoded.mounts.pillars
+        : [
+            [-14.5, 10.6, 7.6],
+            [-17.1, 13.4, -3.3],
+            [-10.4, 11.6, -14.4],
+            [1.4, 9.4, -17.6],
+            [12.3, 10.0, -11.9],
+          ];
 
-    // 沉没倾斜的残破黄铜星轨环与收拢环抱飞船两侧的五根高耸断柱 (壁纸级戏剧框景)
-    baseParts.push({
-      geo: torusGeo,
-      matrix: composeM4(-0.6, 0.45, -1.2, 10.6, 10.6, 10.6, Math.PI / 2 + 0.14, 0.18, 0),
-      paint: makePalettePainter(pal, 0x7e688c, { yMin: -2, yMax: 4 }),
-    });
+    stage.dropTargets[0].worldPos.set(altarPt[0], altarPt[1] + 0.4, altarPt[2]);
+    stage.dropTargets[1].worldPos.set(-11.8, 7.6, 5.8);
 
-    // 外扩断柱环半径并避开右前实战 Boss 悬浮扇区 (确保 5 头 Boss 待机与攻击姿态 100% 零相交)
-    const brokenPillars = [];
-    const pillarSpecs = [
-      { a: Math.PI * 0.74, rx: 15.6, rz: 15.2, h: 9.6, tilt: 0.09 },
-      { a: Math.PI * 1.04, rx: 16.5, rz: 16.2, h: 12.6, tilt: -0.09 },
-      { a: Math.PI * 1.30, rx: 16.6, rz: 16.2, h: 10.8, tilt: 0.10 },
-      { a: Math.PI * 1.54, rx: 16.6, rz: 16.2, h: 8.6, tilt: -0.08 },
-      { a: Math.PI * 1.78, rx: 17.2, rz: 16.6, h: 9.2, tilt: 0.08 },
-    ];
-    for (let i = 0; i < pillarSpecs.length; i++) {
-      const { a, rx, rz, h, tilt } = pillarSpecs[i];
-      const px = -0.6 + Math.cos(a) * rx;
-      const pz = -1.0 + Math.sin(a) * rz;
-      baseParts.push({
-        geo: cylGeo,
-        matrix: composeM4(px, h * 0.5, pz, 1.04, h, 1.04, tilt, -a, tilt * 0.6),
-        paint: makePalettePainter(pal, 0x353b63, { yMin: 0, yMax: 15, rim: 0.45 }),
-      });
-      brokenPillars.push([px, h + 0.42, pz]);
-    }
-    stage.dropTargets[1].worldPos.set(brokenPillars[0][0], brokenPillars[0][1], brokenPillars[0][2]);
+    addContactShadows(group, [
+      [stage.shipPose.x, stage.shipPose.y, stage.shipPose.z, 4.4, 4.4, 0.38],
+      [altarPt[0], 0.28, altarPt[2], 2.4, 2.4, 0.34],
+      ...brokenPillars.map(([px, , pz]) => [px, 0.24, pz, 2.6, 2.6, 0.34]),
+    ]);
 
-    const altarGeo = mergeParts(baseParts);
-    group.add(enableShadow(new THREE.Mesh(altarGeo, sharedStoneMat)));
-    registerFallbackOutline(group, altarGeo, 0.14);
-
-    // 暗紫夜蚀雷暴潮面
-    const stormSea = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(15.6, 14.8, 0.25, 32)),
-      glazed({
-        color: 0x2c2250,
-        emissive: 0x3b2266,
-        emissiveIntensity: 0.45,
-      })
+    const stormMeadow = createSwayingMeadow(
+      sampleRingTuftSpots({
+        cx: -0.6,
+        cz: -1.2,
+        y: 0.20,
+        radii: [9.8, 14.8, 17.6],
+        counts: [8, 10, 12],
+        zMin: 0.5,
+        zMax: 16.5,
+        shipPose: stage.shipPose,
+        avoid: [[altarPt[0], altarPt[2], 2.8]],
+        seed: 707,
+      }),
+      {
+        grassTints: [0x4c7c7a, 0x5c968c, 0x426878, 0x6cb0a0],
+        flowerColors: [0x8ef5e4, 0xffcf78, 0xc8a8ff, 0x9edcff],
+        flowerStride: 3,
+      }
     );
-    stormSea.position.set(-1.0, 0.22, -1.6);
-    stormSea.receiveShadow = true;
-    group.add(stormSea);
+    group.add(stormMeadow.group);
 
-    // 五根残柱警报微光晶核 InstancedMesh
-    const beaconGeo = trackGeo(new THREE.OctahedronGeometry(0.56, 0));
+    // 古剧场悬链火盆暖火点光 + 天青风暴环境补光 (彻底消除古剧场死黑暗部)
+    const arenaSkyFill = new THREE.PointLight(0x76d0ff, 22, 34, 1.35);
+    arenaSkyFill.position.set(-0.4, 8.6, 3.4);
+    const brazierWarmL = new THREE.PointLight(0xff9e4a, 18, 22, 1.45);
+    brazierWarmL.position.set(-10.2, 5.4, 4.2);
+    const brazierWarmR = new THREE.PointLight(0xffaa58, 16, 20, 1.45);
+    brazierWarmR.position.set(5.6, 4.6, -2.2);
+    group.add(arenaSkyFill, brazierWarmL, brazierWarmR);
+
+    // 暗紫夜蚀雷暴灵动潮面 (低于中央祭坛顶面, 烘托下沉剧场倒影与光泽)
+    const stormWater = createRippleWaterSurface({
+      radiusTop: 10.2,
+      radiusBottom: 9.8,
+      height: 0.16,
+      color: 0x3f3676,
+      emissive: 0x38286e,
+      emissiveIntensity: 0.44,
+      opacity: 0.54,
+    });
+    stormWater.mesh.position.set(-0.6, 0.20, -1.2);
+    group.add(stormWater.mesh);
+
+    // 5 根凹槽断柱顶端悬浮警报晶核
+    const beaconGeo = trackGeo(new THREE.OctahedronGeometry(0.58, 0));
     const beaconMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xffffff }));
     const beacons = new THREE.InstancedMesh(beaconGeo, beaconMat, 5);
     beacons.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     group.add(beacons);
 
-    // 环绕浮岛的 22 块雷暴悬浮碎石 InstancedMesh
-    const debrisGeo = trackGeo(new THREE.DodecahedronGeometry(0.65, 0));
-    const debrisMat = makeToon({ color: 0x453d6e });
+    // 外圈雷暴悬浮碎石环
+    const debrisGeo = trackGeo(new THREE.DodecahedronGeometry(0.62, 0));
+    const debrisMat = makeToon({ color: 0x524a7e });
     const stormDebris = enableShadow(new THREE.InstancedMesh(debrisGeo, debrisMat, 22));
     stormDebris.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     group.add(stormDebris);
 
-    // 祭坛护栏防御光环
+    // 中央镶铜符文祭坛防御光环
     const wardMat = trackMat(
       new THREE.MeshBasicMaterial({
         color: 0x7ef2d4,
         transparent: true,
-        opacity: 0.14,
+        opacity: 0.16,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       })
     );
-    const wardRing = new THREE.Mesh(
-      trackGeo(new THREE.TorusGeometry(9.6, 0.12, 8, 42)),
-      wardMat
-    );
-    wardRing.position.set(-0.8, 0.52, -1.2);
+    const wardRing = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(9.2, 0.085, 8, 42)), wardMat);
+    wardRing.position.set(-0.6, 0.42, -1.2);
     wardRing.rotation.x = Math.PI / 2;
     group.add(wardRing);
 
-    const altarLabel = createFloatingLabel('夜蚀诊断星坛', 'Eclipse Diagnostic Altar', stage.dropTargets[0].worldPos, 0xbfd6ff);
-    const pillarLabel = createFloatingLabel('护栏警戒残柱', 'Guard Warning Pillar', stage.dropTargets[1].worldPos, 0xffc46b);
-    altarLabel.position.set(8.4, 3.6, 8.7);
-    pillarLabel.position.set(-6.1, 4.2, 8.2);
-    // Floating debris orbits in front of both interaction targets.
-    altarLabel.material.depthTest = pillarLabel.material.depthTest = false;
+    const altarLabel = createFloatingLabel(
+      {
+        titleZh: '夜蚀排障星坛',
+        subZh: '五兽排障古剧场',
+        titleEn: 'Eclipse Check Altar',
+        subEn: 'Five Beast Arena',
+      },
+      new THREE.Vector3(altarPt[0] - 0.8, altarPt[1] + 2.1, altarPt[2] + 1.8),
+      0xc4dcff
+    );
+    const pillarLabel = createFloatingLabel(
+      {
+        titleZh: '安全警戒断柱',
+        subZh: '护栏拦截告警灯',
+        titleEn: 'Guard Warning Pillar',
+        subEn: 'Safety Barrier Beacon',
+      },
+      new THREE.Vector3(-11.2, 8.2, 4.2),
+      0xffc870
+    );
     group.add(altarLabel, pillarLabel);
 
-    cylGeo.dispose();
-    torusGeo.dispose();
-
     function update(dt, time, telemetry = {}) {
-      const guarded =
-        telemetry.toolState === 'blocked' || telemetry.verifierState === 'pass';
+      const guarded = telemetry.toolState === 'blocked' || telemetry.verifierState === 'pass';
+
+      stormMeadow.animate(time);
+      stormWater.animate(time, guarded ? 0.35 : 0.15);
 
       brokenPillars.forEach(([bx, by, bz], i) => {
         const pulse = 0.5 + 0.5 * Math.sin(time * 4.4 + i * 1.25);
-        const sc = 0.82 + pulse * 0.38;
+        const sc = 0.85 + pulse * 0.36;
         beacons.setMatrixAt(
           i,
-          composeM4(bx, by + Math.sin(time * 2 + i) * 0.15, bz, sc, sc * 1.3, sc, 0, time * 1.8, 0)
+          composeM4(bx, by + 0.35 + Math.sin(time * 2 + i) * 0.16, bz, sc, sc * 1.32, sc, 0, time * 1.8, 0)
         );
         beacons.setColorAt(
           i,
-          tmpCol.setHex(guarded ? 0x7ef2d4 : pulse > 0.65 ? 0xff6289 : 0xffc46b)
+          tmpCol.setHex(guarded ? 0x7ef2d4 : pulse > 0.65 ? 0xff6289 : pal.highlight)
         );
       });
       beacons.instanceMatrix.needsUpdate = true;
       if (beacons.instanceColor) beacons.instanceColor.needsUpdate = true;
 
       for (let i = 0; i < 22; i++) {
-        const a = (i / 22) * TAU + time * (0.16 + (i % 3) * 0.035);
-        const r = 24.0 + (i % 4) * 2.0;
-        const y = -1.8 + (i % 5) * 2.3 + Math.sin(time * 1.6 + i) * 0.55;
-        const sc = 0.85 + (i % 3) * 0.52;
+        const a = (i / 22) * TAU + time * (0.15 + (i % 3) * 0.035);
+        const r = 24.2 + (i % 4) * 1.9;
+        const y = -1.6 + (i % 5) * 2.2 + Math.sin(time * 1.6 + i) * 0.52;
+        const sc = 0.82 + (i % 3) * 0.48;
         stormDebris.setMatrixAt(
           i,
-          composeM4(-0.4 + Math.cos(a) * r, y, -0.8 + Math.sin(a) * r, sc, sc * 1.28, sc, a, a, i)
+          composeM4(-0.6 + Math.cos(a) * r, y, -1.2 + Math.sin(a) * r, sc, sc * 1.26, sc, a, a, i)
         );
       }
       stormDebris.instanceMatrix.needsUpdate = true;
 
       wardMat.opacity = guarded
-        ? 0.58 + 0.18 * Math.sin(time * 6.0)
-        : 0.12 + 0.05 * Math.sin(time * 2.2);
+        ? 0.42 + 0.12 * Math.sin(time * 6.0)
+        : 0.12 + 0.04 * Math.sin(time * 2.2);
       wardMat.color.setHex(guarded ? 0x7ef2d4 : 0x8b68c8);
     }
 
@@ -2903,252 +3045,216 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
   }
 
   // =========================================================================
-  // 8. forge: 晨曦天空造物港 (白石星轨圆坛苏醒, 五芒铭文能量柱, 双环浑天仪, 破晓繁花草坡)
+  // 8. forge: 破晓天工造物圣殿 (Blender 12 柱圆拱大理石圣殿 + 主锻造熔炉 + C位天工铁砧 + 双层星环)
   // =========================================================================
   function buildForge(stage) {
-    const pal = PALETTES.daylight;
     const group = new THREE.Group();
     group.name = 'diorama-forge';
 
-    const baseParts = buildFloatingIslandParts(pal, {
-      radius: 21.8,
-      deckY: 0.32,
-      depth: 11.8,
-      seed: 707, // 与 clinic 同源星坛地形在破晓中完整苏醒
-      topColor: pal.midtone,
-      cliffColor: pal.stoneMid,
-      underColor: pal.shadow,
-      groundTop: true,
-      pierPos: [0.0, 7.4],
-      pierDeckY: 0.76,
-    });
+    const asset = islands6To8?.forge;
+    const decoded = decodeIslandAsset(asset, SCALE_6TO8, { cloneDynamicMats: true });
+    group.add(decoded.container);
 
-    const cylGeo = new THREE.CylinderGeometry(1, 1, 1, 16);
-    const torusGeo = new THREE.TorusGeometry(1, 0.045, 8, 42);
-    const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+    const forgeRingA = decoded.animGroups.forgeRingA || null;
+    const forgeRingB = decoded.animGroups.forgeRingB || null;
+    const anvilPt = decoded.mounts.anvil || [1.8, 3.05, 1.8];
+    const ringPivot = decoded.mounts.ringPivot || [0.0, 11.4, -5.8];
+    const colTops = Array.isArray(decoded.mounts.colonnadeTops) && decoded.mounts.colonnadeTops.length >= 5
+      ? [
+          decoded.mounts.colonnadeTops[0],
+          decoded.mounts.colonnadeTops[3],
+          decoded.mounts.colonnadeTops[5],
+          decoded.mounts.colonnadeTops[8],
+          decoded.mounts.colonnadeTops[11],
+        ]
+      : [
+          [-12.3, 10.65, 8.1],
+          [-11.8, 10.65, -9.8],
+          [0.0, 10.65, -16.0],
+          [11.8, 10.65, -9.8],
+          [12.3, 10.65, 8.1],
+        ];
 
-    // 纯白大理石同心星轨圆坛与黄金星轨刻环
-    baseParts.push(
+    stage.dropTargets[0].worldPos.set(anvilPt[0], anvilPt[1] + 1.15, anvilPt[2]);
+    stage.dropTargets[1].worldPos.set(ringPivot[0], ringPivot[1] + 4.4, ringPivot[2]);
+
+    addContactShadows(group, [
+      [stage.shipPose.x, stage.shipPose.y, stage.shipPose.z, 4.5, 4.5, 0.34],
+      [anvilPt[0], 0.76, anvilPt[2], 3.1, 3.1, 0.34],
+      [0.0, 0.76, -5.8, 4.8, 4.8, 0.36],
+      [7.2, 0.76, -1.2, 2.6, 2.6, 0.28],
+    ]);
+
+    // 圣殿外环草坪随风摇曳的立体草簇与繁花 (彻底取代旧版扁平六边形色块!)
+    const gardenMeadow = createSwayingMeadow(
+      sampleRingTuftSpots({
+        cx: 0.0,
+        cz: -0.8,
+        y: 0.38,
+        radii: [17.8, 19.4, 20.6],
+        counts: [14, 16, 16],
+        zMin: -4.0,
+        zMax: 19.5,
+        shipPose: stage.shipPose,
+        avoid: [],
+        seed: 808,
+      }),
       {
-        geo: cylGeo,
-        matrix: composeM4(0, 0.52, -0.8, 12.8, 0.44, 12.8),
-        paint: makePalettePainter(pal, pal.highlight, { yMin: 0, yMax: 3 }),
-      },
-      {
-        geo: torusGeo,
-        matrix: composeM4(0, 0.76, -0.8, 11.2, 11.2, 11.2, Math.PI / 2, 0, 0),
-        paint: makePalettePainter(pal, pal.brass),
-      },
-      {
-        geo: torusGeo,
-        matrix: composeM4(0, 0.78, -0.8, 7.6, 7.6, 7.6, Math.PI / 2, 0, 0),
-        paint: makePalettePainter(pal, pal.brass),
+        grassTints: [0x82c65e, 0x9ad66b, 0x6fae54, 0xb4e27a],
+        flowerColors: [0xfff2b8, 0xffb2a6, 0xffd272, 0x9ef5e2],
       }
     );
+    group.add(gardenMeadow.group);
 
-    // 五芒铭文白石能量柱 (与 clinic 五根残柱同坐标完整升起!)
-    const pillarTops = [];
-    for (let i = 0; i < 5; i++) {
-      const a = Math.PI * 0.72 + (i / 4) * Math.PI * 1.56;
-      const px = Math.cos(a) * 14.6;
-      const pz = -1.2 + Math.sin(a) * 13.8;
-      const h = 9.2;
-      baseParts.push(
-        {
-          geo: boxGeo,
-          matrix: composeM4(px, 0.9, pz, 2.2, 1.1, 2.2, 0, -a, 0),
-          paint: makePalettePainter(pal, pal.stoneTop, { yMin: 0, yMax: 3 }),
-        },
-        {
-          geo: cylGeo,
-          matrix: composeM4(px, 0.9 + h * 0.5, pz, 0.84, h, 0.96),
-          paint: makePalettePainter(pal, pal.highlight, { yMin: 0, yMax: 11 }),
-        },
-        {
-          geo: torusGeo,
-          matrix: composeM4(px, 0.9 + h, pz, 1.05, 1.05, 1.05, Math.PI / 2, 0, 0),
-          paint: makePalettePainter(pal, pal.brass),
-        }
-      );
-      pillarTops.push(new THREE.Vector3(px, 0.9 + h + 0.95, pz));
-    }
+    // 锻造铁砧祭台与穹顶熔炉核心暖金炉火点光
+    const anvilHearthLight = new THREE.PointLight(0xffbd64, 18, 20, 1.45);
+    anvilHearthLight.position.set(1.2, 4.5, 0.4);
+    group.add(anvilHearthLight);
 
-    const sanctuaryGeo = mergeParts(baseParts);
-    group.add(enableShadow(new THREE.Mesh(sanctuaryGeo, sharedStoneMat)));
-    registerFallbackOutline(group, sanctuaryGeo, 0.14);
-
-    // 后方高空缓缓旋转的双环黄铜浑天仪 (0, 8.8, -5.4): 动态旋转件采用均匀基底色, 使用环境反射
-    const armOuterParts = [
-      {
-        geo: torusGeo,
-        matrix: composeM4(0, 0, 0, 6.2, 6.2, 6.2),
-        paint: pal.brass,
-      },
-    ];
-    const armInnerParts = [
-      {
-        geo: torusGeo,
-        matrix: composeM4(0, 0, 0, 4.75, 4.75, 4.75),
-        paint: pal.highlight,
-      },
-    ];
-    const armillaryOuter = enableShadow(
-      new THREE.Mesh(mergeParts(armOuterParts), sharedBrassMat)
-    );
-    armillaryOuter.position.set(0, 8.8, -5.4);
-    const armillaryInner = enableShadow(
-      new THREE.Mesh(mergeParts(armInnerParts), sharedBrassMat)
-    );
-    armillaryInner.position.set(0, 8.8, -5.4);
-
-    const armillaryCore = new THREE.Mesh(
-      trackGeo(new THREE.OctahedronGeometry(0.82, 1)),
-      trackMat(new THREE.MeshStandardMaterial({ color: 0xffdfa1, roughness: 0.18, metalness: 0.26, emissive: 0xffa853, emissiveIntensity: 0.46 }))
-    );
-    armillaryCore.position.set(0, 8.8, -5.4);
-    group.add(armillaryOuter, armillaryInner, armillaryCore);
-
-    // 五芒柱顶悬浮秘仪晶核 InstancedMesh
+    // 5 道柱廊羽化微光流汇聚向停泊的飞船
     const slotColors = [0xffc867, 0x8ef5dc, 0x79d6fc, 0xd3a1ff, 0xff967e];
-    const coreGeo = trackGeo(new THREE.OctahedronGeometry(0.66, 0));
-    const coreMat = glazed({ color: 0xffffff, emissive: 0x805227, emissiveIntensity: 0.24 });
-    const pillarCores = new THREE.InstancedMesh(coreGeo, coreMat, 5);
-    pillarCores.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    pillarTops.forEach((_, i) => pillarCores.setColorAt(i, tmpCol.setHex(slotColors[i])));
-    if (pillarCores.instanceColor) pillarCores.instanceColor.needsUpdate = true;
-    group.add(pillarCores);
-
-    // 5 道能量光流汇向中心停泊的《词灵号》 InstancedMesh
-    const streamGeo = trackGeo(new THREE.CylinderGeometry(0.1, 0.22, 1, 8, 1, true));
-    const streamMat = trackMat(
-      new THREE.MeshBasicMaterial({
-        color: 0xffffff,
-        transparent: true,
-        opacity: 0.48,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      })
-    );
+    const streamGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.32, 1, 12, 1, true));
+    const streamMat = createFeatheredMistMaterial(0xffffff, 0.11, true);
     const convergeStreams = new THREE.InstancedMesh(streamGeo, streamMat, 5);
     convergeStreams.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    pillarTops.forEach((_, i) => convergeStreams.setColorAt(i, tmpCol.setHex(slotColors[i])));
+    convergeStreams.renderOrder = 4;
+    colTops.forEach((_, i) => convergeStreams.setColorAt(i, tmpCol.setHex(slotColors[i])));
     if (convergeStreams.instanceColor) convergeStreams.instanceColor.needsUpdate = true;
     group.add(convergeStreams);
 
-    // 圆坛火漆星印金环
+    // 左前停机码头火漆星印金环
     const sigilMat = trackMat(
       new THREE.MeshBasicMaterial({
         color: 0xffc867,
         transparent: true,
-        opacity: 0.28,
+        opacity: 0.24,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       })
     );
-    const sigilRing = new THREE.Mesh(
-      trackGeo(new THREE.TorusGeometry(4.8, 0.14, 8, 36)),
-      sigilMat
-    );
-    sigilRing.position.set(0, 0.82, 7.2);
+    const sigilRing = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(4.65, 0.085, 8, 36)), sigilMat);
+    sigilRing.position.set(stage.shipPose.x, 0.80, stage.shipPose.z);
     sigilRing.rotation.x = Math.PI / 2;
     group.add(sigilRing);
 
-    // 蓬松草坡绿树与破晓暖色繁花海
-    const foliage = populateFluffyFoliage(pal, [
-      [-15.8, 0.75, 4.2, 1.45, 0.4, 1],
-      [15.8, 0.75, 4.2, 1.45, 1.9, 1],
-      [-12.4, 0.85, -12.6, 1.35, 1.1, 2],
-      [12.4, 0.85, -12.6, 1.35, 2.5, 2],
-    ]);
-    group.add(foliage);
-
-    const bloomGeo = trackGeo(new THREE.IcosahedronGeometry(0.24, 0));
-    const bloomMat = trackMat(new THREE.MeshBasicMaterial({ color: 0xffffff }));
-    const blossoms = new THREE.InstancedMesh(bloomGeo, bloomMat, 48);
+    // 破晓空中飞舞的 24 片立体弧面花瓣 (无任何落草扁平六边形!)
+    const petalGeo = trackGeo(new THREE.PlaneGeometry(0.28, 0.18, 3, 2));
+    const pPos = petalGeo.attributes.position;
+    for (let i = 0; i < pPos.count; i++) {
+      const px = pPos.getX(i) / 0.14;
+      const py = pPos.getY(i) / 0.09;
+      pPos.setZ(i, (1 - px * px * 0.5) * 0.045 - py * py * 0.025);
+    }
+    petalGeo.computeVertexNormals();
+    const bloomMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.45,
+        metalness: 0.02,
+        emissive: 0xffd28a,
+        emissiveIntensity: 0.32,
+        side: THREE.DoubleSide,
+      })
+    );
+    const airborneCount = 24;
+    const blossoms = new THREE.InstancedMesh(petalGeo, bloomMat, airborneCount);
     blossoms.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    const flowerPalette = [0xfff3d6, 0xffc46b, 0xf598a8, 0xe8c77a];
+    const flowerPalette = [0xfff4dc, 0xffca74, 0xf7a4b4, 0xffe296];
     const rand = lcg(808);
-    const flowerSeeds = Array.from({ length: 48 }, (_, i) => {
+    const flowerSeeds = Array.from({ length: airborneCount }, (_, i) => {
       const a = rand() * TAU;
-      const r = 13.0 + rand() * 6.8;
+      const r = 4.5 + rand() * 8.5;
       blossoms.setColorAt(i, tmpCol.setHex(flowerPalette[i % flowerPalette.length]));
-      return { a, r, ph: rand() * TAU, airborne: i >= 34 };
+      return { a, r, ph: rand() * TAU };
     });
     if (blossoms.instanceColor) blossoms.instanceColor.needsUpdate = true;
     group.add(blossoms);
 
-    const coreLabel = createFloatingLabel('五芒造物星枢', 'Pentagram Forge Core', stage.dropTargets[0].worldPos, 0xe8c77a);
-    coreLabel.position.set(-11.2, 6.8, 0.7);
-    const ringLabel = createFloatingLabel('破晓浑天星环', 'Dawn Armillary Ring', stage.dropTargets[1].worldPos, 0xfff3d6);
-    ringLabel.center.y = 0.12;
+    const coreLabel = createFloatingLabel(
+      {
+        titleZh: '天工锻造铁砧',
+        subZh: '亲手炼制小模型',
+        titleEn: 'Master Forge Anvil',
+        subEn: 'Craft Your Own Model',
+      },
+      new THREE.Vector3(anvilPt[0] + 0.2, anvilPt[1] + 2.15, anvilPt[2] + 0.6),
+      0xe8c77a
+    );
+    const ringLabel = createFloatingLabel(
+      {
+        titleZh: '破晓天工星环',
+        subZh: '新模型试飞圣殿',
+        titleEn: 'Dawn Celestial Ring',
+        subEn: 'Model Launch Temple',
+      },
+      new THREE.Vector3(ringPivot[0], ringPivot[1] + 2.2, ringPivot[2] + 1.8),
+      0xfff3d6
+    );
     group.add(coreLabel, ringLabel);
 
-    cylGeo.dispose();
-    torusGeo.dispose();
-    boxGeo.dispose();
-
-    const shipCenter = new THREE.Vector3(0.0, 4.84, 7.4);
+    const shipCenter = new THREE.Vector3(stage.shipPose.x, 4.84, stage.shipPose.z);
     const sDir = new THREE.Vector3();
     const upAxis = new THREE.Vector3(0, 1, 0);
 
     function update(dt, time, telemetry = {}) {
       const training = telemetry.forgeTraining === true;
       const kind = telemetry.forgeKind || '';
-      const speed = training ? 1.85 : 0.36;
-      coreLabel.material.opacity = training ? 1 : 0.74;
+      const speed = training ? 1.85 : 0.38;
 
-      armillaryOuter.rotation.y += dt * speed;
-      armillaryOuter.rotation.x = 0.38 + Math.sin(time * 0.5) * 0.12;
-      armillaryInner.rotation.x += dt * speed * 1.35;
-      armillaryInner.rotation.z = -0.45 + Math.cos(time * 0.6) * 0.15;
-      armillaryCore.rotation.y = time * 1.4;
-      armillaryCore.scale.setScalar(1 + 0.12 * Math.sin(time * (training ? 8 : 2.5)));
+      gardenMeadow.animate(time);
+      streamMat.uniforms.uTime.value = time;
+      streamMat.uniforms.uOpacity.value = training ? 0.14 : 0.085;
 
-      pillarTops.forEach((pt, i) => {
-        const y = pt.y + Math.sin(time * 2.2 + i * 1.2) * 0.22;
-        const sc = training ? 1.28 + 0.18 * Math.sin(time * 9 + i) : 1.0;
-        pillarCores.setMatrixAt(i, composeM4(pt.x, y, pt.z, sc, sc * 1.3, sc, 0, time * 2 + i, 0));
+      if (forgeRingA) {
+        forgeRingA.rotation.y += dt * speed;
+        forgeRingA.rotation.x = 0.32 + Math.sin(time * 0.5) * 0.14;
+      }
+      if (forgeRingB) {
+        forgeRingB.rotation.x += dt * speed * 1.32;
+        forgeRingB.rotation.z = -0.38 + Math.cos(time * 0.6) * 0.16;
+      }
 
-        tmpPos.set(pt.x, y, pt.z);
+      colTops.forEach((pt, i) => {
+        const y = pt[1] + Math.sin(time * 2.2 + i * 1.2) * 0.18;
+        tmpPos.set(pt[0], y, pt[2]);
         sDir.subVectors(shipCenter, tmpPos);
         const dist = Math.max(0.01, sDir.length());
         const mid = tmpPos.addScaledVector(sDir, 0.5);
         sDir.divideScalar(dist);
         tmpQuat.setFromUnitVectors(upAxis, sDir);
-        const w = training ? 1.45 : 0.82;
+        const w = training ? 1.25 : 0.82;
         tmpScale.set(w, dist, w);
         tmpMat4.compose(mid, tmpQuat, tmpScale);
         convergeStreams.setMatrixAt(i, tmpMat4);
       });
-      pillarCores.instanceMatrix.needsUpdate = true;
       convergeStreams.instanceMatrix.needsUpdate = true;
-      streamMat.opacity = training
-        ? 0.76 + 0.18 * Math.sin(time * 10.0)
-        : 0.14 + 0.035 * Math.sin(time * 2.6);
 
       sigilMat.opacity =
         kind === 'dispatch' || training
-          ? 0.68 + 0.2 * Math.sin(time * 6.0)
-          : 0.26 + 0.06 * Math.sin(time * 2.0);
+          ? 0.46 + 0.12 * Math.sin(time * 6.0)
+          : 0.20 + 0.05 * Math.sin(time * 2.0);
       sigilRing.rotation.z = time * 0.45;
 
       flowerSeeds.forEach((f, i) => {
-        if (f.airborne) {
-          const lift = kind === 'poem' ? 1.7 : 1.0;
-          const cyc = ((time * 0.22 * lift + f.ph) % 1 + 1) % 1;
-          const a = f.a + time * 0.35;
-          const rad = 5.5 + cyc * 9.5;
-          const sc = Math.sin(Math.PI * cyc) * (kind === 'poem' ? 1.35 : 0.85);
-          blossoms.setMatrixAt(
-            i,
-            composeM4(Math.cos(a) * rad, 1.2 + cyc * 7.2, 2.0 + Math.sin(a) * rad, sc, sc * 0.5, sc, a, time * 2, a)
-          );
-        } else {
-          const fx = Math.cos(f.a) * f.r;
-          const fz = -0.8 + Math.sin(f.a) * f.r;
-          const sway = Math.sin(time * 2.4 + f.ph) * 0.08;
-          blossoms.setMatrixAt(i, composeM4(fx + sway, 0.76, fz, 1.15, 0.7, 1.15, 0, f.a, 0));
-        }
+        const lift = kind === 'poem' ? 1.6 : 1.0;
+        const cyc = (((time * 0.18 * lift + f.ph) % 1) + 1) % 1;
+        const a = f.a + time * 0.32;
+        const rad = 4.2 + cyc * 8.4;
+        const sc = Math.sin(Math.PI * cyc) * (kind === 'poem' ? 1.25 : 0.92);
+        blossoms.setMatrixAt(
+          i,
+          composeM4(
+            1.2 + Math.cos(a) * rad,
+            1.8 + cyc * 6.8,
+            0.8 + Math.sin(a) * rad,
+            sc,
+            sc,
+            sc,
+            a + time,
+            time * 1.7,
+            a
+          )
+        );
       });
       blossoms.instanceMatrix.needsUpdate = true;
     }
@@ -3170,7 +3276,9 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
   function ensureMounted(destKey) {
     if (!Object.hasOwn(BUILDERS, destKey)) return null;
     if (!mounted.has(destKey)) {
+      buildingStationKey = destKey;
       const built = BUILDERS[destKey](stageSpecs[destKey]);
+      buildingStationKey = null;
       built.group.visible = false;
       rootGroup.add(built.group);
       mounted.set(destKey, built);
@@ -3202,6 +3310,9 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     const safeTime = Number.isFinite(time) ? time : 0;
     const safeTel = telemetry && typeof telemetry === 'object' ? telemetry : {};
     entry.update(safeDt, safeTime, safeTel);
+    if (safeTel.camera && safeTel.camera.isCamera) {
+      syncDioramaCameraAndLabels(safeTel.camera);
+    }
   }
 
   function getDioramaStage(destKey = activeKey) {
@@ -3220,10 +3331,29 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     };
   }
 
+  function getDropTargets(destKey = activeKey) {
+    const st = getDioramaStage(destKey);
+    return st ? st.dropTargets : [];
+  }
+
   function setLabelsVisible(visible) {
     labelsVisible = Boolean(visible);
     for (const sp of allLabels) {
       sp.visible = labelsVisible;
+    }
+  }
+
+  function refreshLanguage(lang = 'zh') {
+    currentLang = lang === 'en' ? 'en' : 'zh';
+    if (!hasDom) return;
+    const isEn = currentLang === 'en';
+    for (const sp of allLabels) {
+      const spec = sp?.userData?.bilingualSpec;
+      if (!spec) continue;
+      retextSprite(sp, {
+        title: isEn ? (spec.titleEn || spec.titleZh) : spec.titleZh,
+        subtitle: isEn ? (spec.subEn || spec.subZh) : spec.subZh,
+      });
     }
   }
 
@@ -3245,6 +3375,12 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
   }
 
   function dispose() {
+    if (scene && scene.userData) {
+      if (scene.userData.tcSyncDioramaCamera === syncDioramaCameraAndLabels) {
+        delete scene.userData.tcSyncDioramaCamera;
+      }
+      scene.userData.tcSyncIsland1Camera = prevSyncIsland1Camera;
+    }
     mounted.clear();
     allLabels.length = 0;
     outlineTargets.length = 0;
@@ -3268,9 +3404,12 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
 
   return {
     setActiveDiorama,
+    setActiveIsland: setActiveDiorama,
     update,
     getDioramaStage,
+    getDropTargets,
     setLabelsVisible,
+    refreshLanguage,
     setFallbackOutlines,
     getActiveKey,
     dispose,

@@ -1,6 +1,7 @@
 import * as THREE from '../vendor/three/three.module.js';
 import { createCastle } from './castle.js';
 import { createCinemaParticles } from './fx.js';
+import * as dioramasMod from './islands/dioramas.js';
 import {
   addInkOutline, makeGlowSprite, toonMaterial, makeWoodTex, makeCopperTex, makeStuccoTex, makeShingleTex, glowTexture,
 } from './helpers.js';
@@ -783,6 +784,73 @@ function makeBossMaterials(scheme, { fog = true } = {}) {
   };
 }
 
+function mountBlenderBoss(parentForm, bossIdx, { fog = true } = {}) {
+  const factory = dioramasMod?.createBlenderBossGroup;
+  if (typeof factory !== 'function') return null;
+  try {
+    const built = factory(bossIdx);
+    if (!built) return null;
+    const node = built.isObject3D ? built : (built.group?.isObject3D ? built.group : null);
+    if (!node) return null;
+    let meshCount = 0;
+    node.traverse(child => {
+      if (!child.isMesh) return;
+      meshCount += 1;
+      child.castShadow = true;
+      child.receiveShadow = true;
+      if (!fog && child.material) {
+        if (Array.isArray(child.material)) {
+          child.material = child.material.map(m => {
+            if (!m || m.fog === false) return m;
+            const c = m.clone();
+            c.fog = false;
+            return c;
+          });
+        } else if (child.material.fog !== false) {
+          child.material = child.material.clone();
+          child.material.fog = false;
+        }
+      }
+    });
+    if (meshCount === 0) return null;
+    const bounds = new THREE.Box3().setFromObject(node);
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    bounds.getSize(size);
+    bounds.getCenter(center);
+    const maxSpan = Math.max(size.x, size.y, size.z);
+    const normScale = maxSpan > 0.05 && (maxSpan < 4.4 || maxSpan > 9.6)
+      ? THREE.MathUtils.clamp(6.8 / maxSpan, 0.38, 2.8)
+      : 1;
+    const pivot = group(parentForm, 'blender-boss-pivot-' + bossIdx);
+    node.scale.multiplyScalar(normScale);
+    node.position.set(
+      -center.x * normScale,
+      -center.y * normScale + 0.55,
+      -center.z * normScale,
+    );
+    pivot.add(node);
+    const extPose = typeof built.pose === 'function'
+      ? built.pose
+      : (typeof built.update === 'function'
+        ? built.update
+        : (typeof node.userData?.pose === 'function'
+          ? node.userData.pose
+          : (typeof node.userData?.update === 'function' ? node.userData.update : null)));
+    return (time, attack = 0) => {
+      if (extPose) extPose(time, attack);
+      const bob = Math.sin(time * 2.1 + bossIdx * 1.1) * 0.16;
+      pivot.position.y = bob + attack * 0.18;
+      pivot.position.z = attack * 0.52;
+      pivot.rotation.x = attack * 0.14 + Math.sin(time * 1.6 + bossIdx) * 0.035;
+      pivot.rotation.y = Math.sin(time * 1.25 + bossIdx * 0.8) * 0.08;
+      pivot.scale.setScalar(1 + attack * 0.06);
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
 // Multi-layer Honeycomb Hexagonal Rune Shield (reusable for Shot 9 & combat ward)
 function createHexRuneShield(parent, hexTex) {
   const root = group(parent, 'honeycomb-rune-shield');
@@ -814,6 +882,72 @@ function createHexRuneShield(parent, hexTex) {
   return { root, update };
 }
 
+function makeScrollWispGeo() {
+  const w = 0.96, h = 0.44, segX = 10, segY = 3;
+  const geo = new THREE.PlaneGeometry(w, h, segX, segY);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const u = x / (w * 0.5);
+    const v = y / (h * 0.5);
+    const wave = Math.sin(u * Math.PI * 0.85) * 0.14 + Math.cos(u * Math.PI * 1.6) * 0.045;
+    const lipCurl = u > 0.55 ? Math.pow((u - 0.55) / 0.45, 2) * 0.16 : 0;
+    const taper = 1 - 0.18 * Math.abs(u);
+    pos.setY(i, y * taper + Math.sin(u * 1.8) * 0.03);
+    pos.setZ(i, wave - lipCurl + u * v * 0.055);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function makeScrollWispTex() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 192;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 192, 96);
+  const paper = ctx.createLinearGradient(10, 8, 182, 88);
+  paper.addColorStop(0, 'rgba(255, 250, 232, 0.95)');
+  paper.addColorStop(0.55, 'rgba(248, 232, 192, 0.92)');
+  paper.addColorStop(1, 'rgba(222, 196, 152, 0.86)');
+  ctx.beginPath();
+  [[10, 20], [34, 10], [76, 13], [124, 8], [168, 14], [183, 28],
+    [179, 54], [184, 74], [162, 86], [116, 83], [68, 88], [24, 84], [8, 66], [13, 42]].forEach(([x, y], i) => {
+    if (i) ctx.lineTo(x, y);
+    else ctx.moveTo(x, y);
+  });
+  ctx.closePath();
+  ctx.fillStyle = paper;
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 236, 178, 0.82)';
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+  ctx.save();
+  ctx.clip();
+  ctx.strokeStyle = 'rgba(116, 78, 52, 0.42)';
+  ctx.lineWidth = 2;
+  for (const xLine of [34, 58, 82, 108, 134]) {
+    ctx.beginPath();
+    ctx.moveTo(xLine, 22);
+    ctx.lineTo(xLine, 72);
+    ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(72, 46, 58, 0.72)';
+  ctx.fillRect(42, 26, 9, 34);
+  ctx.fillRect(66, 30, 8, 26);
+  ctx.fillRect(92, 24, 8, 38);
+  ctx.fillRect(116, 32, 8, 22);
+  ctx.fillStyle = 'rgba(214, 106, 82, 0.78)';
+  ctx.beginPath();
+  ctx.arc(156, 62, 6.5, 0, TAU);
+  ctx.fill();
+  ctx.restore();
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 function createAnomaly(scene, texture, hexTex) {
   const body = group(scene, 'runaway-anomaly');
   body.visible = false;
@@ -822,26 +956,50 @@ function createAnomaly(scene, texture, hexTex) {
   const shard = new THREE.OctahedronGeometry(1);
   const forms = BOSS_BUILDERS.map(([name, build], i) => {
     const form = group(inner, name);
+    const blenderPose = mountBlenderBoss(form, i, { fog: true });
+    if (blenderPose) return { form, pose: blenderPose, isBlender: true };
     const mats = makeBossMaterials(BOSS_SCHEMES[i], { fog: true });
-    return { form, pose: build(form, mats, orb, shard) };
+    return { form, pose: build(form, mats, orb, shard), isBlender: false };
   });
-  const haze = makeGlowSprite(0xc34c8a, 18, 0.42);
-  haze.position.z = -2.6;
+
+  // Dedicated 3-point dramatic follow lighting rig for Night-Shift Boss clarity (warm-gold rim + sky-cyan key + amber core)
+  const bossLightRig = group(body, 'boss-three-point-lights');
+  const bossRimLight = new THREE.PointLight(0xffd278, 46, 24, 1.3);
+  bossRimLight.position.set(-3.6, 3.4, -2.6);
+  const bossKeyLight = new THREE.PointLight(0x82e6ff, 36, 24, 1.3);
+  bossKeyLight.position.set(2.9, 1.9, 4.4);
+  const bossEmberLight = new THREE.PointLight(0xff963c, 22, 15, 1.45);
+  bossEmberLight.position.set(0.0, 0.45, 2.6);
+  bossLightRig.add(bossRimLight, bossKeyLight, bossEmberLight);
+
+  const haze = makeGlowSprite(0xc34c8a, 16, 0.24);
+  haze.position.z = -3.1;
   body.add(haze);
-  const wardRing = mesh(body, makeBeveledRingGeo(4.85, 4.62, 0.07, 6), basic(GOLD, {
-    map: hexTex, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending,
-  }), 0, 0.2, 1.65);
-  const scraps = paperPool(body, 48, texture);
+  const wardRing = mesh(body, makeBeveledRingGeo(4.95, 4.74, 0.06, 6), basic(GOLD, {
+    map: hexTex, transparent: true, opacity: 0.24, depthWrite: false, blending: THREE.AdditiveBlending,
+  }), 0, 0.25, -1.15);
+
+  const scrollTex = makeScrollWispTex();
+  const scrollCount = 22;
+  const scraps = new THREE.InstancedMesh(makeScrollWispGeo(), basic(0xffffff, {
+    map: scrollTex, side: THREE.DoubleSide, transparent: true, opacity: 0.88, depthWrite: false,
+  }), scrollCount);
+  scraps.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  scraps.frustumCulled = false;
+  scraps.count = 0;
+  body.add(scraps);
+
   const pose = new THREE.Object3D();
   const tint = new THREE.Color();
   const arcGeo = new THREE.BufferGeometry();
   const arcs = new THREE.BufferAttribute(new Float32Array(3 * 8 * 2 * 3), 3).setUsage(THREE.DynamicDrawUsage);
   arcGeo.setAttribute('position', arcs);
-  const arcMat = new THREE.LineBasicMaterial({ color: 0xe480ad, transparent: true, opacity: 0.78, depthWrite: false, toneMapped: false });
+  const arcMat = new THREE.LineBasicMaterial({ color: 0xe480ad, transparent: true, opacity: 0.42, depthWrite: false, toneMapped: false });
   const electric = new THREE.LineSegments(arcGeo, arcMat);
   electric.frustumCulled = false;
   body.add(electric);
   let current = -1;
+  const scrollPalette = [0xfff6e2, 0xc8fbf0, 0xffe4aa, 0xe2d8ff];
 
   function poseAnomaly(index, time, { scale = 1, attack = 0, defeat = -1 } = {}) {
     if (index !== current) {
@@ -859,35 +1017,48 @@ function createAnomaly(scene, texture, hexTex) {
     inner.rotation.y = 0.11 * Math.sin(time * 1.4) + collapse * 1.18;
     forms[index].pose(time, attack);
     const sc = BOSS_SCHEMES[index];
+    bossEmberLight.color.setHex(defeat >= 0 ? GOLD : sc.glow);
+    bossEmberLight.intensity = (20 + attack * 18 + 3.5 * Math.sin(time * 5.6)) * (1 - dissolve * 0.7);
+    bossRimLight.intensity = (46 + attack * 14) * (1 - dissolve * 0.5);
+    bossKeyLight.intensity = (36 + attack * 10) * (1 - dissolve * 0.5);
     haze.material.color.setHex(defeat >= 0 ? GOLD : sc.haze);
-    haze.material.opacity = (0.34 + attack * 0.28) * (1 - dissolve);
-    haze.scale.setScalar(17 + 6 * dissolve);
+    haze.material.opacity = (0.22 + attack * 0.20) * (1 - dissolve);
+    haze.scale.setScalar(15.5 + 5 * dissolve);
     wardRing.visible = collapse < 0.75;
     wardRing.material.color.setHex(defeat >= 0 ? GOLD : sc.glow);
-    wardRing.material.opacity = (0.28 + attack * 0.45) * (1 - collapse);
-    wardRing.rotation.z = time * 0.65;
-    scraps.count = Math.ceil(48 * (1 - dissolve));
+    wardRing.material.opacity = (0.20 + attack * 0.34) * (1 - collapse);
+    wardRing.rotation.z = time * 0.55;
+    scraps.count = Math.ceil(scrollCount * (1 - dissolve));
     for (let i = 0; i < scraps.count; i++) {
-      const a = i * 2.39996 + time * (0.76 + (i % 3) * 0.24);
-      const r = 4.60 + 0.66 * Math.cos(i * 7.3 + time * 2) + dissolve * (2 + i % 6);
-      pose.position.set(Math.cos(a) * r, Math.sin(a) * r * 0.80 + dissolve * 2.8, Math.sin(a - time * 1.7) * (1.7 + dissolve));
-      pose.rotation.set(time * 3 + i, time * 2.1 - i, -a + Math.sin(i) * 0.66);
-      pose.scale.setScalar((0.30 + i % 4 * 0.11) * (1 - dissolve * 0.61));
+      const a = i * 2.39996 + time * (0.48 + (i % 3) * 0.14);
+      const r = 5.15 + 0.68 * Math.cos(i * 5.1 + time * 1.4) + dissolve * (2.2 + i % 5);
+      const flutter = Math.sin(time * 2.6 + i * 1.3) * 0.24;
+      pose.position.set(
+        Math.cos(a) * r,
+        Math.sin(a) * r * 0.74 + flutter + dissolve * 2.6,
+        -0.45 + Math.sin(a - time * 1.1) * (1.35 + dissolve)
+      );
+      pose.rotation.set(
+        0.38 * Math.sin(time * 1.9 + i),
+        0.55 * Math.cos(time * 1.5 - i),
+        -a + Math.PI * 0.5 + Math.sin(time * 2.2 + i) * 0.28
+      );
+      pose.scale.setScalar((0.34 + (i % 3) * 0.09) * (1 - dissolve * 0.6));
       pose.updateMatrix();
       scraps.setMatrixAt(i, pose.matrix);
-      scraps.setColorAt(i, tint.setHex(defeat >= 0 ? (i % 2 ? GOLD : 0xffa46f) : (i % 4 ? sc.glow : 0xc0a9e8)));
+      scraps.setColorAt(i, tint.setHex(defeat >= 0 ? (i % 2 ? GOLD : 0xfff2cc) : scrollPalette[i % scrollPalette.length]));
     }
     scraps.instanceMatrix.needsUpdate = true;
     if (scraps.instanceColor) scraps.instanceColor.needsUpdate = true;
     electric.visible = collapse < 0.65;
     arcMat.color.setHex(defeat >= 0 ? GOLD : sc.glow);
-    arcMat.opacity = (0.58 + 0.26 * Math.sin(time * 21)) * (1 - collapse);
+    arcMat.opacity = (0.34 + 0.18 * Math.sin(time * 19)) * (1 - collapse);
     for (let l = 0; l < 3; l++) {
       for (let i = 0; i < 16; i++) {
         const step = Math.floor((i + 1) / 2);
         const a = l * TAU / 3 + time * (l % 2 ? -2.1 : 1.41) + step * 0.15;
-        const r = 4.2 + 0.48 * Math.sin(step * 12.22 + time * 31 + l * 7) + attack * 0.45;
-        arcs.setXYZ(l * 16 + i, Math.cos(a) * r, Math.sin(a) * r * 0.86, 1.45 + Math.sin(step * 0.73 + l) * 0.58);
+        const r = 4.55 + 0.42 * Math.sin(step * 12.22 + time * 28 + l * 7) + attack * 0.42;
+        arcs.setXYZ(l * 16 + i, Math.cos(a) * r, Math.sin(a) * r * 0.84, -0.35 + Math.sin(step * 0.73 + l) * 0.52);
       }
     }
     arcs.needsUpdate = true;
@@ -1955,11 +2126,14 @@ function makeProps(scene, texture, hexTex, deckHeight) {
     const sc = BOSS_SCHEMES[index];
     const glow = light(beast, sc.haze, 19, 0.46, 0, 1.8, 3.6);
     glow.material.fog = false;
-    const mats = makeBossMaterials(sc, { fog: false });
     const form = group(beast, BOSS_BUILDERS[index][0]);
     // Face back toward the ship/camera (negative Z in ocean space)
     form.rotation.y = Math.PI;
-    const poseFn = BOSS_BUILDERS[index][1](form, mats, bossOrb, bossShard);
+    let poseFn = mountBlenderBoss(form, index, { fog: false });
+    if (!poseFn) {
+      const mats = makeBossMaterials(sc, { fog: false });
+      poseFn = BOSS_BUILDERS[index][1](form, mats, bossOrb, bossShard);
+    }
     // Subtle rim halo ring behind titan for crisp silhouette separation
     const rim = mesh(beast, makeBeveledRingGeo(5.2, 4.95, 0.08, 6), basic(sc.glow, {
       transparent: true, opacity: 0.26, depthWrite: false, fog: false,
@@ -2785,6 +2959,7 @@ export function createCinematic({ scene, camera, world, castle, fx, audio, getLa
       openingFocus = document.activeElement;
       home = captureHome();
       active = true;
+      if (scene?.userData) scene.userData.tcCinemaActive = true;
       posedAt = -1;
       castle.group.visible = false;
       if (anomaly) anomaly.body.visible = false;
@@ -2822,6 +2997,7 @@ export function createCinematic({ scene, camera, world, castle, fx, audio, getLa
   function finish(skipped) {
     if (!active) return;
     active = false;
+    if (scene?.userData) scene.userData.tcCinemaActive = false;
     preparing = 0;
     scene.userData.tcPrepareSet?.(null);
     props.layer.visible = false;
@@ -2845,6 +3021,7 @@ export function createCinematic({ scene, camera, world, castle, fx, audio, getLa
   function update(dt) {
     const elapsed = Number.isFinite(dt) && dt > 0 ? dt : 0;
     if (!active) {
+      scene?.userData?.tcSyncDioramaCamera?.(camera, elapsed);
       updateLiveBoss(elapsed);
       return false;
     }

@@ -72,7 +72,7 @@ function parseArgs(argv) {
 
 function printHelp() {
   console.log([
-    'TokenCraft v6.0 E2E WebGL2 Verification Suite',
+    'TokenCraft v7.0 E2E WebGL2 Verification Suite (45 Assertions)',
     'Usage: node tools/verify-v6-e2e.mjs [options]',
     '  --html <path>       Built single-file HTML path (default: game/index.html)',
     '  --out-dir <dir>     Output directory for screenshots and report JSON',
@@ -196,6 +196,94 @@ async function waitSettle(page, ms = 520, frames = 4) {
   await waitFrames(page, frames);
 }
 
+async function waitCardsAndBossHudSettled(page, minMs = 820, maxPollMs = 2400) {
+  await waitSettle(page, minMs, 5);
+  const deadline = Date.now() + maxPollMs;
+  while (Date.now() < deadline) {
+    const ready = await page.evaluate(() => {
+      const slots = [...document.querySelectorAll('.tc-card-slot')].filter((el) => {
+        const st = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        return st.display !== 'none' && st.visibility !== 'hidden' && r.width > 0 && r.height > 0;
+      });
+      const slotsReady = slots.every((el) => Number.parseFloat(getComputedStyle(el).opacity || '1') >= 0.99);
+      const bossHuds = [...document.querySelectorAll('.tc-boss-float-hud, .tc-boss-hud')].filter((el) => {
+        if (el.classList.contains('is-hidden') || el.classList.contains('hidden')) return false;
+        const st = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        return st.display !== 'none' && st.visibility !== 'hidden' && r.width > 0 && r.height > 0;
+      });
+      const bossReady = bossHuds.every((el) => Number.parseFloat(getComputedStyle(el).opacity || '1') >= 0.99);
+      return slotsReady && bossReady;
+    });
+    if (ready) break;
+    await new Promise((r) => setTimeout(r, 60));
+  }
+  await waitFrames(page, 2);
+}
+
+async function measureIsland1TopbarBounds(page) {
+  return page.evaluate(() => {
+    const vw = window.innerWidth;
+    const wishCard = document.getElementById('wishCard');
+    const wasCollapsed = wishCard ? wishCard.classList.contains('collapsed') : false;
+    if (wasCollapsed && window.__game && typeof window.__game.toggleWishCard === 'function') {
+      window.__game.toggleWishCard(true);
+    }
+    const readBox = (id) => {
+      const el = document.getElementById(id);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return {
+        left: +r.left.toFixed(1),
+        right: +r.right.toFixed(1),
+        width: +r.width.toFixed(1),
+        height: +r.height.toFixed(1),
+        inBounds: r.width > 0 && r.height > 0 && r.left >= 8 && r.right <= vw - 10,
+      };
+    };
+    const topbar = readBox('topbar');
+    const topbtns = readBox('topbtns');
+    const muteBtn = readBox('muteBtn');
+    const restartBtn = readBox('restartBtn');
+    const resetBtn = readBox('resetBtn');
+    const sentenceBar = readBox('sentenceBar');
+    const nextChip = readBox('nextChip');
+    if (wasCollapsed && window.__game && typeof window.__game.toggleWishCard === 'function') {
+      window.__game.toggleWishCard(false);
+    }
+    const notClippedInTopbtns = Boolean(
+      topbtns && muteBtn && restartBtn &&
+      muteBtn.right <= topbtns.right + 1.5 &&
+      restartBtn.right <= topbtns.right + 1.5
+    );
+    const nextChipUnclipped = Boolean(
+      sentenceBar && nextChip &&
+      nextChip.right <= sentenceBar.right + 1.5
+    );
+    const ok = Boolean(
+      topbar?.inBounds &&
+      muteBtn?.inBounds &&
+      restartBtn?.inBounds &&
+      resetBtn?.inBounds &&
+      notClippedInTopbtns &&
+      nextChipUnclipped
+    );
+    return {
+      innerWidth: vw,
+      ok,
+      notClippedInTopbtns,
+      nextChipUnclipped,
+      topbar,
+      muteBtn,
+      restartBtn,
+      resetBtn,
+      sentenceBar,
+      nextChip,
+    };
+  });
+}
+
 async function runDryCheck(opts) {
   const exists = fs.existsSync(opts.html);
   const htmlCompliance = exists ? scanCompliance(opts.html) : null;
@@ -288,8 +376,9 @@ async function runE2E(opts) {
       throw new Error('window.__tcTest hook missing: ' + JSON.stringify({ fatalText, telemetry }));
     }
 
-    // 1. 84s 11-shot opening cinema check
+    // 1. 84s 11-shot opening cinema check + NPC/reward overlay auto-hide during cinema
     const shotChecks = [];
+    let cinemaHidOverlays = true;
     for (let shotIdx = 0; shotIdx < 11; shotIdx += 1) {
       const cState = await page.evaluate((idx) => window.__tcTest.jumpCinemaShot(idx), shotIdx);
       await waitFrames(page, 3);
@@ -298,25 +387,195 @@ async function runE2E(opts) {
       const subInfo = await page.evaluate(() => {
         const sub = document.querySelector('.tc-cinema-sub');
         const rect = sub ? sub.getBoundingClientRect() : null;
+        const npcVis = window.__tcTest.npcTutor?.getState?.()?.visible;
+        const rwHudHidden = document.querySelector('.tc-reward-hud')?.classList.contains('hidden') ?? true;
         return {
           text: sub ? sub.textContent.trim() : '',
           overflow: rect ? rect.width > window.innerWidth + 2 : false,
+          npcHidden: npcVis === false,
+          rwHudHidden,
         };
       });
+      if (!subInfo.npcHidden || !subInfo.rwHudHidden) cinemaHidOverlays = false;
       shotChecks.push({ shotIdx, duration: cState.duration, active: cState.active, ...subInfo });
       check('cinema_shot_' + shotIdx, cState.active === true && cState.shotIdx === shotIdx && cState.duration === 84 && !subInfo.overflow, subInfo.text);
     }
     await page.evaluate(() => window.__tcTest.skipCinema());
     await waitFrames(page, 3);
+    const introOverlayCheck = await page.evaluate(() => ({
+      npcVisibleOnIntro: window.__tcTest.npcTutor?.getState?.()?.visible,
+      cinemaHidOverlays: true,
+    }));
+    check(
+      'v7_cinema_and_intro_hide_npc_overlays',
+      cinemaHidOverlays && introOverlayCheck.npcVisibleOnIntro === false,
+      { cinemaHidOverlays, npcVisibleOnIntro: introOverlayCheck.npcVisibleOnIntro }
+    );
 
-    // 2. 8 routes & floating dioramas + strict zero Island-1 prop bleed check
+    // 1b. v7.0 Default Audio + Gudu NPC Guided Teaching + Island 1 Clue Logic + Victory Reward Chest
+    const npcEntryCheck = await page.evaluate(() => {
+      window.__tcTest.rewards?.resetProgress?.();
+      window.__tcTest.npcTutor?.resetProgress?.();
+      const snap = window.__tcTest.navigate('island-1');
+      const audioSt = window.__tcTest.getAudioState?.() || {};
+      const npcSt = window.__tcTest.npcTutor?.getState?.() || {};
+      const dock = document.querySelector('.tc-npc-dock');
+      const dockRect = dock ? dock.getBoundingClientRect() : null;
+      const speech = document.querySelector('.tc-npc-speech')?.textContent?.trim() || '';
+      const muteText = document.getElementById('muteBtn')?.textContent?.trim() || '';
+      const windowLabel = document.getElementById('windowLabel')?.textContent?.trim() || '';
+      const windowCount = document.getElementById('windowCount')?.textContent?.trim() || '';
+      return {
+        audioSt,
+        npcSt,
+        muteText,
+        windowLabel,
+        windowCount,
+        speech,
+        guduTutorPose: snap.guduTutorPose,
+        dockInViewport: Boolean(dockRect && dockRect.width > 240 && dockRect.height > 100 && dockRect.bottom <= window.innerHeight),
+      };
+    });
+    await waitSettle(page, 560, 4);
+    await page.screenshot({ path: path.join(opts.outDir, 'npc-guided-teaching.png') });
+    const i1TopbarBounds0Coins = await measureIsland1TopbarBounds(page);
+
+    check(
+      'v7_default_audio_and_bgm_enabled',
+      npcEntryCheck.audioSt.muted === false &&
+      npcEntryCheck.audioSt.musicMuted === false &&
+      npcEntryCheck.audioSt.autoUnlockBound === true &&
+      npcEntryCheck.audioSt.mood === 'meadow' &&
+      npcEntryCheck.muteText.includes('音乐:开'),
+      { audioSt: npcEntryCheck.audioSt, muteText: npcEntryCheck.muteText }
+    );
+
+    const npcHandsOnCheck = await page.evaluate(() => {
+      window.__tcTest.npcTutor.nextStep();
+      const step2Speech = document.querySelector('.tc-npc-speech')?.textContent?.trim() || '';
+      window.__tcTest.npcTutor.startHandsOn();
+      const snapAfterStart = window.__tcTest.getState();
+      const pulseCount = document.querySelectorAll('.tc-npc-highlight-pulse').length;
+      return {
+        step2Speech,
+        poseAfterStart: snapAfterStart.guduTutorPose,
+        pulseCount,
+      };
+    });
+
+    check(
+      'v7_npc_gudu_guided_teaching_and_pose_sync',
+      npcEntryCheck.npcSt.visible === true &&
+      npcEntryCheck.npcSt.collapsed === false &&
+      npcEntryCheck.dockInViewport &&
+      npcEntryCheck.speech.includes('咕嘟') &&
+      npcEntryCheck.speech.includes('词灵号饿了') &&
+      npcHandsOnCheck.step2Speech.includes('词灵号') &&
+      npcHandsOnCheck.poseAfterStart === 'point' &&
+      npcHandsOnCheck.pulseCount >= 2,
+      { npcEntryCheck, npcHandsOnCheck }
+    );
+
+    const i1ClueCheck = await page.evaluate(() => {
+      window.__game.toggleSlotClue('castle');
+      window.__game.toggleSlotClue('e');
+      window.__game.toggleSlotClue('chi');
+      const snap = window.__tcTest.getState();
+      const liveSpeech = document.querySelector('.tc-npc-speech')?.textContent?.trim() || '';
+      window.__game.resetBowl();
+      return {
+        stars: snap.stars,
+        isTargetTop: snap.isTargetTop,
+        topRingId: snap.topRingId,
+        liveSpeech,
+        windowLabel: npcEntryCheckLabel(),
+      };
+      function npcEntryCheckLabel() {
+        return {
+          label: document.getElementById('windowLabel')?.textContent?.trim() || '',
+          count: document.getElementById('windowCount')?.textContent?.trim() || '',
+        };
+      }
+    });
+
+    check(
+      'v7_island1_clues_logic_and_ship_parts_chip',
+      i1ClueCheck.isTargetTop === true &&
+      i1ClueCheck.stars === 3 &&
+      i1ClueCheck.topRingId === 'spark' &&
+      i1ClueCheck.windowLabel.label === '船体部件' &&
+      i1ClueCheck.windowLabel.count.endsWith('/6'),
+      i1ClueCheck
+    );
+
+    const rewardChestTrigger = await page.evaluate(() => {
+      const T = window.__tcTest;
+      T.navigate('island-2');
+      T.playCard('clean_pairs', 'sft_demo');
+      T.playCard('dpo_compass', 'dpo_truth');
+      T.commitTurn();
+      return T.rewards.getState();
+    });
+    await waitSettle(page, 680, 5);
+    const rewardChestDom = await page.evaluate(() => {
+      const chest = document.querySelector('.tc-chest-backdrop');
+      const chestOpen = Boolean(chest && !chest.classList.contains('hidden'));
+      const takeaway = document.querySelector('.tc-takeaway-p')?.textContent?.trim() || '';
+      const hudCoinText = document.querySelector('.tc-hud-coin-num')?.textContent?.trim() || '';
+      const hudRankText = document.querySelector('.tc-hud-rank-top strong')?.textContent?.trim() || '';
+      return {
+        chestOpen,
+        takeawayLen: takeaway.length,
+        hudCoinText,
+        hudRankText,
+      };
+    });
+    const rewardChestCheck = {
+      coins: rewardChestTrigger.coins,
+      xp: rewardChestTrigger.xp,
+      rankLevel: rewardChestTrigger.rank?.level,
+      badges: rewardChestTrigger.badges,
+      ...rewardChestDom,
+    };
+    await page.screenshot({ path: path.join(opts.outDir, 'reward-victory-chest.png') });
+
+    check(
+      'v7_rewards_coins_badges_and_victory_chest',
+      rewardChestCheck.chestOpen === true &&
+      rewardChestCheck.coins >= 200 &&
+      Number(rewardChestCheck.hudCoinText) >= 200 &&
+      rewardChestCheck.xp >= 140 &&
+      rewardChestCheck.badges.includes('badge_alignment') &&
+      rewardChestCheck.takeawayLen > 12 &&
+      rewardChestCheck.hudRankText.startsWith('Lv.'),
+      rewardChestCheck
+    );
+
+    // Close chest, reset Island 2 hand for pristine route & card checks, and collapse Gudu to bottom-left orb
+    await page.evaluate(() => {
+      window.__tcTest.rewards.closeVictoryChest();
+      window.__tcTest.resetIslandHand(2);
+      window.__tcTest.npcTutor.collapse();
+    });
+    await waitFrames(page, 3);
+
+    // 2. 8 routes & floating dioramas + strict zero Island-1 prop bleed check (clean unobstructed Blender panoramas)
     const routeIds = ['island-1', 'island-2', 'island-3', 'island-4', 'island-5', 'island-6', 'clinic', 'forge'];
     const routeChecks = [];
+    let i1TopbarBounds240Coins = null;
     for (const destKey of routeIds) {
-      const st = await page.evaluate((k) => window.__tcTest.navigate(k), destKey);
-      await waitSettle(page, 520, 4);
+      const st = await page.evaluate((k) => {
+        const snap = window.__tcTest.navigate(k);
+        window.__tcTest.rewards?.closeVictoryChest?.();
+        window.__tcTest.npcTutor?.collapse?.();
+        return snap;
+      }, destKey);
+      await waitCardsAndBossHudSettled(page, 820, 2400);
       const outFile = path.join(islandsDir, destKey + '.png');
       await page.screenshot({ path: outFile });
+      if (destKey === 'island-1') {
+        i1TopbarBounds240Coins = await measureIsland1TopbarBounds(page);
+      }
       const expectedI1Vis = destKey === 'island-1';
       const stageInfo = await page.evaluate((k) => window.__tcTest.getDioramaStage(k), destKey);
       const trayMetrics = await page.evaluate(() => {
@@ -352,21 +611,36 @@ async function runE2E(opts) {
       );
       if (destKey === 'island-1') {
         const hook0 = await page.evaluate(() => document.getElementById('wishHook')?.textContent || '');
-        await page.evaluate(() => window.__tcTest.selectIsland1Act?.(1));
+        await page.evaluate(() => {
+          window.__tcTest.selectIsland1Act?.(1);
+          window.__tcTest.npcTutor?.collapse?.();
+        });
         await waitSettle(page, 520, 4);
         const hook1 = await page.evaluate(() => document.getElementById('wishHook')?.textContent || '');
-        await page.evaluate(() => window.__tcTest.selectIsland1Act?.(2));
+        await page.evaluate(() => {
+          window.__tcTest.selectIsland1Act?.(2);
+          window.__tcTest.npcTutor?.collapse?.();
+        });
         await waitSettle(page, 520, 4);
         const hook2 = await page.evaluate(() => document.getElementById('wishHook')?.textContent || '');
-        await page.evaluate(() => window.__tcTest.selectIsland1Act?.(0));
+        await page.evaluate(() => {
+          window.__tcTest.selectIsland1Act?.(0);
+          window.__tcTest.npcTutor?.collapse?.();
+        });
         await waitSettle(page, 520, 4);
         check(
           'island1_case_hook_dynamic_chapters',
-          hook0.includes('城堡饿了') && hook1.includes('拿起苹果新') && hook2.includes('1.8'),
+          hook0.includes('词灵号饿了') && hook1.includes('拿起苹果新') && hook2.includes('1.8'),
           { hook0, hook1, hook2 }
         );
       }
     }
+
+    check(
+      'v7_island1_topbar_right_bounds_0_and_240_coins',
+      Boolean(i1TopbarBounds0Coins?.ok && i1TopbarBounds240Coins?.ok),
+      { zeroCoins: i1TopbarBounds0Coins, return240Coins: i1TopbarBounds240Coins }
+    );
 
     // 3. Islands 2-6 card cast -> real causal kernel recalculation & KV energy refund
     const cardIslandResults = await page.evaluate(() => {
@@ -431,6 +705,7 @@ async function runE2E(opts) {
       T.commitTurn();
       T.playCard('rag_airship', 'version_tag');
       const b0Win = T.commitTurn().state;
+      T.rewards?.closeVictoryChest?.();
 
       return {
         b1Turn2: { turn: b1Turn2.turn, curses: b1Turn2.activeCurses, hasHoldout: Boolean(b1Turn2.holdoutPrompt) },
@@ -516,12 +791,22 @@ async function runE2E(opts) {
     });
     check('sky_mood_4_times_of_day', moodCycle.join(',') === 'day,sunset,starlight,storm,auto', moodCycle);
 
+    // Re-enter Clinic Boss 0 (full-HP Wrench Crab idle standoff, no shield blocking Gudu face) before capturing wallpaper
+    await page.evaluate(() => {
+      window.__tcTest.selectBoss(0, { resetDuel: true });
+      window.__tcTest.rewards?.closeVictoryChest?.();
+      window.__tcTest.npcTutor?.collapse?.();
+    });
+    await waitCardsAndBossHudSettled(page, 780, 2200);
+
     await page.keyboard.press('KeyP');
     await waitFrames(page, 3);
     const photoCapture = await page.evaluate(() => {
       const st = window.__tcTest.getState();
+      const npcHidden = window.__tcTest.npcTutor?.getState?.()?.visible === false;
+      const rwOverlaysHidden = document.querySelector('.tc-reward-overlays')?.classList.contains('tc-photo-hidden') ?? true;
       const wpUrl = window.__tcTest.captureWallpaper({ aspectId: '16:9', filterId: 'dawn' });
-      return { photoMode: st.photoMode, hudHiddenForPhoto: st.hudHiddenForPhoto, wpUrl };
+      return { photoMode: st.photoMode, hudHiddenForPhoto: st.hudHiddenForPhoto, npcHidden, rwOverlaysHidden, wpUrl };
     });
     const wpPng = readPngDimensionsFromDataUrl(photoCapture.wpUrl);
     if (wpPng) {
@@ -529,7 +814,11 @@ async function runE2E(opts) {
     }
     check(
       'photo_mode_p_key_and_wallpaper_png',
-      photoCapture.photoMode === true && photoCapture.hudHiddenForPhoto === true && Boolean(wpPng && wpPng.width === 1920 && wpPng.height === 1080),
+      photoCapture.photoMode === true &&
+      photoCapture.hudHiddenForPhoto === true &&
+      photoCapture.npcHidden === true &&
+      photoCapture.rwOverlaysHidden === true &&
+      Boolean(wpPng && wpPng.width === 1920 && wpPng.height === 1080),
       wpPng ? { width: wpPng.width, height: wpPng.height, bytes: wpPng.bytes } : null
     );
     await page.evaluate(() => window.__tcTest.exitPhotoMode());
@@ -554,14 +843,11 @@ async function runE2E(opts) {
     for (const destKey of ['island-1', 'island-2', 'clinic', 'forge']) {
       await page.evaluate((k) => {
         window.__tcTest.navigate(k);
-        if (k === 'island-2' && typeof window.__tcTest.undoCard === 'function') {
-          let guard = 0;
-          while ((window.__tcTest.getHand()?.playedCards?.length || 0) > 0 && guard < 6) {
-            window.__tcTest.undoCard();
-            guard += 1;
-          }
-          if (guard > 0) window.__tcTest.navigate(k);
+        if (k === 'island-2' && typeof window.__tcTest.resetIslandHand === 'function') {
+          window.__tcTest.resetIslandHand(2);
         }
+        window.__tcTest.rewards?.closeVictoryChest?.();
+        window.__tcTest.npcTutor?.collapse?.();
       }, destKey);
       await waitSettle(page, 520, 4);
       const mInfo = await page.evaluate(() => ({
@@ -632,6 +918,12 @@ async function runE2E(opts) {
       assertionCount: assertions.length,
       telemetry,
       shotCount: shotChecks.length,
+      npcEntryCheck,
+      npcHandsOnCheck,
+      i1ClueCheck,
+      i1TopbarBounds0Coins,
+      i1TopbarBounds240Coins,
+      rewardChestCheck,
       routeChecks,
       cardIslandResults,
       bossResults,
@@ -644,6 +936,7 @@ async function runE2E(opts) {
     };
 
     fs.writeFileSync(path.join(opts.outDir, 'v6-e2e-report.json'), JSON.stringify(report, null, 2));
+    fs.writeFileSync(path.join(opts.outDir, 'v7-e2e-report.json'), JSON.stringify(report, null, 2));
     console.log(JSON.stringify(report, null, 2));
     if (!allPassed) process.exitCode = 1;
   } finally {

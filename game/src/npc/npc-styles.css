@@ -1,0 +1,1781 @@
+/* TokenCraft v7.0 - Track N1: Gudu Storybook Tutor Dock & Spark Coin Reward Chest Styles */
+/* Aesthetic: Observatory Deep Forest-Teal Glass + Burnished Brass + Warm Vellum Parchment */
+
+/* ==================== 1. Gudu Tutor Dock & Lively Fireball Orb ==================== */
+.tc-npc-root {
+  position: fixed;
+  inset: 0;
+  z-index: 26;
+  pointer-events: none;
+  font-family: var(--sans, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif);
+}
+
+.tc-npc-root.hidden {
+  display: none !important;
+}
+
+.tc-npc-dock {
+  position: fixed;
+  left: calc(18px + var(--safe-left, 0px));
+  bottom: calc(20px + var(--safe-bottom, 0px));
+  width: min(442px, calc(100vw - 36px));
+  max-width: calc(100vw - 36px);
+  pointer-events: auto;
+  border-radius: 22px;
+  background: linear-gradient(150deg, rgba(11, 46, 44, 0.94) 0%, rgba(13, 30, 50, 0.95) 68%, rgba(10, 20, 36, 0.96) 100%);
+  border: 1.5px solid rgba(235, 194, 118, 0.78);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 242, 204, 0.28),
+    inset 0 0 0 1px rgba(255, 218, 146, 0.1),
+    0 16px 40px rgba(4, 9, 18, 0.56),
+    0 0 28px rgba(255, 178, 72, 0.16);
+  backdrop-filter: blur(14px) saturate(1.22);
+  -webkit-backdrop-filter: blur(14px) saturate(1.22);
+  overflow: hidden;
+  transition:
+    transform 0.34s var(--spring, cubic-bezier(0.34, 1.56, 0.64, 1)),
+    opacity 0.24s ease,
+    width 0.26s ease;
+}
+
+.tc-npc-dock::before {
+  content: "";
+  position: absolute;
+  left: 22px;
+  right: 22px;
+  top: 0;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, rgba(255, 236, 178, 0.9), transparent);
+  pointer-events: none;
+}
+
+.tc-npc-root.is-action-mode .tc-npc-dock {
+  width: min(392px, calc(100vw - 36px));
+}
+
+.tc-npc-root.is-collapsed .tc-npc-dock {
+  opacity: 0;
+  transform: translateY(20px) scale(0.88);
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.tc-npc-frame {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  padding: 13px 15px 13px 13px;
+}
+
+.tc-npc-avatar-col {
+  flex: 0 0 82px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.tc-npc-avatar {
+  width: 82px;
+  height: 82px;
+  border-radius: 50%;
+  filter: drop-shadow(0 6px 14px rgba(255, 144, 48, 0.34));
+  transition: transform 0.3s var(--spring, cubic-bezier(0.34, 1.56, 0.64, 1));
+}
+
+.tc-npc-avatar:hover {
+  transform: scale(1.06) rotate(-2deg);
+}
+
+.tc-gudu-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.tc-npc-mood-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 212, 128, 0.14);
+  border: 1px solid rgba(255, 212, 128, 0.38);
+  color: #ffe4ab;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.tc-npc-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tc-npc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tc-npc-id {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.tc-npc-name {
+  font-family: var(--serif, "Songti SC", "Noto Serif SC", Georgia, serif);
+  font-size: 15.5px;
+  font-weight: 800;
+  color: #fff2ce;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.tc-npc-station-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(127, 224, 207, 0.16);
+  border: 1px solid rgba(127, 224, 207, 0.44);
+  color: #b7fff0;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.tc-npc-min-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 220, 152, 0.34);
+  background: rgba(255, 240, 206, 0.08);
+  color: #f4dfba;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+.tc-npc-min-btn:hover {
+  background: rgba(255, 212, 134, 0.2);
+  border-color: rgba(255, 226, 166, 0.72);
+}
+
+.tc-npc-subhead {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.tc-npc-phase-tag {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, rgba(255, 216, 128, 0.24), rgba(255, 168, 72, 0.14));
+  border: 1px solid rgba(255, 214, 132, 0.42);
+  color: #ffe29f;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.tc-npc-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #f8f0dc;
+  letter-spacing: 0.01em;
+}
+
+.tc-npc-dots {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tc-npc-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(255, 232, 186, 0.24);
+  border: 1px solid rgba(255, 218, 146, 0.5);
+  transition: transform 0.2s ease, background 0.2s ease;
+}
+
+.tc-npc-dot.is-done {
+  background: #7fe0cf;
+  border-color: #c5fff3;
+}
+
+.tc-npc-dot.is-active {
+  background: #ffd46a;
+  border-color: #fff6cf;
+  transform: scale(1.22);
+  box-shadow: 0 0 8px rgba(255, 206, 98, 0.8);
+}
+
+.tc-npc-speech {
+  margin: 0;
+  font-size: 14.2px;
+  line-height: 1.56;
+  color: #fcf5e6;
+  font-weight: 500;
+  word-break: break-word;
+}
+
+.tc-npc-concept {
+  display: flex;
+  align-items: baseline;
+  gap: 3px;
+  flex-wrap: wrap;
+  padding: 5px 9px;
+  border-radius: 10px;
+  background: rgba(255, 240, 204, 0.08);
+  border: 1px solid rgba(255, 218, 144, 0.24);
+  font-size: 12px;
+  line-height: 1.4;
+  color: #d6efe9;
+}
+
+.tc-npc-concept-k {
+  color: #ffda8e;
+  font-weight: 800;
+}
+
+.tc-npc-actions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.tc-npc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: transform 0.24s var(--spring, cubic-bezier(0.34, 1.56, 0.64, 1)), box-shadow 0.18s ease, background 0.18s ease;
+}
+
+.tc-npc-btn:hover {
+  transform: translateY(-1px);
+}
+
+.tc-npc-btn:active {
+  transform: translateY(1px) scale(0.96);
+}
+
+.tc-npc-btn-primary {
+  flex: 1 1 auto;
+  border: 1px solid rgba(255, 246, 212, 0.92);
+  background: linear-gradient(180deg, #ffe28c 0%, #ffb64f 56%, #f0892e 100%);
+  color: #2b1506;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.62), 0 3px 0 #9f4b14, 0 8px 20px rgba(255, 144, 48, 0.36);
+}
+
+.tc-npc-btn-primary:hover {
+  background: linear-gradient(180deg, #ffeba8 0%, #ffc264 56%, #f6973c 100%);
+}
+
+.tc-npc-btn-accent {
+  border: 1px solid rgba(127, 224, 207, 0.64);
+  background: linear-gradient(180deg, rgba(28, 86, 79, 0.88), rgba(16, 52, 54, 0.92));
+  color: #dcfff7;
+}
+
+.tc-npc-btn-ghost {
+  border: 1px solid rgba(235, 194, 118, 0.45);
+  background: rgba(255, 238, 204, 0.09);
+  color: #ffe9be;
+}
+
+.tc-npc-ico {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  display: block;
+}
+
+/* Collapsed Lively Gudu Fireball Orb (Never blocks 3D view) */
+.tc-npc-fab {
+  position: fixed;
+  left: calc(18px + var(--safe-left, 0px));
+  bottom: calc(20px + var(--safe-bottom, 0px));
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px 4px 4px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(244, 204, 126, 0.84);
+  background: linear-gradient(155deg, rgba(14, 52, 48, 0.94), rgba(14, 29, 48, 0.95));
+  color: #fff2cf;
+  font-size: 13px;
+  font-weight: 800;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 202, 0.32),
+    0 10px 26px rgba(4, 10, 20, 0.5),
+    0 0 22px rgba(255, 174, 68, 0.34);
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.72) translateY(12px);
+  cursor: pointer;
+  transition: transform 0.32s var(--spring, cubic-bezier(0.34, 1.56, 0.64, 1)), opacity 0.22s ease;
+}
+
+.tc-npc-root.is-collapsed .tc-npc-fab {
+  pointer-events: auto;
+  opacity: 1;
+  transform: scale(1) translateY(0);
+}
+
+.tc-npc-fab:hover {
+  transform: translateY(-2px) scale(1.04);
+  border-color: #fff0be;
+}
+
+.tc-npc-fab-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: block;
+  flex: 0 0 auto;
+}
+
+.tc-npc-fab-tag {
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.tc-npc-fab-dot {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ffcf5c;
+  border: 2px solid #0f2f32;
+  box-shadow: 0 0 10px #ffd875;
+  animation: tcNpcPulseDot 1.6s ease-in-out infinite;
+}
+
+/* Floating Live Feedback Speech Bubble (shown next to orb when collapsed) */
+.tc-npc-bubble {
+  position: fixed;
+  left: calc(18px + var(--safe-left, 0px));
+  bottom: calc(86px + var(--safe-bottom, 0px));
+  width: min(336px, calc(100vw - 36px));
+  padding: 10px 13px;
+  border-radius: 16px 16px 16px 5px;
+  background: linear-gradient(155deg, rgba(14, 52, 48, 0.96), rgba(14, 29, 48, 0.96));
+  border: 1.4px solid rgba(242, 202, 124, 0.8);
+  box-shadow: 0 12px 28px rgba(4, 10, 20, 0.52), 0 0 20px rgba(255, 182, 76, 0.2);
+  color: #fff6e2;
+  pointer-events: auto;
+  cursor: pointer;
+  z-index: 27;
+  animation: tcNpcBubbleIn 0.28s var(--spring, cubic-bezier(0.34, 1.56, 0.64, 1));
+}
+
+.tc-npc-bubble.hidden {
+  display: none !important;
+}
+
+.tc-npc-bubble-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.tc-npc-bubble-name {
+  font-size: 12px;
+  font-weight: 800;
+  color: #ffdc8e;
+}
+
+.tc-npc-bubble-close {
+  color: rgba(255, 232, 186, 0.72);
+}
+
+.tc-npc-bubble-text {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: #fff5df;
+}
+
+/* ==================== 2. Gudu Multi-Layer SVG Flame Animations ==================== */
+.tc-gudu-body {
+  transform-origin: 60px 88px;
+  animation: tcGuduBreathe 2.8s ease-in-out infinite;
+}
+
+.tc-gudu-flame-outer {
+  transform-origin: 60px 88px;
+  animation: tcGuduFlameSway 2.1s ease-in-out infinite;
+}
+
+.tc-gudu-flame-tuft {
+  transform-origin: 60px 30px;
+  animation: tcGuduTuftFlicker 1.55s ease-in-out infinite;
+}
+
+.tc-gudu-aura {
+  transform-origin: 60px 66px;
+  animation: tcGuduAuraPulse 2.4s ease-in-out infinite;
+}
+
+.tc-gudu-eyes {
+  transform-origin: 60px 63.5px;
+  animation: tcGuduBlink 4.6s ease-in-out infinite;
+}
+
+.tc-hand-wave {
+  transform-origin: 34px 62px;
+  animation: tcGuduWave 1.15s ease-in-out infinite;
+}
+
+.tc-hand-talk {
+  transform-origin: 34px 66px;
+  animation: tcGuduTalkL 1.4s ease-in-out infinite;
+}
+
+.tc-hand-talk-r {
+  transform-origin: 86px 64px;
+  animation: tcGuduTalkR 1.4s ease-in-out infinite;
+}
+
+.tc-hand-point {
+  transform-origin: 86px 68px;
+  animation: tcGuduPoint 1.1s ease-in-out infinite;
+}
+
+.tc-hand-cheer-l {
+  transform-origin: 35px 60px;
+  animation: tcGuduCheerL 0.8s ease-in-out infinite;
+}
+
+.tc-hand-cheer-r {
+  transform-origin: 85px 60px;
+  animation: tcGuduCheerR 0.8s ease-in-out infinite;
+}
+
+[data-mood="cheer"] .tc-gudu-body {
+  animation: tcGuduCheerHop 0.9s ease-in-out infinite;
+}
+
+.tc-gudu-ember {
+  animation: tcGuduEmberRise 2.4s ease-out infinite;
+}
+
+.tc-ember-2 {
+  animation-delay: 0.7s;
+}
+
+.tc-ember-3 {
+  animation-delay: 1.3s;
+}
+
+.tc-ember-4 {
+  animation-delay: 1.9s;
+}
+
+@keyframes tcGuduBreathe {
+  0%, 100% { transform: scale(1, 1); }
+  50% { transform: scale(1.025, 0.985) translateY(-1.5px); }
+}
+
+@keyframes tcGuduFlameSway {
+  0%, 100% { transform: skewX(0deg) scaleY(1); }
+  35% { transform: skewX(-2.2deg) scaleY(1.03); }
+  70% { transform: skewX(2.4deg) scaleY(0.98); }
+}
+
+@keyframes tcGuduTuftFlicker {
+  0%, 100% { transform: rotate(-3deg) scaleY(1); }
+  50% { transform: rotate(4deg) scaleY(1.08); }
+}
+
+@keyframes tcGuduAuraPulse {
+  0%, 100% { opacity: 0.85; transform: scale(0.96); }
+  50% { opacity: 1; transform: scale(1.06); }
+}
+
+@keyframes tcGuduBlink {
+  0%, 44%, 49%, 100% { transform: scaleY(1); }
+  46.5% { transform: scaleY(0.12); }
+}
+
+@keyframes tcGuduWave {
+  0%, 100% { transform: rotate(0deg); }
+  35% { transform: rotate(-16deg); }
+  70% { transform: rotate(10deg); }
+}
+
+@keyframes tcGuduTalkL {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-3px) rotate(-6deg); }
+}
+
+@keyframes tcGuduTalkR {
+  0%, 100% { transform: translateY(0) rotate(0deg); }
+  50% { transform: translateY(-4px) rotate(8deg); }
+}
+
+@keyframes tcGuduPoint {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(4px); }
+}
+
+@keyframes tcGuduCheerL {
+  0%, 100% { transform: rotate(-6deg); }
+  50% { transform: rotate(-20deg) translateY(-3px); }
+}
+
+@keyframes tcGuduCheerR {
+  0%, 100% { transform: rotate(6deg); }
+  50% { transform: rotate(20deg) translateY(-3px); }
+}
+
+@keyframes tcGuduCheerHop {
+  0%, 100% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(-5px) scale(1.04, 0.98); }
+}
+
+@keyframes tcGuduEmberRise {
+  0% { opacity: 0; transform: translateY(10px) scale(0.6); }
+  30% { opacity: 0.95; }
+  100% { opacity: 0; transform: translateY(-16px) scale(1.1); }
+}
+
+@keyframes tcNpcPulseDot {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.32); opacity: 0.72; }
+}
+
+@keyframes tcNpcBubbleIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.94); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* Highlight beacon class for guided first-step targets */
+.tc-npc-highlight-pulse {
+  outline: 2.5px solid #ffda78 !important;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 4px rgba(255, 206, 102, 0.28), 0 0 24px rgba(255, 198, 92, 0.72) !important;
+  animation: tcNpcBeacon 1.4s ease-in-out infinite;
+}
+
+@keyframes tcNpcBeacon {
+  0%, 100% { box-shadow: 0 0 0 3px rgba(255, 206, 102, 0.25), 0 0 18px rgba(255, 198, 92, 0.6); }
+  50% { box-shadow: 0 0 0 7px rgba(255, 218, 128, 0.42), 0 0 30px rgba(255, 206, 102, 0.92); }
+}
+
+/* ==================== 3. Top-Bar Reward HUD (Spark Coins & Navigator Rank) ==================== */
+.tc-reward-hud {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  pointer-events: auto;
+  flex: 0 0 auto;
+}
+
+.tc-reward-hud.hidden {
+  display: none !important;
+}
+
+.tc-reward-hud.is-floating {
+  position: fixed;
+  top: calc(12px + var(--safe-top, 0px));
+  right: calc(18px + var(--safe-right, 0px));
+  z-index: 24;
+}
+
+.tc-hud-coin-pill,
+.tc-hud-rank-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 4px 11px 4px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(235, 194, 118, 0.65);
+  background: linear-gradient(155deg, rgba(14, 52, 48, 0.9), rgba(14, 28, 48, 0.92));
+  color: #fff3d4;
+  box-shadow: inset 0 1px 0 rgba(255, 240, 204, 0.22), 0 4px 14px rgba(4, 10, 20, 0.36);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  cursor: pointer;
+  transition: transform 0.22s var(--spring, cubic-bezier(0.34, 1.56, 0.64, 1)), border-color 0.18s ease, box-shadow 0.2s ease;
+}
+
+.tc-hud-coin-pill:hover,
+.tc-hud-rank-pill:hover {
+  transform: translateY(-1px);
+  border-color: #ffe7a8;
+  box-shadow: inset 0 1px 0 rgba(255, 244, 214, 0.3), 0 6px 18px rgba(255, 186, 78, 0.26);
+}
+
+.tc-hud-coin-pill.is-gold-aura {
+  border-color: #ffeaa4;
+  animation: tcCoinGoldAura 1.5s ease-in-out infinite;
+}
+
+.tc-hud-coin-pill.is-pop {
+  animation: tcCoinPillPop 0.42s var(--spring, cubic-bezier(0.34, 1.56, 0.64, 1));
+}
+
+@keyframes tcCoinGoldAura {
+  0%, 100% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 248, 220, 0.42),
+      0 0 0 2px rgba(255, 214, 112, 0.28),
+      0 0 18px rgba(255, 196, 76, 0.45);
+  }
+  50% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 252, 232, 0.6),
+      0 0 0 5px rgba(255, 220, 124, 0.44),
+      0 0 30px rgba(255, 206, 88, 0.82);
+  }
+}
+
+@keyframes tcCoinPillPop {
+  0% { transform: scale(1); }
+  45% {
+    transform: scale(1.18);
+    border-color: #fff5c8;
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 240, 0.65),
+      0 0 0 6px rgba(255, 222, 126, 0.48),
+      0 0 32px rgba(255, 212, 98, 0.92);
+  }
+  100% { transform: scale(1); }
+}
+
+.tc-hud-coin-ico,
+.tc-rank-svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+  flex: 0 0 auto;
+}
+
+.tc-hud-coin-num {
+  font-size: 15px;
+  font-weight: 900;
+  color: #ffe28a;
+  font-variant-numeric: tabular-nums;
+  min-width: 22px;
+  text-align: right;
+}
+
+.tc-hud-rank-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 88px;
+}
+
+.tc-hud-rank-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.tc-hud-rank-top strong {
+  color: #fff2d2;
+  font-weight: 800;
+}
+
+.tc-hud-badge-cnt {
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(127, 224, 207, 0.2);
+  color: #a6ffee;
+  font-size: 10.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.tc-hud-xp-bar {
+  display: block;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 240, 208, 0.16);
+  overflow: hidden;
+}
+
+.tc-hud-xp-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #7fe0cf, #ffd96a);
+  transition: width 0.45s ease;
+}
+
+/* ==================== 4. Flying Golden Spark Coin Particle Layer ==================== */
+.tc-coin-fly-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.tc-fly-coin {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 28px;
+  height: 28px;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 0 10px rgba(255, 208, 92, 0.85));
+}
+
+.tc-fly-coin-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ==================== 5. Grand Victory Reward Chest Modal ==================== */
+.tc-chest-backdrop,
+.tc-badges-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 60px 18px 22px;
+  background: radial-gradient(circle at 50% 35%, rgba(16, 44, 48, 0.56), rgba(5, 10, 20, 0.78));
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  pointer-events: auto;
+}
+
+.tc-badges-backdrop {
+  z-index: 90;
+  padding: 18px;
+}
+
+.tc-chest-backdrop.hidden,
+.tc-badges-backdrop.hidden {
+  display: none !important;
+}
+
+.tc-chest-sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(604px, 100%);
+  max-height: min(760px, calc(100dvh - 84px));
+  border-radius: 24px;
+  background: linear-gradient(162deg, rgba(12, 49, 46, 0.97) 0%, rgba(14, 29, 50, 0.97) 64%, rgba(10, 19, 36, 0.98) 100%);
+  border: 1.8px solid rgba(244, 202, 122, 0.86);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 246, 212, 0.34),
+    0 24px 70px rgba(3, 8, 18, 0.68),
+    0 0 56px rgba(255, 196, 84, 0.22);
+  overflow: hidden;
+  animation: tcChestIn 0.38s var(--spring, cubic-bezier(0.34, 1.56, 0.64, 1));
+}
+
+@keyframes tcChestIn {
+  from { opacity: 0; transform: translateY(18px) scale(0.92); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.tc-chest-top {
+  flex: 0 0 auto;
+  padding: 12px 20px 8px;
+  text-align: center;
+  background: radial-gradient(ellipse at 50% 100%, rgba(255, 206, 102, 0.16), transparent 74%);
+  border-bottom: 1px solid rgba(240, 198, 122, 0.24);
+}
+
+.tc-chest-kicker {
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #ffd988;
+}
+
+.tc-chest-title {
+  margin: 2px 0 3px;
+  font-family: var(--serif, "Songti SC", "Noto Serif SC", Georgia, serif);
+  font-size: 21.5px;
+  font-weight: 900;
+  color: #fff7e2;
+  letter-spacing: 0.04em;
+}
+
+.tc-chest-hero-svg {
+  display: block;
+  width: 136px;
+  height: 104px;
+  margin: 1px auto 2px;
+  overflow: visible;
+  filter: drop-shadow(0 8px 18px rgba(255, 168, 52, 0.28));
+}
+
+.tc-chest-lid {
+  transform-origin: 90px 62px;
+  animation: tcChestLidPop 0.65s var(--spring, cubic-bezier(0.34, 1.56, 0.64, 1)) both;
+}
+
+.tc-chest-beams {
+  transform-origin: 90px 66px;
+  animation: tcChestRaysGlow 2.4s ease-in-out infinite;
+}
+
+.tc-chest-sparks {
+  transform-origin: 90px 44px;
+  animation: tcChestSparksFloat 2.1s ease-in-out infinite;
+}
+
+@keyframes tcChestLidPop {
+  0% { transform: translateY(8px) scaleY(0.45); }
+  65% { transform: translateY(-4px) scaleY(1.05); }
+  100% { transform: translateY(0) scaleY(1); }
+}
+
+@keyframes tcChestRaysGlow {
+  0%, 100% { opacity: 0.68; transform: scale(0.96); }
+  50% { opacity: 1; transform: scale(1.05); }
+}
+
+@keyframes tcChestSparksFloat {
+  0%, 100% { opacity: 0.82; transform: translateY(0) scale(0.97); }
+  50% { opacity: 1; transform: translateY(-2.5px) scale(1.04); }
+}
+
+.tc-chest-stars {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 3px;
+  vertical-align: middle;
+}
+
+.tc-chest-star-svg {
+  width: 27px;
+  height: 27px;
+  filter: drop-shadow(0 3px 10px rgba(255, 194, 72, 0.45));
+}
+
+.tc-chest-star-svg.is-filled {
+  animation: tcStarPop 0.46s var(--spring, cubic-bezier(0.34, 1.56, 0.64, 1)) both;
+}
+
+.tc-chest-star-svg:nth-child(2) {
+  animation-delay: 0.1s;
+}
+
+.tc-chest-star-svg:nth-child(3) {
+  animation-delay: 0.2s;
+}
+
+@keyframes tcStarPop {
+  0% { opacity: 0; transform: scale(0.35) rotate(-22deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+
+.tc-chest-levelup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+  margin-left: 8px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(127, 224, 207, 0.22), rgba(255, 214, 112, 0.28));
+  border: 1px solid rgba(255, 226, 150, 0.72);
+  color: #fff4cc;
+  font-size: 12.5px;
+  font-weight: 800;
+  vertical-align: middle;
+}
+
+.tc-chest-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 10px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 214, 146, 0.36) transparent;
+}
+
+.tc-chest-ledger {
+  padding: 8px 13px;
+  border-radius: 13px;
+  background: rgba(255, 244, 216, 0.06);
+  border: 1px solid rgba(240, 198, 122, 0.28);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tc-ledger-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  color: #dfd8e8;
+}
+
+.tc-ledger-row strong {
+  color: #ffe294;
+  font-variant-numeric: tabular-nums;
+}
+
+.tc-ledger-total {
+  margin-top: 3px;
+  padding-top: 5px;
+  border-top: 1px dashed rgba(255, 218, 148, 0.34);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tc-ledger-total-k {
+  font-size: 13px;
+  font-weight: 800;
+  color: #fff2d2;
+}
+
+.tc-ledger-total-v {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  color: #ffe285;
+}
+
+.tc-ledger-coin-svg,
+.tc-btn-coin-svg {
+  width: 20px;
+  height: 20px;
+  display: block;
+  flex: 0 0 auto;
+}
+
+.tc-ledger-xp {
+  font-style: normal;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(127, 224, 207, 0.18);
+  border: 1px solid rgba(127, 224, 207, 0.45);
+  color: #b4fff0;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.tc-chest-grid {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 8px;
+}
+
+.tc-chest-reward-box {
+  padding: 8px 11px;
+  border-radius: 13px;
+  background: rgba(255, 246, 222, 0.07);
+  border: 1px solid rgba(235, 194, 118, 0.3);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tc-chest-reward-box.is-badge {
+  background: linear-gradient(135deg, rgba(255, 212, 112, 0.13), rgba(127, 224, 207, 0.1));
+  border-color: rgba(255, 220, 146, 0.56);
+}
+
+.tc-chest-box-k {
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #ffd88a;
+}
+
+.tc-chest-box-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.tc-chest-emblem {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgba(10, 32, 36, 0.72);
+  border: 1px solid rgba(255, 218, 148, 0.42);
+  display: grid;
+  place-items: center;
+}
+
+.tc-emblem-svg {
+  width: 28px;
+  height: 28px;
+  display: block;
+}
+
+.tc-chest-box-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tc-chest-box-txt strong {
+  font-size: 13.8px;
+  color: #fff6df;
+}
+
+.tc-chest-box-txt span {
+  font-size: 12px;
+  line-height: 1.38;
+  color: #d6e2e4;
+}
+
+.tc-chest-cards-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tc-chest-card-pill {
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: radial-gradient(ellipse at 30% 10%, #fff9e6, #efd8aa);
+  border: 1.2px solid #b8813c;
+  color: #3a210d;
+  font-size: 12.5px;
+  font-weight: 800;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+}
+
+/* Warm Vellum One-Sentence Plain-Language Takeaway Card */
+.tc-chest-takeaway {
+  padding: 9px 14px;
+  border-radius: 13px;
+  background: var(--paper, radial-gradient(ellipse at 32% 5%, #fff9e6, #f3e1b9 78%, #e8c99a));
+  border: 1.5px solid #c69148;
+  color: #362010;
+  box-shadow: inset 0 0 0 3px rgba(154, 102, 46, 0.14), 0 6px 18px rgba(4, 10, 20, 0.34);
+}
+
+.tc-takeaway-k {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #8c4c16;
+}
+
+.tc-takeaway-p {
+  margin: 3px 0 0;
+  font-size: 13.8px;
+  line-height: 1.48;
+  font-weight: 700;
+  color: #2d180a;
+}
+
+.tc-takeaway-concept {
+  margin-top: 4px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #6a4424;
+}
+
+.tc-chest-foot {
+  flex: 0 0 auto;
+  padding: 10px 18px 13px;
+  border-top: 1px solid rgba(240, 198, 122, 0.24);
+  background: rgba(8, 22, 34, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tc-chest-subactions {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+
+.tc-chest-subactions .tc-rw-btn {
+  min-height: 33px;
+  padding: 5px 14px;
+  font-size: 13px;
+}
+
+.tc-rw-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: transform 0.24s var(--spring, cubic-bezier(0.34, 1.56, 0.64, 1)), box-shadow 0.18s ease, opacity 0.18s ease;
+}
+
+.tc-rw-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.tc-rw-btn:active:not(:disabled) {
+  transform: translateY(1px) scale(0.96);
+}
+
+.tc-rw-btn:disabled {
+  opacity: 0.68;
+  cursor: default;
+}
+
+.tc-rw-btn-primary {
+  width: 100%;
+  min-height: 44px;
+  font-size: 16px;
+  border: 1.4px solid rgba(255, 248, 218, 0.94);
+  background: linear-gradient(180deg, #ffe594 0%, #ffb74e 54%, #ef862c 100%);
+  color: #2c1506;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.36);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 4px 0 #9f4a14, 0 12px 28px rgba(255, 146, 48, 0.42);
+}
+
+.tc-rw-btn-accent {
+  border: 1px solid rgba(127, 224, 207, 0.72);
+  background: linear-gradient(180deg, rgba(28, 92, 84, 0.92), rgba(16, 56, 56, 0.94));
+  color: #dcfff7;
+}
+
+.tc-rw-btn-equipped {
+  border: 1px solid rgba(255, 224, 146, 0.62);
+  background: rgba(255, 216, 128, 0.18);
+  color: #ffe7a8;
+}
+
+.tc-rw-btn-ghost {
+  border: 1px solid rgba(235, 194, 118, 0.42);
+  background: rgba(255, 242, 212, 0.08);
+  color: #f6e4c4;
+}
+
+.tc-rw-btn-danger {
+  border: 1px solid rgba(255, 148, 122, 0.56);
+  background: rgba(255, 112, 86, 0.14);
+  color: #ffd0c2;
+  font-size: 13px;
+  min-height: 34px;
+}
+
+/* ==================== 6. Mastery Badge Wall & Forge Gilded Frame Shop ==================== */
+.tc-badges-sheet {
+  display: flex;
+  flex-direction: column;
+  width: min(780px, 100%);
+  max-height: calc(100dvh - 28px);
+  border-radius: 26px;
+  background: linear-gradient(162deg, rgba(12, 48, 46, 0.97), rgba(13, 27, 48, 0.98));
+  border: 1.6px solid rgba(240, 198, 122, 0.82);
+  box-shadow: inset 0 1px 0 rgba(255, 244, 210, 0.28), 0 24px 68px rgba(3, 8, 18, 0.68);
+  overflow: hidden;
+  animation: tcChestIn 0.3s var(--spring, cubic-bezier(0.34, 1.56, 0.64, 1));
+}
+
+.tc-badges-head {
+  flex: 0 0 auto;
+  padding: 16px 20px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 1px solid rgba(240, 198, 122, 0.24);
+}
+
+.tc-badges-head h2 {
+  margin: 4px 0 0;
+  font-family: var(--serif, "Songti SC", "Noto Serif SC", Georgia, serif);
+  font-size: 22px;
+  color: #fff6e0;
+}
+
+.tc-badges-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 8px;
+  padding: 10px 20px;
+  background: rgba(7, 20, 32, 0.45);
+  border-bottom: 1px solid rgba(240, 198, 122, 0.18);
+}
+
+.tc-wall-tab {
+  flex: 1 1 auto;
+  min-height: 38px;
+  padding: 6px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(235, 194, 118, 0.34);
+  background: rgba(255, 242, 212, 0.06);
+  color: #e6dcc8;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+}
+
+.tc-wall-tab.is-active {
+  background: linear-gradient(180deg, rgba(255, 222, 138, 0.94), rgba(242, 166, 66, 0.94));
+  border-color: #fff5cc;
+  color: #2b1506;
+}
+
+.tc-badges-body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 15px 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tc-rank-hero {
+  padding: 13px 15px;
+  border-radius: 16px;
+  background: rgba(255, 246, 222, 0.06);
+  border: 1px solid rgba(240, 198, 122, 0.3);
+}
+
+.tc-rank-hero-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.tc-rank-hero-top strong {
+  font-size: 16.5px;
+  color: #ffe396;
+}
+
+.tc-rank-hero-top span {
+  font-size: 12.5px;
+  color: #b7ebe0;
+  font-weight: 700;
+}
+
+.tc-rank-xp-track {
+  margin-top: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 240, 204, 0.12);
+  overflow: hidden;
+}
+
+.tc-rank-xp-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #7fe0cf, #ffd96a);
+  transition: width 0.45s ease;
+}
+
+.tc-rank-rail {
+  margin-top: 12px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.tc-rank-node {
+  padding: 8px 6px;
+  border-radius: 12px;
+  background: rgba(10, 26, 38, 0.56);
+  border: 1px solid rgba(255, 232, 186, 0.14);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  text-align: center;
+  opacity: 0.52;
+}
+
+.tc-rank-node.is-reached {
+  opacity: 1;
+  border-color: rgba(255, 214, 134, 0.45);
+}
+
+.tc-rank-node.is-current {
+  background: rgba(255, 212, 118, 0.16);
+  border-color: #ffe18d;
+  box-shadow: 0 0 18px rgba(255, 200, 92, 0.25);
+}
+
+.tc-rank-node-lv {
+  font-size: 11px;
+  font-weight: 800;
+  color: #ffd788;
+}
+
+.tc-rank-node-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: #fff3da;
+}
+
+.tc-badges-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.tc-badge-card {
+  padding: 11px;
+  border-radius: 15px;
+  background: rgba(255, 246, 222, 0.08);
+  border: 1.2px solid rgba(242, 200, 122, 0.48);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tc-badge-card.is-locked {
+  opacity: 0.62;
+  border-style: dashed;
+  border-color: rgba(186, 204, 206, 0.3);
+  background: rgba(10, 24, 34, 0.46);
+}
+
+.tc-badge-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.tc-badge-emblem {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgba(11, 36, 38, 0.8);
+  border: 1px solid rgba(255, 222, 154, 0.42);
+  display: grid;
+  place-items: center;
+}
+
+.tc-badge-status {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  background: rgba(127, 224, 207, 0.18);
+  color: #adffee;
+}
+
+.tc-badge-card.is-locked .tc-badge-status {
+  background: rgba(255, 255, 255, 0.08);
+  color: #b7c6cc;
+}
+
+.tc-badge-name {
+  font-size: 14.5px;
+  font-weight: 800;
+  color: #fff6df;
+}
+
+.tc-badge-where {
+  font-size: 11px;
+  font-weight: 700;
+  color: #ffd88a;
+}
+
+.tc-badge-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.46;
+  color: #dbe4e8;
+}
+
+.tc-badge-concept {
+  margin-top: auto;
+  padding-top: 5px;
+  border-top: 1px solid rgba(255, 232, 186, 0.14);
+  font-size: 11px;
+  font-weight: 700;
+  color: #9be8d8;
+}
+
+.tc-wall-reset-row {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 4px;
+}
+
+/* Forge Gilded Card Frame Shop */
+.tc-shop-banner {
+  padding: 12px 15px;
+  border-radius: 14px;
+  background: rgba(255, 240, 202, 0.08);
+  border: 1px solid rgba(242, 200, 122, 0.34);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.tc-shop-banner p {
+  margin: 0;
+  font-size: 13.5px;
+  color: #f2ead8;
+  flex: 1 1 280px;
+}
+
+.tc-shop-balance {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(10, 32, 36, 0.78);
+  border: 1px solid rgba(255, 214, 124, 0.62);
+  color: #ffe38e;
+  font-size: 15px;
+}
+
+.tc-frames-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.tc-frame-card {
+  padding: 12px;
+  border-radius: 16px;
+  background: rgba(255, 246, 222, 0.07);
+  border: 1.3px solid rgba(235, 194, 118, 0.34);
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.tc-frame-card.is-equipped {
+  border-color: #ffe48f;
+  background: rgba(255, 216, 124, 0.13);
+  box-shadow: 0 0 24px rgba(255, 202, 92, 0.2);
+}
+
+.tc-frame-preview {
+  flex: 0 0 74px;
+  height: 98px;
+  padding: 4px;
+  border-radius: 12px;
+  background: rgba(9, 24, 34, 0.8);
+  display: grid;
+  place-items: center;
+}
+
+.tc-frame-mini-card {
+  width: 100%;
+  height: 100%;
+  border-radius: 9px;
+  background: radial-gradient(ellipse at 32% 10%, #fff9e6, #ebd4a4);
+  border: 2px solid #b57b36;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  overflow: hidden;
+  position: relative;
+}
+
+.tc-frame-mini-swatch {
+  position: absolute;
+  inset: 0;
+  opacity: 0.24;
+}
+
+.tc-frame-preview-gilded_sun .tc-frame-mini-card {
+  border: 2.5px solid #ffd966;
+  box-shadow: inset 0 0 0 2px rgba(255, 244, 184, 0.85), 0 0 14px rgba(255, 200, 72, 0.65);
+}
+
+.tc-frame-preview-emerald_astro .tc-frame-mini-card {
+  border: 2.5px solid #2b8f7e;
+  box-shadow: inset 0 0 0 2px #f6ca6c, 0 0 14px rgba(127, 224, 207, 0.5);
+}
+
+.tc-frame-preview-aurora_prism .tc-frame-mini-card {
+  border: 2.5px solid #a8f0e4;
+  box-shadow: inset 0 0 0 2px #ffd875, 0 0 16px rgba(180, 152, 255, 0.62);
+}
+
+.tc-frame-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tc-frame-info strong {
+  font-size: 15px;
+  color: #fff4d8;
+}
+
+.tc-frame-info p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #d6e2e4;
+}
+
+.tc-frame-info .tc-rw-btn {
+  margin-top: 4px;
+  align-self: flex-start;
+  width: auto;
+  min-height: 34px;
+  font-size: 13px;
+  padding: 6px 13px;
+}
+
+/* ==================== 7. Equipped Gilded Card Frame Live Cosmetics ==================== */
+body[data-tc-card-frame="gilded_sun"] .tc-card:not(.is-curse),
+body[data-tc-card-frame="gilded_sun"] .tc-deck-item:not(.is-curse) {
+  border: 2px solid #ffd96a !important;
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 246, 198, 0.82),
+    0 8px 24px rgba(255, 194, 72, 0.36) !important;
+}
+
+body[data-tc-card-frame="emerald_astro"] .tc-card:not(.is-curse),
+body[data-tc-card-frame="emerald_astro"] .tc-deck-item:not(.is-curse) {
+  border: 2px solid #3bb8a3 !important;
+  box-shadow:
+    inset 0 0 0 2px rgba(244, 202, 114, 0.85),
+    0 8px 24px rgba(72, 198, 174, 0.34) !important;
+}
+
+body[data-tc-card-frame="aurora_prism"] .tc-card:not(.is-curse),
+body[data-tc-card-frame="aurora_prism"] .tc-deck-item:not(.is-curse) {
+  border: 2px solid #ffe490 !important;
+  box-shadow:
+    inset 0 0 0 2px rgba(127, 236, 220, 0.8),
+    0 0 24px rgba(196, 152, 255, 0.42),
+    0 10px 26px rgba(255, 202, 92, 0.3) !important;
+}
+
+/* ==================== 8. Responsive Layout (1920x1080 & 390x844 Mobile Portrait) ==================== */
+@media (max-width: 960px) {
+  .tc-badges-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tc-rank-rail {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .tc-npc-dock,
+  .tc-npc-root.is-action-mode .tc-npc-dock {
+    left: calc(10px + var(--safe-left, 0px));
+    right: calc(10px + var(--safe-right, 0px));
+    bottom: calc(12px + var(--safe-bottom, 0px));
+    width: auto;
+    max-width: none;
+    max-height: 52dvh;
+    overflow-y: auto;
+    border-radius: 18px;
+  }
+
+  .tc-npc-frame {
+    padding: 10px 11px;
+    gap: 9px;
+  }
+
+  .tc-npc-avatar-col {
+    flex-basis: 60px;
+  }
+
+  .tc-npc-avatar {
+    width: 60px;
+    height: 60px;
+  }
+
+  .tc-npc-mood-pill {
+    font-size: 9.5px;
+    padding: 1px 6px;
+  }
+
+  .tc-npc-name {
+    font-size: 14px;
+  }
+
+  .tc-npc-speech {
+    font-size: 13.2px;
+    line-height: 1.48;
+  }
+
+  .tc-npc-btn {
+    min-height: 36px;
+    padding: 6px 11px;
+    font-size: 12.5px;
+  }
+
+  /* Keep collapsed fireball orb above bottom-left touch joystick */
+  .tc-npc-fab {
+    left: calc(10px + var(--safe-left, 0px));
+    bottom: calc(136px + var(--safe-bottom, 0px));
+    padding: 3px 9px 3px 3px;
+    font-size: 12px;
+  }
+
+  .tc-npc-fab-avatar {
+    width: 42px;
+    height: 42px;
+  }
+
+  .tc-npc-bubble {
+    left: calc(10px + var(--safe-left, 0px));
+    right: calc(10px + var(--safe-right, 0px));
+    bottom: calc(192px + var(--safe-bottom, 0px));
+    width: auto;
+  }
+
+  .tc-reward-hud {
+    gap: 4px;
+  }
+
+  .tc-hud-coin-pill,
+  .tc-hud-rank-pill {
+    height: 32px;
+    padding: 3px 8px 3px 5px;
+  }
+
+  .tc-hud-rank-meta {
+    min-width: 62px;
+  }
+
+  .tc-hud-rank-top strong {
+    font-size: 11px;
+  }
+
+  .tc-hud-badge-cnt {
+    display: none;
+  }
+
+  .tc-chest-backdrop {
+    padding: 46px 8px 10px;
+  }
+
+  .tc-badges-backdrop {
+    padding: 8px;
+  }
+
+  .tc-chest-sheet {
+    max-height: calc(100dvh - 56px);
+    border-radius: 20px;
+  }
+
+  .tc-badges-sheet {
+    max-height: calc(100dvh - 16px);
+    border-radius: 20px;
+  }
+
+  .tc-chest-title {
+    font-size: 19.5px;
+  }
+
+  .tc-chest-hero-svg {
+    width: 116px;
+    height: 89px;
+  }
+
+  .tc-chest-body,
+  .tc-badges-body {
+    padding: 11px 12px;
+  }
+
+  .tc-chest-grid,
+  .tc-frames-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .tc-chest-foot {
+    padding: 10px 12px 12px;
+  }
+
+  .tc-chest-subactions {
+    flex-direction: column;
+  }
+
+  .tc-chest-subactions .tc-rw-btn {
+    width: 100%;
+  }
+
+  .tc-rank-rail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tc-gudu-body,
+  .tc-gudu-flame-outer,
+  .tc-gudu-flame-tuft,
+  .tc-gudu-aura,
+  .tc-gudu-eyes,
+  .tc-hand-wave,
+  .tc-hand-talk,
+  .tc-hand-talk-r,
+  .tc-hand-point,
+  .tc-hand-cheer-l,
+  .tc-hand-cheer-r,
+  .tc-gudu-ember,
+  .tc-npc-fab-dot,
+  .tc-npc-highlight-pulse,
+  .tc-hud-coin-pill.is-gold-aura,
+  .tc-chest-lid,
+  .tc-chest-beams,
+  .tc-chest-sparks,
+  .tc-chest-star-svg {
+    animation: none !important;
+  }
+}
