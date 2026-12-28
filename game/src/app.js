@@ -1,4 +1,4 @@
-// 《词灵号：玩懂大模型》 TokenCraft v6.0
+// 《词灵号：玩懂大模型》 TokenCraft 1.01
 // 主程序：84 秒 11 镜六问叙事大片、多通道手绘水彩渲染管线、7 座独立微缩浮空箱庭、18 张零假伤害灵枢卡牌×真计算核、五大夜班 Boss 回合对决、P 键纯净壁纸拍照模式与 1200x1600 命定词灵塔罗收藏卡
 
 import * as THREE from '../vendor/three/three.module.js';
@@ -5496,7 +5496,7 @@ requestAnimationFrame(frame);
 
 // ---------- 自动化测试与 QA 调试观测接口 (v1-v5 100% 兼容 + v6 全系统实机验收钩子) ----------
 window.__game = {
-  version: '7.0.0',
+  version: '1.01',
   setCameraView,
   setCameraOrbit,
   startCinema: () => startOpeningCinema({ autoplay: true, userGesture: true, returnMode: state.started && state.phase !== 'intro' ? 'resume' : 'intro' }),
@@ -5520,7 +5520,7 @@ window.__game = {
     const islandNum = state.destKey.startsWith('island-') ? parseInt(state.destKey.slice(7), 10) : 0;
     const cinemaState = cinematic?.getState?.() || { active: false, actIdx: 0, shotIdx: 0, time: 0, duration: 84 };
     return {
-      version: '7.0.0',
+      version: '1.01',
       lang: state.lang,
       tier: state.tier,
       skyMood: state.skyMood,

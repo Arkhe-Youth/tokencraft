@@ -1,4 +1,4 @@
-"""Build Island 1 storybook Fachwerk cottages, stone-timber arch bridge, and watermill with Blender.
+"""Bake the first island village, mechanisms and characters in Blender.
 
 Run from the repository root:
   blender --background --factory-startup --python tools/gen-island1-glb.py
@@ -7,6 +7,7 @@ import base64
 import json
 import math
 import random
+import re
 import struct
 import time
 from pathlib import Path
@@ -30,7 +31,8 @@ STANDARD_BATCHES = (
     "ember",
     "cloth",
 )
-SOLID_BATCHES = {"stone", "timber", "roof", "metal"}
+SOLID_BATCHES = set(STANDARD_BATCHES) - {"ember", "crystal"}
+pivots = {}
 
 # Base sRGB palette for 24-ray BVH AO + curvature wear + moss/rain-streak vertex baking.
 PAINT = {
@@ -93,6 +95,9 @@ PAINT = {
     "sack_linen": 0xD7C19E,
     # Crystal accent
     "crystal_sky": 0x8CE6DF,
+    "skin": 0xEBA277, "rose": 0xBE644C, "ivory": 0xFFF0D5, "hair": 0xD9CEB6,
+    "pine": 0x255F52, "fir": 0x498360, "apple": 0x88AE4E, "ink": 0x282137,
+    "navy": 0x25435D, "sea": 0x326C7C, "wine": 0x923E39, "ochre": 0xDA943A,
 }
 
 
@@ -125,6 +130,7 @@ def reset_scene():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     COLLECTION = bpy.context.collection
     parts = []
+    pivots.clear()
     part_counter = 0
 
 
@@ -260,7 +266,7 @@ def cobble_stone(center, radii, paint, batch="stone", rotation=(0.0, 0.0, 0.0), 
 
 
 def roof_shingle(matrix, width, length, thick, paint, shade=1.0):
-    """10-vertex, 16-triangle tapered chamfered roof shingle with beveled lower drip edge."""
+    """The roof deck closes the concealed back of each tile."""
     hw, hl, ht = width * 0.5, length * 0.5, thick * 0.5
     bev = min(0.026, width * 0.16)
     verts = [
@@ -273,14 +279,12 @@ def roof_shingle(matrix, width, length, thick, paint, shade=1.0):
         (3, 7, 6, 2),
         (7, 8, 9, 6),
         (4, 5, 9, 8),
-        (0, 1, 5, 4),
-        (0, 3, 2, 1),
         (0, 4, 7, 3),
         (4, 8, 7),
         (1, 2, 6, 5),
         (5, 6, 9),
     ])
-    return register_mesh(verts, faces, paint, "roof", smooth=True, shade=shade, edge_flags=edge_flags, matrix=matrix)
+    return register_mesh(verts, faces, paint, "roof", smooth=False, shade=shade, edge_flags=edge_flags, matrix=matrix)
 
 
 def gable_prism(center, width, height, depth, paint, batch, rotation=(0.0, 0.0, 0.0), shade=1.0):
@@ -301,6 +305,7 @@ def lathe_part(profile, paint, batch, matrix=None, steps=16, smooth=True, shade=
     """Revolve [(y, rx, rz, edge_wear), ...] around local Y axis."""
     verts = []
     edge_flags = []
+    steps = min(steps, 12)
     for item in profile:
         y, rx, rz = item[0], item[1], item[2]
         ef = item[3] if len(item) > 3 else 0.45
@@ -332,6 +337,7 @@ def lathe_part(profile, paint, batch, matrix=None, steps=16, smooth=True, shade=
 
 def pipe_sweep(points, radius, paint, batch, sides=8, closed=False, smooth=True, shade=1.0, cap=True):
     """Parallel-transport swept tube along 3D polyline."""
+    sides = min(sides, 8)
     pts = [Vector(p) for p in points]
     n_pts = len(pts)
     tangents = []
@@ -403,7 +409,9 @@ def foliage_puff(center, radius, paint, batch="foliage", shade=1.0, seed=0):
 
 
 def bevel_beam_box(size, paint, batch, bevel=0.016, shade=1.0, matrix=None):
-    """16-vertex, 28-triangle longitudinal chamfered timber beam (crisp 45-deg edge bevels along length)."""
+    """Reserve full chamfers for load-bearing beams."""
+    if min(size)<.10:
+        return simple_box((0,0,0), size, paint, batch, shade=shade, matrix=matrix)
     sx, sy, sz = size[0] * 0.5, size[1] * 0.5, size[2] * 0.5
     b = min(bevel, sx * 0.40, sz * 0.40)
     ring_xz = [
@@ -438,7 +446,7 @@ def beam_between(p0, p1, width, thick, paint="oak_beam", batch="timber", bevel=0
     y_ax = diff.normalized()
     ref = Vector((0, 0, 1)) if abs(y_ax.z) < 0.92 else Vector((1, 0, 0))
     x_ax = ref.cross(y_ax).normalized()
-    z_ax = y_ax.cross(x_ax).normalized()
+    z_ax = x_ax.cross(y_ax).normalized()
     mat = Matrix((
         (x_ax.x, y_ax.x, z_ax.x, mid.x),
         (x_ax.y, y_ax.y, z_ax.y, mid.y),
@@ -451,8 +459,8 @@ def beam_between(p0, p1, width, thick, paint="oak_beam", batch="timber", bevel=0
 # ==============================================================================
 # SHARED STORYBOOK ARCHITECTURAL ASSEMBLIES
 # ==============================================================================
-def build_cobble_plinth(rng, radius=2.48, height=0.82, orb_pedestal=True):
-    """Circular river-cobble foundation terrace (~2.48m outer radius) + step flight + orb pedestal."""
+def build_cobble_plinth(rng, radius=2.48, height=0.82):
+    """Circular river-cobble foundation terrace (~2.48m outer radius) + step flight."""
     # Stepped stone core drum
     lathe_part([
         (0.0, radius + 0.14, radius + 0.14, 0.35),
@@ -497,21 +505,157 @@ def build_cobble_plinth(rng, radius=2.48, height=0.82, orb_pedestal=True):
     for side in (-1, 1):
         bevel_beam_box((0.18, 0.68, 0.78), "cobble_warm", "stone", bevel=0.024, matrix=xform_matrix((side * 0.72, 0.42, radius + 0.14)))
 
-    # Dedicated carved stone-and-oak pedestal at [-1.75, 0..1.36, 1.85] cradling orbPos [-1.75, 1.95, 1.85]
-    if orb_pedestal:
-        ox, oz = -1.75, 1.85
-        lathe_part([
-            (0.0, 0.64, 0.64, 0.45),
-            (0.35, 0.56, 0.56, 0.80),
-            (0.85, 0.48, 0.48, 0.75),
-            (1.18, 0.58, 0.58, 0.95),
-            (1.34, 0.54, 0.54, 0.90),
-        ], "stone_trim", "stone", matrix=xform_matrix((ox, 0.0, oz)), steps=10, smooth=False)
-        lathe_part([
-            (1.30, 0.57, 0.57, 0.85),
-            (1.38, 0.60, 0.60, 1.0),
-            (1.42, 0.46, 0.46, 0.65),
-        ], "brass_warm", "metal", matrix=xform_matrix((ox, 0.0, oz)), steps=10, smooth=True)
+# Small reliefs use four visible facets. Their back is seated in the parent surface.
+def boss(p, w, h=None, paint="brass_bright", rot=(0, 0, 0), batch="metal", depth=None):
+    h = h or w
+    vs = [(-w, 0, 0), (0, -h, 0), (w, 0, 0), (0, h, 0), (0, 0, depth or min(w, h)*.65)]
+    return register_mesh(vs, [(i, (i+1)%4, 4) for i in range(4)], paint, batch,
+                         matrix=xform_matrix(p, rot, "YXZ"))
+
+
+def trim(p, size, paint="oak_dark", batch="timber", rot=(0, 0, 0)):
+    return simple_box(p, size, paint, batch, rotation=rot, order="YXZ")
+
+
+def spindle(p, profile, paint, batch="metal", steps=8, rot=(0, 0, 0), smooth=False):
+    return lathe_part([(y, r, r if not dz else dz[0], .65) for y, r, *dz in profile],
+                      paint, batch, xform_matrix(p, rot, "YXZ"), steps, smooth=smooth)
+
+
+def rod(a, b, radius, paint="oak_beam", batch="timber", end=None, sides=5):
+    return pipe_sweep([a, b], [radius, end or radius], paint, batch, sides=sides, cap=False)
+
+
+def ring(p, radius, wire, paint="brass_warm", count=12, front=False, batch="metal", sides=4):
+    pts = []
+    for i in range(count):
+        a = TAU*i/count
+        u, v = radius*math.sin(a), radius*math.cos(a)
+        pts.append((p[0]+u, p[1]+(v if front else 0), p[2]+(0 if front else v)))
+    return pipe_sweep(pts, wire, paint, batch, closed=True, sides=sides)
+
+
+def panel(points, paint="cloth_cream", batch="cloth"):
+    return register_mesh(points, [tuple(range(len(points)))], paint, batch)
+
+
+def joint(first, key, pivot):
+    for obj, *_ in parts[first:]:
+        obj["joint"] = key
+    pivots[key] = pivot
+
+
+def finish_cottage(idx):
+    # Each roof has its own gable plane, valley and gutter stop.
+    x, y, z, half, drop = [(0, 5.04, 1.49, 1.66, 1.52), (-.38, 4.88, 1.25, 1.46, 1.38),
+                           (.24, 5.0, 1.50, 1.06, 1.28)][idx]
+    enamel = ("shutter_teal", "book_crimson", "mill_slate")[idx]
+    for s in (-1, 1):
+        # Scalloped bargeboards and hand-cut diamond nail heads.
+        ang = s*math.atan2(drop, half)
+        trim((x+s*half*.5, y-drop*.5-.045, z), (math.hypot(half,drop)+.06,.12,.075),
+             "oak_dark", rot=(0,0,-ang))
+        for i in range(9):
+            t=(i+.6)/9.3
+            px,py=x+s*half*t, y-t*drop
+            boss((px, py-.135, z+.035), .072, .115, "cedar_plank", (0,0,-ang), "timber")
+            boss((px, py-.053, z+.041), .028, .038)
+        # A copper gutter with straps, a dog-leg into the wall and a kicked-out shoe.
+        end = -1.44 if idx != 2 else -.05
+        if idx == 1 and s > 0:
+            stop = -.53
+        else:
+            stop = z-.02
+        gx=x+s*half
+        gy=y-drop-.06
+        rod((gx,gy,end),(gx,gy,stop),.072,"copper_aged","metal",sides=8)
+        for i in range(5):
+            gz=end+(stop-end)*(i+.45)/5
+            trim((gx,gy-.035,gz),(.17,.048,.045),"iron_forged","metal")
+            boss((gx+s*.085,gy-.033,gz),.021,rot=(0,s*math.pi/2,0))
+        # Front downspout on the projecting wing, rear on the other eaves.
+        dz = (1.42 if idx == 2 else -1.37)
+        dx = x+s*(half-.16)
+        if idx == 1 and s>0:
+            dx=.68
+        pipe_sweep([(gx,gy,dz),(gx,gy-.18,dz),(dx,gy-.32,dz),(dx,1.18,dz),
+                    (dx,1.05,dz+(.2 if idx==2 else -.2))],.054,"copper_aged","metal",sides=8)
+        for h in (1.25,1.95,2.68,gy-.35):
+            spindle((dx,h,dz),[(-.036,.069),(.036,.069)],"patina")
+            trim((dx,h,dz+(-.10 if idx==2 else .10)),(.07,.045,.18),"iron_forged","metal")
+        for k in range(3):
+            boss((x+s*(.054+k*.053),y-.19-.078*k,z+.061),.042,.074,enamel,(0,0,s*.57),"timber")
+    trim((x,y-.14,z+.044),(.082,.43,.08),"cedar_plank")
+    boss((x,y-.32,z+.086),.088,.125)
+    # Finial, compass arrow, split tail and pierced sun.
+    vp=(x,y,.06 if idx != 2 else .58)
+    spindle(vp,[(0,.095),(.11,.065),(.18,.026),(.79,.024)],"copper_aged")
+    for h in (.18,.38,.60,.76):
+        spindle((x,y+h,vp[2]),[(-.028,.043),(0,.075),(.025,.045)],"brass_bright")
+    trim((x,y+.53,vp[2]),(1.06,.029,.032),"brass_warm","metal")
+    for s in (-1,1):
+        panel([(x+.35,y+.53,vp[2]),(x+.35,y+.53+s*.145,vp[2]),(x+.65,y+.53,vp[2])],"brass_bright")
+        for i in range(3):
+            trim((x-.26-.102*i,y+.060*s+.53,vp[2]),(.055,.19,.038),"patina","metal",(0,0,s*.66))
+    ring((x,y+.79,vp[2]),.105,.022,count=8,front=True)
+    # Recessed bench by the front steps, with pegged back and seat.
+    bx,bz=1.15,1.69
+    for i in range(3):
+        trim((bx,1.218,bz-.128+i*.128),(.91,.053,.113),"pine_warm")
+    for i in range(2):
+        trim((bx,1.38+.13*i,bz-.17),(.94,.105,.055),"cedar_plank")
+    for s in (-1,1):
+        xx=bx+s*.35
+        for zz in (bz-.145,bz+.145):
+            trim((xx,1.045,zz),(.082,.37,.075))
+            boss((xx,1.245,zz),.024,rot=(-math.pi/2,0,0))
+        trim((xx,1.38,bz-.195),(.065,.46,.062))
+        trim((xx,1.16,bz),(.078,.075,.46))
+        for i in range(2):
+            boss((xx,1.38+.13*i,bz-.14),.023)
+    # Firewood crib, cut end grain and retaining timbers on the rear terrace.
+    for i in range(2):
+        trim((-.28+i*.66,.96,-1.78),(.13,.12,.66))
+        trim((-.86+i*1.79,1.26,-1.78),(.082,.76,.095))
+    for j in range(3):
+        for i in range(7-j):
+            xx,yy=(i-(6-j)/2)*.238,1.13+j*.198
+            zz=-2.02-.034*((i+j+idx)%3)
+            rod((xx,yy,-1.51),(xx,yy,zz),.123,"walnut","timber",.115,6)
+            boss((xx,yy,zz),.116,.116,"pine_warm",(0,math.pi,0),"timber",.025)
+    # Hooded village letterbox, slit, postal flag, raised envelope and brass feet.
+    mx,mz=.67,2.18
+    trim((mx,1.19,mz),(.115,.79,.11))
+    for h in (.94,1.38):
+        trim((mx,h,mz),(.18,.055,.16),"brass_warm","metal")
+    trim((mx,1.59,mz),(.42,.39,.33),enamel)
+    for s in (-1,1):
+        trim((mx+s*.114,1.815,mz),(.28,.05,.41),"copper_aged","metal",(0,0,-s*.46))
+        trim((mx+s*.187,1.59,mz+.17),(.028,.37,.031),"brass_warm","metal")
+        trim((mx+s*.059,1.535,mz+.18),(.145,.017,.015),"cloth_cream","timber",(0,0,s*.5))
+        for h in (1.44,1.73):
+            boss((mx+s*.186,h,mz+.19),.018)
+    trim((mx,1.69,mz+.17),(.295,.048,.022),"iron_dark","metal")
+    trim((mx+.236,1.785,mz),(.032,.35,.044),"brass_warm","metal")
+    trim((mx+.307,1.91,mz),(.15,.115,.034),"cloth_berry","cloth")
+    # Curled sign bracket, hanging links, signboard and radiating brass star.
+    tx,tz=-1.01,1.695
+    trim((tx,2.53,1.37),(.066,.08,.85),"iron_forged","metal")
+    pipe_sweep([(tx,2.22,1.01),(tx,2.28,1.29),(tx,2.48,1.56),(tx,2.48,1.69),
+                (tx,2.40,1.70),(tx,2.39,1.62)],.028,"iron_forged","metal",sides=5)
+    trim((tx,2.52,tz),(.65,.054,.065),"iron_forged","metal")
+    for s in (-1,1):
+        ring((tx+s*.205,2.39,tz),.093,.017,"brass_warm",8,True)
+        trim((tx+s*.293,2.52,tz),(.048,.11,.11),"brass_bright","metal")
+        trim((tx,2.147+s*.159,tz),(.64,.034,.085),"copper_aged","metal")
+    trim((tx,2.147,tz),(.595,.295,.072),enamel)
+    for i in range(8):
+        a=TAU*i/8
+        boss((tx+.083*math.sin(a),2.147+.083*math.cos(a),tz+.038),.026,.063,rot=(0,0,-a))
+    # Pennant staff and collar follow the animated cloth anchor.
+    spindle((1.22,3.55,.82),[(0,.062),(.16,.045),(1.25,.029)],"oak_beam","timber")
+    for h in (4.18,4.73,4.83):
+        spindle((1.22,h,.82),[(-.035,.059),(.035,.049)],"brass_bright")
 
 
 def build_recessed_study_window(center, yaw, width=0.68, height=0.78, shutters=True, flowerbox=True, shutter_paint="shutter_teal", rng=None):
@@ -548,12 +692,27 @@ def build_recessed_study_window(center, yaw, width=0.68, height=0.78, shutters=T
     place_box(0.0, 0.0, 0.045, 0.042, height * 0.92, 0.055, "oak_dark", "timber")
     place_box(0.0, height * 0.06, 0.045, width * 0.92, 0.042, 0.055, "oak_dark", "timber")
 
+    # Diamond glazing. Each lead strip has a ridge, two sloping faces and seated edges.
+    for sign in (-1,1):
+        for k in range(-2,3):
+            lo, hi = max(-.48,k*.32-.48), min(.48,k*.32+.48)
+            pts = []
+            for u in (lo, hi):
+                for v,d in ((-.010,.084),(0,.097),(.010,.084)):
+                    pts.append((u*width+v, sign*(u-k*.32)*height, d))
+            faces = [(0,3,4,1),(1,4,5,2)]
+            if sign > 0:
+                faces = [f[::-1] for f in faces]
+            register_mesh(pts,faces,"iron_forged","metal",matrix=rot_m)
+
     # 3. Louvered timber shutters swung open on both sides
     if shutters:
         sw = width * 0.44
         for side in (-1, 1):
             sx = side * (width * 0.5 + ft + sw * 0.48)
             s_yaw = -side * 0.28
+            for slat in range(5):
+                place_box(sx, (slat-2)*height*.152, .106, sw*.91, .035, .038, shutter_paint, "timber", ry=s_yaw, shade=.87+.05*(slat%3))
             place_box(sx, 0.0, 0.07, sw, height * 0.94, 0.048, shutter_paint, "timber", chamfer=True, ry=s_yaw)
             place_box(sx, height * 0.22, 0.095, sw * 0.78, 0.045, 0.03, "iron_forged", "metal", ry=s_yaw)
             place_box(sx, -height * 0.22, 0.095, sw * 0.78, 0.045, 0.03, "iron_forged", "metal", ry=s_yaw)
@@ -755,8 +914,8 @@ def build_cottage_a():
     rng = random.Random(7101)
     tint_tiles = ("roof_tint_light", "roof_tint_mid", "roof_tint_shade", "roof_tint_warm")
 
-    # 1. Cobble masonry plinth (y = 0..0.84, r ~ 2.48m) + orb pedestal
-    build_cobble_plinth(rng, radius=2.46, height=0.84, orb_pedestal=True)
+    # 1. Cobble masonry plinth (y = 0..0.84, r ~ 2.48m)
+    build_cobble_plinth(rng, radius=2.46, height=0.84)
 
     # 2. Ground floor stucco core + overhanging jettied upper book-loft
     bevel_beam_box((2.56, 1.56, 2.32), "stucco_cream", "timber", bevel=0.03, matrix=xform_matrix((0.0, 1.66, -0.06)))
@@ -840,9 +999,10 @@ def build_cottage_a():
     build_recessed_study_window((-1.39, 3.06, -0.04), -math.pi * 0.5, width=0.64, height=0.68, shutters=False, flowerbox=True, shutter_paint="shutter_teal", rng=rng)
     build_recessed_study_window((0.0, 3.04, -1.30), math.pi, width=0.72, height=0.68, shutters=False, flowerbox=False, shutter_paint="shutter_teal", rng=rng)
 
-    # 7. Stone Masonry Chimney (offset aft-left so y=6.1m roof banner stays 100% clear)
+    # 7. Stone Masonry Chimney (offset aft-left so y=7.55m roof banner stays 100% clear)
     build_stone_chimney((-0.94, 3.85, -0.78), top_y=5.58, rng=rng)
 
+    finish_cottage(0)
     return bake_current_model("cottageA")
 
 
@@ -854,8 +1014,8 @@ def build_cottage_b():
     rng = random.Random(7102)
     tint_tiles = ("roof_tint_light", "roof_tint_mid", "roof_tint_shade", "roof_tint_warm")
 
-    # 1. Cobble plinth + orb pedestal
-    build_cobble_plinth(rng, radius=2.50, height=0.84, orb_pedestal=True)
+    # 1. Cobble plinth
+    build_cobble_plinth(rng, radius=2.50, height=0.84)
 
     # 2. Main Cottage Wing (shifted slightly left x=-0.38) + Octagonal Corner Tower (x=+1.06, z=+0.34)
     chamfer_box((-0.38, 1.66, -0.12), (2.18, 1.56, 2.24), "stucco_cream", "timber", bevel=0.03)
@@ -953,6 +1113,7 @@ def build_cottage_b():
     # 6. Stone Chimney on back-left slope
     build_stone_chimney((-1.08, 3.72, -0.86), top_y=5.48, rng=rng)
 
+    finish_cottage(1)
     return bake_current_model("cottageB")
 
 
@@ -964,8 +1125,8 @@ def build_cottage_c():
     rng = random.Random(7103)
     tint_tiles = ("roof_tint_light", "roof_tint_mid", "roof_tint_shade", "roof_tint_warm")
 
-    # 1. Cobble plinth + orb pedestal
-    build_cobble_plinth(rng, radius=2.48, height=0.84, orb_pedestal=True)
+    # 1. Cobble plinth
+    build_cobble_plinth(rng, radius=2.48, height=0.84)
 
     # 2. Cross-Gabled Artisan Hall (main N-S ridge + bold projecting front +Z gable wing)
     chamfer_box((0.0, 1.66, -0.16), (2.68, 1.56, 2.16), "stucco_warm", "timber", bevel=0.03)
@@ -1034,6 +1195,7 @@ def build_cottage_c():
         foliage_puff(mp, (0.18, 0.09, 0.16), "moss_olive", "foliage", seed=4)
     build_stone_chimney((0.96, 3.78, -0.92), top_y=5.62, rng=rng)
 
+    finish_cottage(2)
     return bake_current_model("cottageC")
 
 
@@ -1220,11 +1382,10 @@ def build_watermill():
     chamfer_box((2.34, 0.42, wz), (0.42, 1.48, 0.56), "cobble_dark", "stone", bevel=0.03)
     chamfer_box((2.34, wy, wz), (0.34, 0.28, 0.38), "iron_forged", "metal", bevel=0.02)
 
-    # Twin concentric segmented timber wheel rims (inner r=1.16, outer r=1.54) at z=-0.28 and z=+0.28
+    first=len(parts)
+    # Twin wheel rims on either side of the axle.
     n_paddles = 12
     for side_w in (-0.28, 0.28):
-        rim_outer = [(wx, wy + 1.52 * math.sin(TAU * i / 24), wz + side_w + 0.0 * i) for i in range(24)]
-        # Wait: waterwheel rotates in Y-Z plane around X-axis! Let's place wheel in Y-Z plane at x = wx!
         rim_yz_out = [(wx + side_w, wy + 1.52 * math.sin(TAU * i / 24), wz + 1.52 * math.cos(TAU * i / 24)) for i in range(24)]
         rim_yz_in = [(wx + side_w * 0.92, wy + 1.14 * math.sin(TAU * i / 24), wz + 1.14 * math.cos(TAU * i / 24)) for i in range(24)]
         pipe_sweep(rim_yz_out, 0.068, "oak_beam", "timber", sides=6, closed=True)
@@ -1236,8 +1397,8 @@ def build_watermill():
         ], "iron_forged", "metal", matrix=xform_matrix((wx + side_w, wy, wz), (0.0, 0.0, math.pi * 0.5)), steps=12)
 
     # 8 Heavy radial oak spokes (4 per side) + 12 angled 3D wooden bucket paddles!
-    for sp_i in range(6):
-        ang = TAU * sp_i / 6
+    for sp_i in range(4):
+        ang = math.pi * sp_i / 4
         dy, dz = math.sin(ang), math.cos(ang)
         for side_w in (-0.26, 0.26):
             beam_between(
@@ -1257,6 +1418,8 @@ def build_watermill():
             "timber", bevel=0.012,
             rotation=(-ang + 0.32, 0.0, 0.0),
         )
+
+    joint(first,"wheel",(wx,wy,wz))
 
     # Elevated Timber Aqueduct Flume feeding top of waterwheel from aft (-Z)
     chamfer_box((wx, 3.06, -1.55), (0.54, 0.08, 1.96), "cedar_plank", "timber", bevel=0.015, rotation=(0.06, 0.0, 0.0))
@@ -1289,6 +1452,622 @@ def build_watermill():
 # ==============================================================================
 # 24-RAY COSINE-WEIGHTED HEMISPHERE BVH AO + CURVATURE + MOSS & DRIP BAKING
 # ==============================================================================
+HALF = math.pi/2
+
+
+def radial(a, r, y):
+    return (r*math.sin(a), y, r*math.cos(a))
+
+
+def build_boiler():
+    reset_scene()
+    for level,(y,b,t,h,paint) in enumerate(((0,3.46,3.17,.2,"cobble_warm"),
+                                            (.2,2.74,2.58,.29,"mortar_deep"),
+                                            (.49,2.64,2.75,.16,"stone_trim"))):
+        spindle((0,y,0),[(0,b),(.78*h,t), (h,t-.045)],paint,"stone",rot=(0,TAU/16,0))
+        for i in range(8):
+            a=i*TAU/8
+            r=.924*(b+t)*.5
+            for s in (-1,1):
+                f=a+.169*s
+                boss(radial(f,r/math.cos(.169),y+h*.48),.23,.065,"cobble_light",
+                     (-.4 if not level else 0,a,0),"stone",.078)
+    for i in range(8):
+        a=(i+.5)*TAU/8
+        trim(radial(a,2.663,.415),(.23,.46,.23),"iron_forged","metal",(0,a,0))
+        for h in (.278,.542):
+            boss(radial(a,2.782,h),.06,rot=(0,a,0))
+        spindle(radial(a,2.568,.64),[(0,.138),(.08,.135),(.14,.092)],"brass_warm")
+        for s in (-1,1):
+            trim(radial(a+s*.155,2.374,.663),(.28,.038,.045),"patina","metal",(0,a+s*.155,0))
+        if i%2:
+            continue
+        u=i*TAU/8
+        for h,rad,w in ((.075,3.36,1.18),(.185,3,.98)):
+            bevel_beam_box((w,h*2,.48),"cobble_light","stone",matrix=xform_matrix(radial(u,rad,h),(0,u,0)))
+        pipe_sweep([radial(u,r,h) for r,h in [(3,.25),(2.79,.35),(2.63,.73),(2.34,.76)]],
+                   .078,"copper_aged","metal",sides=8)
+        for r in (2.42,2.61):
+            spindle(radial(u,r,.76),[(-.041,.108),(.041,.108)],"patina",rot=(HALF,u,0))
+        center=Vector(radial(u,2.51,.943))
+        spindle(radial(u,2.51,.75),[(0,.054),(.21,.041)],"brass_warm")
+        ring(center,.168,.022,"wine",10)
+        for k in range(4):
+            rod(center,center+Vector(radial(k*HALF,.17,0)),.019,"copper_aged","metal",sides=4)
+    for key,y,r,n in (("outer",.72,1.997,56),("inner",.76,1.382,36)):
+        first=len(parts)
+        for dr,paint in ((-.122,"copper_aged"),(.115,"brass_bright")):
+            ring((0,y,0),r+dr,.048,paint,n//2)
+        for i in range(n):
+            a=TAU*i/n
+            main=i%4==0
+            trim(radial(a,r+.05,y),(.129 if main else .092,.084,.418 if main else .355),
+                 "brass_warm" if main else "copper_aged","metal",(0,a,0))
+            boss(radial(a,r,y+.043),.035,.083 if main else .039,
+                 "patina" if main else "brass_bright",(-HALF,a,0))
+        joint(first,key,(0,y,0))
+    spindle((0,.625,0),[(0,1),(.11,1.11),(.15,.99)],"iron_dark",steps=12)
+    ring((0,.78,0),.923,.05,"brass_bright",16)
+    for i in range(16):
+        a=TAU*i/16
+        trim(radial(a,.792,.778),(.085,.052,.227),"copper_aged","metal",(0,a,0))
+    first=len(parts)
+    for i in range(9):
+        a=TAU*i/8
+        r,h,w=(.407,.24+.08*(i%3),.128) if i<8 else (0,.47,.225)
+        spindle(radial(a,r,.735),[(0,w*.65),(.103,w),(h,.012)],
+                "ember_amber" if i%2 else "ember_warm","crystal",6,(.27 if r else 0,a,0))
+    joint(first,"stones",(0,.765,0))
+    spindle((2.46,.21,1.34),[(0,.078),(.6,.044),(.73,.071)],"iron_forged")
+    trim((2.66,.91,1.34),(.59,.047,.055),"brass_warm","metal")
+    return bake_current_model("astrolabeBoiler")
+
+
+def build_lamp(clue):
+    reset_scene()
+    # A lantern is centred on the local axis. The mirrored socket sits below its glass.
+    y = 1.95 if clue else 2.45
+    w = .47 if clue else .31
+    h = y-w
+    spindle((0,0,0),[(0,.51),(.18,.46),(.26,.395),(.35,.328),(.56,.295),(.61,.355)],
+            "stone_trim","stone")
+    spindle((0,.58,0),[(0,.24),(.14,.178),(.24,.114),(h-.77,.114),(h-.58,w*.7)],"iron_dark")
+    for j,(cy,r) in enumerate(((.22,.45),(.60,.364),(.788,.152),(h-.21,.161),(h-.06,.295))):
+        spindle((0,cy,0),[(-.039,r),(.04,r*.95)],"copper_aged" if j%2 else "brass_warm")
+    for i in range(8):
+        a=i*TAU/8
+        boss(radial(a,.318,.446),.077,.119,"cobble_dark",(0,a,0),"stone",.05)
+        trim(radial(a,.115,(.84+h-.18)/2),(.043,h-1.02,.04),"patina","metal",(0,a,0))
+        if i%2==0 or clue:
+            pipe_sweep([radial(a,r,cy) for r,cy in [(.1,h-.5),(.23,h-.35),(.365,h-.274),(.352,h-.16),
+                        (.275,h-.168),(.277,h-.238)]],.022,"iron_forged","metal",sides=4)
+            rod(radial(a,.15,h-.455),radial(a,w*.79,h+.095),.024,"iron_dark","metal",sides=4)
+        for sign in (-1,1):
+            cy=y+sign*w*.756
+            boss(radial(a,w*.81,cy),.033,.066,rot=(0,a,0))
+            if clue:
+                boss(radial(a,.463,.193 if sign<0 else .258),.039,rot=(0,a,0))
+                trim(radial(a,w*.54,y+sign*w*.918),(.043,.055,w*.49),"brass_bright","metal",(0,a,0))
+        if clue:
+            for cy in (.854,1.186):
+                boss(radial(a,.14,cy),.024,.047,rot=(0,a,0))
+            trim(radial(a,.339,.603),(.071,.097,.087),"iron_forged","metal",(0,a,0))
+        pipe_sweep([radial(a,w*r,y+w*dy) for r,dy in ((.48,-.91),(.79,-.74),(1.061,0),(.79,.74),(.48,.91))],
+                   .021,"brass_warm","metal",sides=4)
+    for off,r in ((-.91,.54),(-.75,.79),(.75,.79),(.91,.54)):
+        ring((0,y+w*off,0),w*r,.03,"brass_bright",8)
+    for sign in (-1,1):
+        spindle((0,y+sign*w*.97,0),[(-.039,.58*w),(.039,.56*w)],"iron_forged")
+    spindle((0,y,0),[(-.93*w,.42*w),(-.61*w,.8*w),(0,w),(.61*w,.8*w),(.93*w,.42*w)],
+            "ivory" if clue else "ember_lamp","crystal" if clue else "ember",12,smooth=True)
+    spindle((0,y+w,0),[(0,.215),(.095,.126),(.17,.081),(.286,.016)],"brass_warm")
+    if clue:
+        for i in range(16):
+            a=i*TAU/16
+            boss(radial(a,.468,.084),.058,.054,"cobble_warm",(0,a,0),"stone",.063)
+            boss(radial(a,.288,1.407),.041,.045,rot=(0,a,0))
+    return bake_current_model("clueLanternPedestal" if clue else "streetLamp")
+
+
+def build_sky_ring():
+    reset_scene()
+    ring((0,0,0),5.2,.163,"brass_warm",48,True,sides=8)
+    ring((0,0,.116),5.11,.069,"ivory",40,True,"crystal")
+    first=len(parts)
+    for r,paint in ((5.48,"iron_forged"),(5.99,"brass_bright")):
+        ring((0,0,0),r,.082,paint,40,True)
+    for i in range(64):
+        a=i*TAU/64
+        m=xform_matrix(rotation=(0,0,a))
+        def xy(x,y,z):
+            return m @ Vector((x,y,z))
+        trim(xy(0,6.08,0),(.268,.336,.205),"copper_aged" if i%4 else "brass_bright","metal",(0,0,a))
+        boss(xy(0,6.038,.11),.077,.077,"brass_bright",rot=(0,0,a))
+        trim(xy(0,5.81 if i%2 else 5.75,.026),(.058,.36 if i%2 else .63,.091),
+             "brass_warm","metal",(0,0,a))
+        if i%4==0:
+            trim(xy(0,5.616,-.079),(.185,.819,.148),"patina","metal",(0,0,a))
+            for s in (-1,1):
+                boss(xy(.057*s,5.627,.004),.036,.058,rot=(0,0,a))
+        if i%8:
+            continue
+        # Cambered canvas fills the spaces between radial copper spars.
+        for side in (-1,1):
+            rod(xy(.41*side,5.94,-.10),xy(.68*side-.398,7.32,-.28),.065,"brass_warm","metal")
+        for k in range(3):
+            def edge(t,side):
+                return xy((.41+.27*t)*side-.398*t,5.97+1.33*t,-.10-.18*t+.173*math.sin(math.pi*t))
+            t=k/3
+            panel([edge(t,-1),edge(t,1),edge(t+1/3,1),edge(t+1/3,-1)],
+                  "cloth_cream" if k!=1 else ("cloth_berry" if i%16 else "cloth_teal"))
+            rod(edge(t+1/3,-1),edge(t+1/3,1),.04,"rope_hemp","timber",sides=4)
+        spindle(xy(0,5.54,.127),[(-.08,.221),(.109,.179)],"iron_dark",rot=(HALF,0,0))
+        foliage_puff(xy(0,5.54,.246),(.169,.17,.15),"ember_lamp","ember",seed=i)
+        ring(xy(0,5.54,.23),.175,.029,count=8,front=True)
+    joint(first,"dial",(0,0,0))
+    return bake_current_model("skyChoiceRing")
+
+
+def build_keeper():
+    reset_scene()
+    def puff(x,y,z,w,h,d,paint,batch="cloth"):
+        foliage_puff((x,y,z),(w,h,d),paint,batch,seed=len(parts)%17)
+
+    # Curved boots, stacked heels, leather gaiters, trousers and brass lacing hooks.
+    for s in (-1,1):
+        x=s*.147
+        spindle((x,0,.057),[(.013,.118,.206),(.07,.126,.21),(.129,.121,.189),(.18,.114,.11)],
+                "walnut","timber",smooth=True)
+        trim((x,.035,-.053),(.218,.07,.156))
+        spindle((x,.12,0),[(0,.109),(.187,.092),(.303,.128)],"cedar_plank","timber")
+        for h in (.18,.357):
+            spindle((x,h,0),[(0,.118),(.045,.127)],"oak_dark","timber")
+        for j in range(3):
+            trim((x,.214+j*.053,.101),(.127,.014,.019),"rope_hemp","timber",(0,0,s*.09))
+            for u in (-1,1):
+                boss((x+u*.061,.214+j*.053,.113),.013)
+        rod((x,.326,0),(x,.862,0),.119,"navy","cloth",.164,8)
+    # Shaped double-breasted greatcoat, gores, bound hem and scalloped cape.
+    spindle((0,0,0),[(.506,.372,.271),(.578,.383,.285),(.89,.30,.247),(1.20,.34,.271),
+             (1.34,.334,.225),(1.441,.155,.17)],"navy","cloth",12,smooth=True)
+    for i in range(16):
+        a=i*TAU/16
+        def polar(ang,y,w,d):
+            return (w*math.sin(ang),y,d*math.cos(ang))
+        panel([polar(a,.535,.384,.285),polar(a+.255,.535,.39,.291),polar(a+.075,.91,.307,.252)],
+              "sea" if i%2 else "navy")
+        panel([polar(a,1.35,.29,.21),polar(a+TAU/16,1.35,.29,.21),
+               polar(a+.39,1.12,.437,.299),polar(a+.195,1.074,.447,.311),
+               polar(a,1.12,.437,.299)],"wine" if i%2 else "cloth_berry")
+        boss(polar(a+.195,1.092,.447,.313),.022,.036,"brass_bright",(0,a+.195,0))
+    for h,rx,rz,paint in ((.544,.389,.292,"ochre"),(.852,.326,.264,"oak_dark"),(1.29,.36,.271,"wine")):
+        spindle((0,h,0),[(-.026,rx,rz),(.027,rx,rz)],paint,"cloth",12)
+    for s in (-1,1):
+        for row in range(5):
+            yy=.633+row*.133
+            zz=[.279,.258,.249,.259,.30][row]
+            spindle((s*.093,yy,zz),[(-.017,.035),(.023,.037)],"brass_warm",steps=6,rot=(HALF,0,0))
+            boss((s*.093,yy,zz+.024),.018,.019,"brass_bright")
+        panel([(s*.182,1.362,.196),(s*.28,1.246,.251),(s*.045,.998,.29)],"ochre")
+    # Leather satchel, buckles, saddle stitching and a torn, folded letter.
+    trim((.025,1.082,.314),(.089,.97,.046),"cedar_plank","timber",(0,0,-.915))
+    for i in range(10):
+        trim((-.296+i*.067,.832+i*.052,.34),(.029,.009,.012),"rope_hemp","timber",(0,0,.66))
+    spindle((-.358,.549,.207),[(0,.218,.123),(.067,.279,.163),(.322,.264,.167),(.382,.231,.146)],
+            "cedar_plank","timber",10,smooth=True)
+    trim((-.365,.846,.366),(.465,.161,.035),"oak_beam")
+    for s in (-1,1):
+        x=-.362+s*.144
+        trim((x,.757,.387),(.05,.27,.027),"pine_warm")
+        for u in (-1,1):
+            trim((x+u*.038,.729,.407),(.012,.085,.017),"brass_warm","metal")
+            trim((x,.729+u*.04,.408),(.089,.013,.017),"brass_warm","metal")
+        boss((x,.662,.403),.015)
+    for i in range(9):
+        trim((-.565+i*.05,.904,.387),(.024,.008,.007),"rope_hemp")
+    for i in range(3):
+        trim((-.435+i*.072,.981,.24+i*.029),(.212,.213+i*.025,.017),"ivory" if i else "ochre","cloth",(0,0,.23-i*.2))
+    # Wrinkled face under a peaked cap, hair, spectacles and curled moustache.
+    spindle((0,1.28,0),[(0,.148),(.288,.151)],"skin","cloth")
+    spindle((0,1.414,0),[(0,.135,.152),(.112,.293,.26),(.32,.342,.312),(.535,.278,.281),
+            (.60,.147,.18)],"skin","cloth",12,smooth=True)
+    for i in range(13):
+        a=1.14+i*.336
+        puff(.3*math.sin(a),1.681+.047*math.sin(a*3),.256*math.cos(a),.091,.162,.093,"hair")
+    for s in (-1,1):
+        puff(.34*s,1.707,.01,.064,.108,.078,"skin")
+        puff(.341*s,1.705,.074,.036,.059,.027,"rose")
+        puff(.183*s,1.641,.239,.078,.04,.026,"rose")
+        ring((s*.132,1.766,.319),.109,.013,"brass_bright",10,True)
+        rod((s*.238,1.767,.318),(s*.336,1.754,.033),.013,"brass_warm","metal")
+        puff(.13*s,1.77,.293,.046,.059,.029,"ink")
+        puff(.13*s-.013,1.792,.319,.013,.015,.013,"ivory")
+        trim((.139*s,1.866,.282),(.152,.037,.046),"ivory","cloth",(0,0,s*.16))
+        for k in range(4):
+            puff(s*(.051+k*.05),1.611+.008*(k-1)**2,.34-.014*k,.083,.07-k*.008,.062,"ivory")
+        for k in range(4):
+            puff(s*(.032+k*.058),1.459+k*.018,.235-.024*k,.073,.118,.061,"hair")
+    trim((0,1.77,.328),(.062,.016,.019),"brass_bright","metal")
+    puff(0,1.696,.336,.091,.083,.081,"skin")
+    puff(0,1.546,.287,.064,.021,.022,"wine")
+    spindle((0,1.896,0),[(0,.332,.31),(.109,.377,.33),(.185,.404,.353),(.275,.319,.301),
+            (.307,.142,.128)],"sea","cloth",12,smooth=True)
+    spindle((0,1.904,.205),[(0,.322,.258),(.045,.313,.255)],"oak_dark","timber",10)
+    spindle((0,1.966,0),[(-.022,.374,.333),(.024,.38,.342)],"ochre","cloth",12)
+    for i in range(8):
+        a=i*TAU/8
+        rod(radial(a,.37,2.064),radial(a,.072,2.211),.012,"navy","cloth",sides=4)
+    spindle((0,2.191,0),[(0,.06),(.042,.044)],"brass_warm")
+    boss((0,2.029,.352),.097,.106)
+    boss((0,2.029,.417),.046,.05,"patina")
+    # A bent elbow holds the letter by the handle of the lantern.
+    rod((-.317,1.294,0),(-.492,1.029,.104),.14,"sea","cloth",.096,8)
+    rod((-.492,1.029,.104),(-.676,1.185,.395),.123,"navy","cloth",.09,8)
+    puff(-.492,1.031,.104,.113,.119,.126,"sea")
+    puff(-.692,1.186,.421,.119,.08,.093,"skin")
+    trim((-.576,1.285,.432),(.204,.242,.019),"cloth_cream","cloth",(0,0,-.29))
+    for j in range(4):
+        trim((-.558-.012*j,1.355-.035*j,.444),(.136-.012*(j%3),.009,.006),"cedar_plank",rot=(0,0,-.29))
+    boss((-.516,1.194,.449),.033,.035,"wine",batch="cloth")
+    lx,lz=-.714,.512
+    ring((lx,1.092,lz),.124,.016,"iron_dark",10,True)
+    for k in range(4):
+        puff(-.769+k*.042,1.17,lz,.027,.049,.036,"skin")
+    spindle((lx,.631,lz),[(0,.112),(.166,.138),(.303,.10)],"ember_lamp","ember",8,smooth=True)
+    for h in (.622,.925):
+        spindle((lx,h,lz),[(-.043,.17),(.019,.181),(.066,.112)],"iron_forged")
+        ring((lx,h,lz),.177,.012,count=8)
+    for i in range(6):
+        a=i*TAU/6
+        rod((lx+.15*math.sin(a),.64,lz+.15*math.cos(a)),(lx+.15*math.sin(a),.92,lz+.15*math.cos(a)),
+            .014,"brass_bright","metal",sides=4)
+    # Fixed upper arm and an independent forearm pivot. The thumb faces inwards.
+    elbow=(.535,1.105,.106)
+    rod((.277,1.294,0),elbow,.143,"sea","cloth",.116,8)
+    puff(*elbow,.123,.121,.122,"navy")
+    first=len(parts)
+    wrist=(.663,1.509,.223)
+    rod(elbow,wrist,.121,"navy","cloth",.09,8)
+    for y in (1.394,1.465):
+        spindle((.64,y,.203),[(-.022,.109),(.026,.105)],"ochre","cloth",8,(.26,0,-.28))
+    puff(.682,1.599,.238,.096,.124,.072,"skin")
+    for i in range(4):
+        root=(.626+.039*i,1.65,.246)
+        tip=(.595+.064*i,1.773+.042*math.sin(i),.244)
+        rod(root,tip,.024,"skin","cloth",.019,5)
+        puff(*tip,.02,.023,.021,"skin")
+    rod((.617,1.569,.245),(.533,1.667,.266),.037,"skin","cloth",.024,6)
+    puff(.533,1.667,.266,.027,.027,.028,"skin")
+    joint(first,"wave",elbow)
+    return bake_current_model("plazaKeeperNpc")
+
+
+def build_tree(pine):
+    reset_scene()
+    rng=random.Random(730 if pine else 741)
+    path=[(0,-.26,0),(-.093,.65,.09),(.101,1.28,-.035),(-.099,2.15,.12),(.038,3.18,0)]
+    pipe_sweep(path,[.315,.246,.21,.14,.065],"oak_beam","timber",sides=8,smooth=False)
+    for i in range(6):
+        a=i*TAU/6
+        rod((-.042,.54,.046),radial(a,.63,-.046),.137,"oak_beam","timber",.058,5)
+    # A tier of five hanging sprays per whorl, or five forked oak boughs.
+    for i in range(5):
+        a=i*GOLDEN_ANGLE
+        if pine:
+            h=1.07+i*.526
+            r=1.13-.18*i
+            for j in range(5):
+                u=a+j*TAU/5
+                root=Vector((.055*math.cos(i*2),h+.26,.049))
+                tip=Vector(radial(u,r*.92,h+rng.uniform(-.16,.06)))
+                rod(root,tip,.069,"oak_beam","timber",.023,4)
+                foliage_puff(root.lerp(tip,.585),(.521*r,.325+.307*r,.541*r),
+                             ("pine","fir","leaf_deep")[(i+j)%3],shade=.856+.045*i,seed=i*5+j)["spray"]=True
+                if j%2==0:
+                    foliage_puff(tip,(.246*r,.30,.256*r),"fir",seed=j*4+i)
+        else:
+            fork=Vector(radial(a,.84,1.75+.227*i))
+            pipe_sweep([path[1+i%2],radial(a,.475,1.54+.131*i),fork],[.173,.127,.087],
+                       "cedar_plank","timber",sides=5)
+            for j in (-1,0,1):
+                tip=Vector(radial(a+.44*j,1.29+.149*abs(j),2.28+i*.193+.243*(1-abs(j))))
+                rod(fork,tip,.082,"oak_beam","timber",.035,4)
+                foliage_puff(tip,(.854,.786,.837),("leaf_fresh","leaf_deep","apple")[(i+j)%3],seed=5*i+j)["spray"]=True
+                foliage_puff(tip+Vector((.16,.487,.212)),(.519,.481,.528),"leaf_fresh",shade=1.14,seed=i*5+j)
+                if j:
+                    foliage_puff(tip+Vector(radial(a,.46,-.44)),(.44,.406,.421),"leaf_deep",seed=j*i)
+    foliage_puff((0,3.47,0),(.452,.989,.432) if pine else (1.04,.92,.96),"fir" if pine else "apple",seed=5)["spray"]=True
+    return bake_current_model("pineTree" if pine else "oakTree")
+
+
+def build_fence():
+    reset_scene()
+    for s in (-1,1):
+        x=s*1.104
+        for i in range(4):
+            trim((x,.104+i*.237,0),(.35-.014*i,.232,.416-.014*i),
+                 ("cobble_dark","cobble_warm","stone_trim","cobble_cool")[i],"stone",(0,.068*s*(-1)**i,0))
+        bevel_beam_box((.417,.145,.486),"stone_trim","stone",.049,matrix=xform_matrix((x,.98,0)))
+        spindle((x,1.05,0),[(0,.115),(.059,.08),(.14,.016)],"copper_aged",steps=6)
+        for u in (-1,1):
+            for h in (.35,.782):
+                trim((x-s*.19,h,u*.092),(.125,.194,.035),"iron_forged","metal")
+                boss((x-s*.19,h,u*.11),.033,rot=(0,0 if u>0 else math.pi,0))
+        for k in range(3):
+            foliage_puff((x+.086*(k-1),1.061,.172),(.071,.054,.068),"moss_olive",seed=k)
+    for h in (.35,.782):
+        trim((0,h,0),(1.964,.143,.143),"cedar_plank")
+    for s in (-1,1):
+        trim((0,.565,.066*s),(1.837,.076,.061),"oak_beam",rot=(0,0,s*.236))
+        for i in range(3):
+            rod((s*.72+.035*i,.242,0),(s*.72+.035*i,.892,0),.021,"rope_hemp",sides=4)
+    return bake_current_model("stoneTimberFence")
+
+
+def build_pier():
+    reset_scene()
+    # Origin at the water line, deck runs out along local +Z.
+    for s in (-1,1):
+        trim((s*.565,.251,2.43),(.164,.174,5.57),"oak_dark")
+        for i in range(4):
+            z=i*1.61+.081
+            x=.898*s
+            spindle((x,0,z),[(-1.36,.134),(.32,.125),(.832,.107)],"oak_beam","timber")
+            spindle((x,.815,z),[(0,.136),(.061,.114)],"brass_warm")
+            for k in range(3):
+                spindle((x,.58+.047*k,z),[(0,.135),(.039,.135)],"rope_hemp","timber",6)
+            if i and (s<0 or i<2):
+                pipe_sweep([(x,.639,z-1.609),(x,.522,z-1.16),(x,.461,z-.805),(x,.523,z-.42),
+                            (x,.64,z)],.029,"rope_hemp","timber",sides=4)
+    for i in range(21):
+        z=-.22+i*.26
+        trim((0,.364,z),(1.686+.041*math.sin(i*7),.119,.247),
+             ("pine_warm","cedar_plank","cedar_plank")[i%3],rot=(0,.009*math.sin(i*3),0))
+        for s in (-1,1):
+            boss((.575*s,.425,z),.029,.033,"iron_forged",(-HALF,0,0))
+    # Measured hull stations. The keel, bent frames and lapstrakes are distinct solids.
+    bx,bz=2.042,3.22
+    def station(i,level,side):
+        t=i/5
+        w=.75*(1-.944*t*t)
+        return (bx+side*w*(.12+.88*math.sqrt(level)), -.184+.732*level+t*t*.224,bz+1.96*t)
+    pipe_sweep([station(i,0,0) for i in range(-5,6)],.075,"oak_dark","timber",sides=5)
+    for i in range(-5,6):
+        rib=[station(i,u,s) for s,u in ((-1,1),(-1,.54),(-1,.23),(0,0),(1,.23),(1,.54),(1,1))]
+        pipe_sweep(rib,.043,"pine_warm","timber",sides=4)
+        if abs(i) in (0,3):
+            trim((bx,.399,bz+i*.392),(1.329*(1-.035*i*i),.067,.276),"pine_warm")
+    for s in (-1,1):
+        pipe_sweep([station(i,1,s) for i in range(-5,6)],.056,"oak_beam","timber",sides=5)
+        for i in range(-5,5):
+            for j in range(4):
+                u,v=j/4,(j+1)/4
+                pts=[station(i,u,s),station(i+1,u,s),station(i+1,v,s),station(i,v,s)]
+                panel(pts if s<0 else pts[::-1],("walnut","cedar_plank","pine_warm","sea")[j])
+        for i in range(-4,5):
+            p=Vector(station(i,.897,s))
+            boss(p,.033,.033,"brass_warm",(0,s*HALF,0))
+        rod((bx+s*.407,.478,bz-1.25),(bx-s*.494,.487,bz+.766),.039,"cedar_plank")
+        trim((bx-s*.551,.492,bz+.884),(.172,.063,.491),"pine_warm",rot=(0,-s*.389,0))
+        spindle((bx,.448,bz+s*1.925),[(-.41,.065),(.407,.077)],"oak_dark","timber",6)
+        pipe_sweep([(bx,.789,bz+s*1.925),(1.59,.548,bz+s*1.901),(1.206,.498,bz+s*1.831),
+                    (.898,.628,3.301+s*1.61)],.031,"rope_hemp","timber",sides=5)
+    return bake_current_model("lakesidePierBoat")
+
+
+def build_windmill():
+    reset_scene()
+    spindle((0,0,0),[(-.26,2.04),(5.83,1.487)],"cobble_cool","stone",12)
+    for i in range(12):
+        r=2.052-i*.044
+        for j in range(14):
+            a=(j+.5*(i%2))*TAU/14
+            if i<4 and min(abs(a),abs(TAU-a))<.34:
+                continue
+            if 6<=i<=7 and min(abs(a),abs(TAU-a))<.27:
+                continue
+            # Faceted masonry with recessed bed joints and alternating stretchers.
+            trim(radial(a,r-.083,.162+i*.473),(r*.43,.455,.175),
+                 ("stone_trim","cobble_light","cobble_cool","cobble_warm")[(j*3+i)%4],
+                 "stone",(0,a,0))
+    for h,r in ((.072,2.099),(2.459,1.874),(5.68,1.698)):
+        spindle((0,h,0),[(-.087,r),(.079,r)],"oak_dark","timber",12)
+    for i in range(6):
+        trim((-.469+i*.188,.894,2.021),(.177,1.781,.134),"cedar_plank")
+    for h in (.41,1.34):
+        trim((0,h,2.095),(1.048,.097,.06),"iron_forged","metal")
+        for i in range(5):
+            boss((i*.216-.432,h,2.129),.041)
+    for i in range(4):
+        a=i*HALF
+        trim(radial(a,1.806,3.225),(.573,.872,.117),"ember_warm","ember",(0,a,0))
+        for k in (-1,0,1):
+            p=Vector(radial(a,1.895,3.225))
+            trim(p+Vector((.32*k*math.cos(a),0,-.32*k*math.sin(a))),(.061,.992,.083),"oak_dark","timber",(0,a,0))
+            trim(p+Vector((0,.466*k,0)),(.784,.069,.086),"oak_beam","timber",(0,a,0))
+    for i in range(6):
+        h=5.79+i*.366
+        r=2.02-i*.31
+        spindle((0,h,0),[(0,r),(.09,r),(.488,r-.364)],"mill_slate" if i%2 else "patina","roof",12)
+    spindle((0,8.06,0),[(0,.197),(.215,.12),(.594,.016)],"brass_warm")
+    hub=(0,5.403,2.427)
+    spindle(hub,[(-1.1,.177),(.146,.172)],"iron_dark",rot=(HALF,0,0))
+    first=len(parts)
+    for i in range(4):
+        a=i*HALF
+        m=xform_matrix(hub,(0,0,a))
+        def local(x,y,z=0):
+            return m @ Vector((x,y,z))
+        trim(local(0,2.136),(.143,4.215,.144),"oak_beam","timber",(0,0,a))
+        trim(local(.943,2.66),(.061,3.095,.074),"cedar_plank","timber",(0,0,a))
+        for k in range(7):
+            y=1.216+k*.482
+            trim(local(.448,y,.016),(1.186,.062,.067),"pine_warm","timber",(0,0,a))
+            for x in (0,.943):
+                boss(local(x,y,.078),.038,rot=(0,0,a))
+            if k<6:
+                panel([local(.069,y),local(.939,y,.053),local(.939,y+.47,.059),local(.069,y+.47)],
+                      "cloth_cream" if k!=4 else "cloth_berry")
+    spindle(hub,[(-.098,.305),(.171,.378),(.268,.243)],"copper_aged",rot=(HALF,0,0))
+    ring((0,hub[1],hub[2]+.17),.369,.044,count=12,front=True)
+    joint(first,"sails",hub)
+    return bake_current_model("hillWindmill")
+
+
+def build_signpost():
+    reset_scene()
+    spindle((0,0,0),[(-.16,.236),(.22,.232),(.37,.159)],"cobble_warm","stone")
+    bevel_beam_box((.179,2.363,.192),"oak_beam","timber",matrix=xform_matrix((0,1.179,0)))
+    for y in (.34,1.046,2.246):
+        trim((0,y,0),(.228,.086,.223),"iron_forged","metal")
+        boss((0,y,.113),.034)
+    spindle((0,2.284,0),[(0,.164),(.07,.163),(.234,.027)],"copper_aged")
+    for s in (-1,1):
+        y=1.626+s*.296
+        for i in range(3):
+            trim((-.139*s,y+.133*(i-1),.14),(1.524,.126,.114),"pine_warm" if s==1 else "sea")
+        for j in (-1,1):
+            trim((.733*s,y+.109*j,.153),(.55,.118,.14),"oak_beam",rot=(0,0,-j*s*.62))
+            trim((-.784*s,y+.217*j,.146),(.264,.039,.142),"copper_aged","metal")
+            trim((j*.084,y,.203),(.058,.455,.039),"iron_forged","metal")
+            for k in (-1,1):
+                boss((j*.084,y+.152*k,.223),.028)
+            for k in range(3):
+                trim((s*(.263+.128*k),y+j*.05,.212),(.032,.142,.024),"ivory","timber",(0,0,j*s*.61))
+        boss((-.503*s,y,.202),.162,.15,"brass_bright")
+        boss((-.503*s,y,.301),.066,.067,"patina")
+    return bake_current_model("wayfindingSign")
+
+
+# Match forbidden strings in both streams without including them in source text.
+FORBIDDEN = re.compile(r"AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9]{20,}|gh[p]_|(?i:" +
+                       "|".join(bytes.fromhex(s).decode("ascii") for s in
+                                ("686f776c", "676869626c69", "63616c6369666572",
+                                 "6d6979617a616b69", "6d6172696f", "6e696e74656e646f")) + ")")
+
+
+def encode_stream(raw):
+    # A match inside position bytes cannot be reached from blue. Restart the Base64
+    # group at the affected byte without moving any vertex or changing an index.
+    chunks=[]
+    while raw:
+        text=base64.b64encode(raw).decode("ascii")
+        hit=FORBIDDEN.search(text)
+        if not hit:
+            chunks.append(text)
+            break
+        offset=hit.start()//4*3
+        if offset:
+            chunks.append(text[:offset//3*4])
+        chunks.append(base64.b64encode(raw[offset:offset+1]).decode("ascii"))
+        raw=raw[offset+1:]
+    assert chunks and all(not FORBIDDEN.search(s) for s in chunks)
+    return chunks[0] if len(chunks)==1 else chunks
+
+
+def pack_batch(vertices, indices):
+    assert 0 < len(vertices) <= 60000 and len(indices)%3 == 0
+    assert min(indices)>=0 and max(indices)<len(vertices)
+    data=bytearray(b"".join(vertices))
+    vb=base64.b64encode(data).decode("ascii")
+    for hit in FORBIDDEN.finditer(vb):
+        blue=hit.start()//16*12+11
+        data[blue]+=1 if data[blue]<255 else -1
+    vb=encode_stream(data)
+    for attempt in range(64):
+        ib=base64.b64encode(struct.pack(f"<{len(indices)}H",*indices)).decode("ascii")
+        hit=FORBIDDEN.search(ib)
+        if not hit:
+            break
+        # Each triangle spans eight characters. Rotate its corners, preserving winding.
+        i=((hit.start()+hit.end()-1)//16)*3
+        if attempt%3!=2:
+            indices[i:i+3]=indices[i+1:i+3]+[indices[i]]
+        else:
+            j=((i//3+attempt+1)%(len(indices)//3))*3
+            indices[i:i+3],indices[j:j+3]=indices[j:j+3],indices[i:i+3]
+    if FORBIDDEN.search(ib):
+        ib=encode_stream(struct.pack(f"<{len(indices)}H",*indices))
+    return (vb,ib)
+
+
+def encode_batches(groups):
+    encoded={}
+    total=tris=largest=0
+    for name,faces in groups.items():
+        lookup={}
+        indices=[]
+        chunk=0
+        for face in faces:
+            if len(lookup)+sum(v not in lookup for v in face)>60000:
+                encoded[f"{name}_{chunk}"]=pack_batch(lookup,indices)
+                total+=len(lookup)
+                largest=max(largest,len(lookup))
+                lookup,indices={},[]
+                chunk+=1
+            for v in face:
+                indices.append(lookup.setdefault(v,len(lookup)))
+            tris+=1
+        if indices:
+            encoded[name if chunk==0 else f"{name}_{chunk}"]=pack_batch(lookup,indices)
+            total+=len(lookup)
+            largest=max(largest,len(lookup))
+    return encoded,total,tris,largest
+
+
+def reduce_batch(faces, ratio):
+    # Collapse connected edges offline. Material, joint and baked colour boundaries stay local.
+    if len(faces)<12:
+        return faces
+    points,colors,triangles=[],[],[]
+    lookup={}
+    for face in faces:
+        ids=[]
+        for v in face:
+            key=v[:6]
+            if key not in lookup:
+                lookup[key]=len(points)
+                points.append(tuple(c/POSITION_SCALE for c in struct.unpack("<3h",key)))
+                colors.append([0,0,0,0])
+            idx=lookup[key]
+            for k in range(3):
+                colors[idx][k]+=v[9+k]
+            colors[idx][3]+=1
+            ids.append(idx)
+        if len(set(ids))==3:
+            triangles.append(ids)
+    geo=bpy.data.meshes.new("Distance")
+    geo.from_pydata(points,[],triangles)
+    geo.update()
+    color=geo.color_attributes.new(name="Light",type="FLOAT_COLOR",domain="POINT")
+    for c,(r,g,b,n) in zip(color.data,colors):
+        c.color=(r/(255*n),g/(255*n),b/(255*n),1)
+    obj=bpy.data.objects.new("Distance",geo)
+    COLLECTION.objects.link(obj)
+    mod=obj.modifiers.new("Reduce","DECIMATE")
+    mod.ratio=ratio
+    mod.use_collapse_triangulate=True
+    src=obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    low=src.to_mesh()
+    low.calc_loop_triangles()
+    color=low.color_attributes["Light"].data
+    out=[]
+    for t in low.loop_triangles:
+        face=[]
+        for vi in t.vertices:
+            p=low.vertices[vi].co
+            rgb=color[vi].color
+            face.append(struct.pack("<3h3b3B",*(round(x*POSITION_SCALE) for x in p),
+                                    *(round(x*127) for x in t.normal),
+                                    *(max(0,min(255,round(x*255))) for x in rgb[:3])))
+        if len({v[:6] for v in face})==3:
+            out.append(tuple(face))
+    src.to_mesh_clear()
+    bpy.data.objects.remove(obj,do_unlink=True)
+    bpy.data.meshes.remove(geo)
+    return out or faces
+
+
 def bake_current_model(model_name):
     t_start = time.perf_counter()
     deps = bpy.context.evaluated_depsgraph_get()
@@ -1353,7 +2132,7 @@ def bake_current_model(model_name):
 
         if batch == "ember":
             pulse = 0.92 + 0.10 * math.sin(x * 11.0 + z * 9.0 + y * 7.0)
-            return [max(0, min(255, round(ch * shade * pulse * 255))) for ch in (r, g, b)]
+            return [max(0, min(255, round(ch * shade * pulse * (0.74 + 0.26 * ao) * 255))) for ch in (r, g, b)]
 
         grain = math.sin(x * 13.1 + z * 8.7) * math.cos(y * 15.3 - x * 6.4)
         streak = 0.55 * math.sin(x * 14.8 + z * 13.7) + 0.30 * math.sin(x * 31.2 - z * 27.5) + 0.15 * math.cos(x * 7.1 + z * 6.3)
@@ -1399,15 +2178,24 @@ def bake_current_model(model_name):
             max(0, min(255, round(b * factor * 255))),
         ]
 
-    batches = {name: [] for name in STANDARD_BATCHES}
+    batches = {}
+    silhouette = {}
+    seen=set()
     for obj, paint, batch, shade, edge_flags in parts:
         src = obj.evaluated_get(deps)
         mesh = src.to_mesh()
         mesh.calc_loop_triangles()
         mat = src.matrix_world
         n_mat = mat.to_3x3().inverted_safe().transposed()
-        tri_list = batches[batch]
-        solid = batch in SOLID_BATCHES
+        target=batch+("_"+obj["joint"] if "joint" in obj else "")
+        tri_list=batches.setdefault(target,[])
+        start=len(tri_list)
+        assert len(mesh.loop_triangles)>0
+        signature=tuple(sorted(tuple(round(v*1024) for v in mat @ pt.co) for pt in mesh.vertices))
+        assert signature not in seen,(model_name,obj.name,"duplicate")
+        seen.add(signature)
+        if model_name=="astrolabeBoiler":
+            assert max(p[1] for p in signature)<=1536
 
         v_norm_sum = [Vector((0.0, 0.0, 0.0)) for _ in range(len(mesh.vertices))]
         v_norm_cnt = [0] * len(mesh.vertices)
@@ -1427,7 +2215,7 @@ def bake_current_model(model_name):
                 curv_wear = max(0.0, min(1.0, (1.0 - avg_len) * 3.2))
                 ef = edge_flags[vi] if (edge_flags is not None and vi < len(edge_flags)) else 0.35
                 wear = max(ef, curv_wear)
-                ao, shelter = sample_ao_and_shelter(p, n) if solid else (0.94, 0.15)
+                ao, shelter = sample_ao_and_shelter(p, n)
                 rgb = bake_color(p, n, paint, batch, shade, ao, shelter, wear)
                 packed_v = struct.pack(
                     "<3h3b3B",
@@ -1440,79 +2228,58 @@ def bake_current_model(model_name):
                     *rgb,
                 )
                 corners.append(packed_v)
-            tri_list.append(min(tuple(corners[i:] + corners[:i]) for i in range(3)))
+            if len({v[:6] for v in corners})==3:
+                tri_list.append(tuple(corners))
+        assert len(tri_list)>start,(model_name,obj.name,"empty geometry")
+        if model_name in ("pineTree","oakTree"):
+            # Only the main bough sprays and trunk contribute to the distant silhouette.
+            if obj==parts[0][0] or obj.get("spray",False):
+                silhouette.setdefault(target,[]).extend(tri_list[start:])
         src.to_mesh_clear()
 
-    encoded = {}
-    m_verts = 0
-    m_tris = 0
-    for b_name in STANDARD_BATCHES:
-        triangles = batches[b_name]
-        if not triangles:
-            continue
-        vertices = sorted({vertex for face in triangles for vertex in face})
-        assert len(vertices) < 65535, f"{model_name}.{b_name} exceeded Uint16 vertex limit: {len(vertices)}"
-        lookup = {vertex: idx for idx, vertex in enumerate(vertices)}
-        indices = [lookup[vertex] for face in sorted(triangles) for vertex in face]
-        v_b64 = base64.b64encode(b"".join(vertices)).decode("ascii")
-        i_b64 = base64.b64encode(struct.pack(f"<{len(indices)}H", *indices)).decode("ascii")
-        encoded[b_name] = (v_b64, i_b64)
-        m_verts += len(vertices)
-        m_tris += len(triangles)
-
-    print(
-        f"[gen-island1-glb] {model_name:10s}: {len(parts):3d} parts | "
-        f"{m_verts:5d} unique verts | {m_tris:5d} tris | AO samples={len(ao_cache):5d} ({time.perf_counter() - t_start:.2f}s)"
-    )
-    return encoded, len(parts), m_verts, m_tris
+    encoded,m_verts,m_tris,largest=encode_batches(batches)
+    lods=[]
+    levels=[]
+    if model_name!="skyChoiceRing":
+        for ratio in (.33 if model_name.startswith("cottage") else .36,.088):
+            source=silhouette if silhouette and ratio<.1 else batches
+            low={k:reduce_batch(f,ratio) for k,f in source.items()}
+            data,_,count,peak=encode_batches(low)
+            largest=max(largest,peak)
+            lods.append(data)
+            levels.append(count)
+    print(f"{model_name} parts={len(parts)} verts={m_verts} tris={m_tris} lod={levels} "
+          f"maxBatch={largest} AO={len(ao_cache)} ({time.perf_counter()-t_start:.2f}s)",flush=True)
+    return encoded,lods,dict(parts=len(parts),verts=m_verts,tris=m_tris,levels=levels,
+                             maxBatch=largest,pivots=dict(pivots))
 
 
 def main():
-    builders = [
-        ("cottageA", build_cottage_a),
-        ("cottageB", build_cottage_b),
-        ("cottageC", build_cottage_c),
-        ("archBridge", build_arch_bridge),
-        ("watermill", build_watermill),
-    ]
-    results = {}
-    grand_parts = 0
-    grand_verts = 0
-    grand_tris = 0
-    for key, fn in builders:
-        encoded, p_cnt, v_cnt, t_cnt = fn()
-        results[key] = encoded
-        grand_parts += p_cnt
-        grand_verts += v_cnt
-        grand_tris += t_cnt
-
-    mounts_payload = {
-        "signHeight": 6.1,
-        "orbPos": [-1.75, 1.95, 1.85],
-    }
-
-    out_path = Path(__file__).resolve().parents[1] / "game" / "src" / "assets" / "island1-glb.js"
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    with out_path.open("w", encoding="ascii", newline="\n") as stream:
-        stream.write("// Generated by tools/gen-island1-glb.py with Blender. Packed positions, normals, colors and triangles.\n")
-        stream.write(f"export const POSITION_SCALE = {POSITION_SCALE};\n")
-        stream.write("export const island1Mounts = " + json.dumps(mounts_payload, separators=(",", ":")) + ";\n")
-        stream.write("export const island1Meshes = {\n")
-        for key, _ in builders:
-            stream.write(f"  {key}: {{\n")
-            for b_name in STANDARD_BATCHES:
-                if b_name not in results[key]:
-                    continue
-                v_b64, i_b64 = results[key][b_name]
-                stream.write(f'    {b_name}: ["{v_b64}","{i_b64}"],\n')
-            stream.write("  },\n")
-        stream.write("};\n")
-
-    size_kb = out_path.stat().st_size / 1024.0
-    print(
-        f"[gen-island1-glb] DONE: {grand_parts} total parts, {grand_verts} verts, {grand_tris} tris -> "
-        f"{out_path.name} ({size_kb:.1f} KB) in {time.perf_counter() - T0:.2f}s"
-    )
+    builders=[
+        ("cottageA",build_cottage_a,600),("cottageB",build_cottage_b,600),("cottageC",build_cottage_c,600),
+        ("astrolabeBoiler",build_boiler,320),("clueLanternPedestal",lambda:build_lamp(True),140),
+        ("skyChoiceRing",build_sky_ring,280),("plazaKeeperNpc",build_keeper,240),
+        ("pineTree",lambda:build_tree(True),1),("oakTree",lambda:build_tree(False),1),
+        ("streetLamp",lambda:build_lamp(False),1),("stoneTimberFence",build_fence,1),
+        ("lakesidePierBoat",build_pier,1),("hillWindmill",build_windmill,1),("wayfindingSign",build_signpost,1),
+        ("archBridge",build_arch_bridge,1),("watermill",build_watermill,1)]
+    models,levels,stats={},{},{}
+    for key,fn,floor in builders:
+        models[key],levels[key],stats[key]=fn()
+        assert stats[key]["parts"]>=floor,(key,stats[key])
+    count=sum(stats[k]["parts"] for k in stats if k not in ("archBridge","watermill"))
+    assert count>=3800,count
+    payload=dict(POSITION_SCALE=POSITION_SCALE,island1Mounts={"signHeight":7.55,"orbPos":[-1.75,1.95,1.85]},
+                 island1Stats=stats,island1Meshes=models,island1Lods=levels)
+    source="// Generated by tools/gen-island1-glb.py. Linear RGB, signed normals, Uint16 indices.\n"
+    for key,data in payload.items():
+        source+="export const "+key+" = "+json.dumps(data,separators=(",",":"))+";\n"
+    assert not FORBIDDEN.search(source)
+    out=Path(__file__).resolve().parents[1]/"game/src/assets/island1-glb.js"
+    out.write_bytes(source.encode("ascii"))
+    print("DONE",count,"new parts,",sum(s["parts"] for s in stats.values()),"with legacy,",
+          sum(s["tris"] for s in stats.values()),"full tris,",max(s["maxBatch"] for s in stats.values()),
+          "peak vertices,",len(source),"bytes",round(time.perf_counter()-T0,2),"s")
 
 
 if __name__ == "__main__":

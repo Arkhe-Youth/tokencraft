@@ -1,13 +1,14 @@
-// 蒸汽活字与星象观测工坊巨舰：铆接叠甲锅炉腹 + 三层半木构藏书阁 + 四联风琴排烟管 + 立体火灵咕嘟 + 重工四足 + 教学舱室
+// 蒸汽活字与星象观测工坊巨舰：铆接叠甲锅炉腹 + 三层半木构藏书阁 + 四联风琴排烟管 + 立体火灵咕嘟 + 重工六足 + 教学舱室
 import * as THREE from '../vendor/three/three.module.js';
 import { TOKEN_BY_ID, LAYERS } from './data.js';
 import {
   batchTrim, makeTextSprite, makeGlowSprite, glowTexture, retextSprite, makeContactShadow,
-  toonMaterial, makeStuccoTex, makeWoodTex, makeCopperTex, makeBalloonTex,
+  toonMaterial, makeStuccoTex, makeWoodTex, makeCopperTex,
 } from './helpers.js';
 import { createFx } from './fx.js';
 import { castleMeshes, castleMounts } from './assets/castle-glb.js';
 import { POSITION_SCALE as GUDU_POS_SCALE, guduMeshes } from './assets/gudu-flame-glb.js';
+import { POSITION_SCALE as CHARACTER_POS_SCALE, characterMeshes } from './assets/characters-organs-glb.js';
 
 export const CASTLE_SCALE = 0.66;
 export const FLOOR_BASE_Y = 8.10;
@@ -18,6 +19,8 @@ const CABINS = ['transformer', 'compass', 'ragAirship', 'rlvrCoil', 'mcpArms', '
 
 let hullParts;
 let guduGeos;
+const characterGeos = new Map();
+let machineryMat;
 let woodMaterials;
 const fallbackEnvByRenderer = new WeakMap();
 let fallbackEquirect;
@@ -111,7 +114,6 @@ function baseMaterials() {
     matIron: std(0x554f5d, { roughness: 0.45, metalness: 0.70, envMapIntensity: 1.18 }),
     matCopper: std(0xc9764a, { roughness: 0.34, metalness: 0.78, envMapIntensity: 1.28 }),
     matBrass: std(0xebb460, { map: copperMap, roughness: 0.27, metalness: 0.85, envMapIntensity: 1.38 }),
-    matLeather: std(0x7c4331, { roughness: 0.74, metalness: 0.08 }),
   };
   return woodMaterials;
 }
@@ -135,31 +137,8 @@ const HULL_MATERIAL_SPECS = {
 
 function getHullParts() {
   if (hullParts) return hullParts;
-  const decode = (str) => Uint8Array.from(atob(str), char => char.charCodeAt(0));
-  hullParts = Object.fromEntries(Object.entries(castleMeshes).map(([name, [packed, triangles]]) => {
-    const bytes = decode(packed);
-    const view = new DataView(bytes.buffer);
-    const positions = new Float32Array(bytes.length / 4);
-    const normals = new Int8Array(positions.length);
-    const colors = new Uint8Array(positions.length);
-    for (let offset = 0, i = 0; offset < bytes.length; offset += 12, i += 3) {
-      for (let axis = 0; axis < 3; axis++) {
-        positions[i + axis] = view.getInt16(offset + axis * 2, true) / 2048;
-        normals[i + axis] = view.getInt8(offset + 6 + axis);
-        colors[i + axis] = view.getUint8(offset + 9 + axis);
-      }
-    }
-    const triangleBytes = decode(triangles);
-    const indexView = new DataView(triangleBytes.buffer);
-    const indices = new Uint16Array(triangleBytes.length / 2);
-    for (let i = 0; i < indices.length; i++) indices[i] = indexView.getUint16(i * 2, true);
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3, true));
-    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3, true));
-    geometry.setIndex(new THREE.BufferAttribute(indices, 1));
-    geometry.computeBoundingSphere();
-
+  hullParts = Object.fromEntries(Object.entries(castleMeshes).map(([name, packed]) => {
+    const geometry = decodePackedMeshPair(packed);
     const spec = HULL_MATERIAL_SPECS[name] || { color: 0xffffff, vertexColors: true, metalness: 0.08, roughness: 0.76 };
     const { metallic, ...matOpts } = spec;
     const material = std(spec.color, matOpts);
@@ -169,7 +148,7 @@ function getHullParts() {
 }
 
 function decodePackedMeshPair([packed, triangles], posScale = 2048) {
-  const decode = (str) => Uint8Array.from(atob(str), char => char.charCodeAt(0));
+  const decode = (str) => Uint8Array.from(str.split('.').map(chunk => atob(chunk)).join(''), char => char.charCodeAt(0));
   const bytes = decode(packed);
   const view = new DataView(bytes.buffer);
   const positions = new Float32Array(bytes.length / 4);
@@ -222,10 +201,77 @@ function getGuduGeometries() {
   if (guduGeos) return guduGeos;
   const scale = GUDU_POS_SCALE || 2048;
   guduGeos = Object.fromEntries(
-    Object.entries(guduMeshes).map(([name, pair]) => [name, decodePackedMeshPair(pair, scale)])
+    Object.entries(guduMeshes).filter(([name]) => !name.endsWith('Compact'))
+      .map(([name, pair]) => [name, packedGeometry(name, pair, scale)])
   );
   guduGeos.eyeFrameLeft = mirrorGeometryX(guduGeos.eyeFrame);
   return guduGeos;
+}
+
+function packedGeometry(key, pair, scale) {
+  const geometry = decodePackedMeshPair(pair, scale);
+  geometry.name = key;
+  return geometry;
+}
+
+function characterGeometry(key) {
+  if (!characterGeos.has(key)) characterGeos.set(key, packedGeometry(key, characterMeshes[key], CHARACTER_POS_SCALE));
+  return characterGeos.get(key);
+}
+
+function configureCastleDetail(control, castle, torso, organs) {
+  const entries = [];
+  castle.traverse(mesh => {
+    const full = mesh.geometry;
+    const key = full?.name + 'Compact';
+    if (!mesh.isMesh || (!Object.hasOwn(characterMeshes, key) && !Object.hasOwn(guduMeshes, key))) return;
+    const compact = Object.hasOwn(characterMeshes, key) ? characterGeometry(key) :
+      guduGeos[key] ??= packedGeometry(key, guduMeshes[key], GUDU_POS_SCALE);
+    let owner = mesh.parent;
+    while (owner !== castle && owner !== torso && !CABINS.includes(owner.name) && owner.name !== 'gudu-hearth') {
+      owner = owner.parent;
+    }
+    entries.push({ mesh, full, compact, owner });
+  });
+
+  // Three updates each LOD during scene projection, before it queues meshes or renders shadows.
+  // Compare projected diameter as a fraction of viewport height, including FOV and camera zoom.
+  const center = new THREE.Vector3();
+  control.update = camera => {
+    const focus = organs.focusedGroup;
+    const fov = Math.abs(camera.projectionMatrix.elements[5]);
+    for (const { mesh, full, compact, owner } of entries) {
+      const bounds = mesh.isInstancedMesh ? mesh.boundingSphere : full.boundingSphere;
+      if (!bounds) continue;
+      center.copy(bounds.center).applyMatrix4(mesh.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+      const scale = mesh.matrixWorld.getMaxScaleOnAxis();
+      const radius = (mesh.isInstancedMesh ? 0.76 : bounds.radius) * scale;
+      // Instanced feet share one draw per moving joint. Bias toward the nearest side of the rig.
+      const nearSide = mesh.isInstancedMesh ? Math.max(0, bounds.radius * scale - radius) : 0;
+      const depth = camera.isPerspectiveCamera ? Math.max(camera.near, -center.z - nearSide) : 1;
+      const coverage = center.z - bounds.radius * scale < 0 ? radius * fov / depth : 0;
+      const focused = focus && (focus === torso ? owner.name === 'gudu-hearth' : owner === focus);
+      const geometry = focused || coverage >= (mesh.geometry === full ? 0.145 : 0.175) ? full : compact;
+      if (mesh.geometry === geometry) continue;
+      mesh.geometry = geometry;
+      if (mesh.isInstancedMesh) mesh.computeBoundingSphere();
+    }
+  };
+}
+
+function machineryMaterial() {
+  return machineryMat ??= std(0xffffff, { vertexColors: true, roughness: 0.52, metalness: 0.47, envMapIntensity: 1.16 });
+}
+
+function bakedPart(parent, key, material = machineryMaterial()) {
+  const mesh = new THREE.Mesh(characterGeometry(key), material);
+  mesh.name = key;
+  mesh.castShadow = !material.transparent && material.isMeshStandardMaterial;
+  mesh.receiveShadow = !material.transparent;
+  mesh.layers.enable(1);
+  if (material.isMeshStandardMaterial && material.metalness > 0.2) bindMetallicIBL(mesh, material);
+  parent.add(mesh);
+  return mesh;
 }
 
 function box(w, h, d, mat, x = 0, y = 0, z = 0) {
@@ -265,25 +311,58 @@ function beveledRingGeo(outerR, innerR, depth = 0.06, segments = 28) {
 }
 function hex(n) { return '#' + n.toString(16).padStart(6, '0'); }
 
-function buildBellows(matLeather, matBrass) {
+function buildBellows() {
   const group = new THREE.Group();
   group.name = 'breathing-bellows';
   group.position.fromArray(castleMounts.bellows);
-  const pts = [];
-  for (let i = 0; i <= 32; i++) {
-    const t = i / 32;
-    const fold = 0.80 + 0.19 * Math.cos(Math.PI * 2 * 8 * t);
-    pts.push(new THREE.Vector2(fold * 0.68, (t - 0.5) * 1.44));
-  }
-  const body = new THREE.Mesh(new THREE.LatheGeometry(pts, 20), matLeather);
-  body.castShadow = body.receiveShadow = true;
-  group.add(body);
-  for (const yOff of [-0.74, 0.74]) {
-    const cap = bindMetallicIBL(cyl(0.74, 0.74, 0.11, 20, matBrass, 0, yOff, 0), matBrass);
-    cap.castShadow = cap.receiveShadow = true;
-    group.add(cap);
-  }
+  bakedPart(group, 'bellows');
   return group;
+}
+
+function buildNavigator(terrace) {
+  const root = new THREE.Group();
+  root.name = 'starnavigator';
+  root.position.set(1.02, 0.112, 0.52);
+  terrace.add(root);
+  const clothMat = std(0xffffff, { vertexColors: true, roughness: 0.74, metalness: 0.08 });
+  bakedPart(root, 'navigatorBody', clothMat);
+  bakedPart(root, 'navigatorScope');
+  const arm = bakedPart(root, 'navigatorWave', clothMat);
+  arm.position.set(-0.178, 1.026, 0.003);
+  const scarfMat = clothMat.clone();
+  scarfMat.emissive.setHex(0x692219);
+  scarfMat.emissiveIntensity = 0.27;
+  const scarf = bakedPart(root, 'navigatorScarf', scarfMat);
+  scarf.position.set(0.063, 1.112, 0.085);
+  scarf.geometry = scarf.geometry.clone();
+  scarf.geometry.boundingSphere.radius += 0.15;
+  const positions = scarf.geometry.attributes.position;
+  positions.setUsage(THREE.DynamicDrawUsage);
+  const rest = positions.array.slice();
+  let waveAge = Infinity;
+
+  function update(dt, time, lift) {
+    waveAge += dt;
+    const breath = Math.sin(time * 2.45);
+    root.scale.y = 1 + breath * 0.014;
+    root.rotation.z = breath * 0.021;
+    root.rotation.y = -0.24 + Math.sin(time * 1.38) * 0.046;
+    const wave = smoothstep(waveAge, 0, 0.32) * (1 - smoothstep(waveAge, 1.75, 2.19));
+    arm.rotation.z = 0.05 * breath;
+    arm.rotation.x = 0.08;
+    if (waveAge < 2.19) {
+      arm.rotation.z += wave * (-2.46 + 0.33 * Math.sin(waveAge * 16));
+      arm.rotation.x += wave * (0.32 + 0.21 * Math.sin(waveAge * 16 + 0.7));
+    }
+    for (let i = 0; i < rest.length; i += 3) {
+      const t = clamp(-rest[i + 2] / 0.45, 0, 1);
+      positions.array[i] = rest[i] + t * (0.027 + lift * 0.031) * Math.sin(time * 6.3 - t * 5.2);
+      positions.array[i + 1] = rest[i + 1] + t * (0.041 + lift * 0.064) * Math.sin(time * 7.4 - t * 6.6);
+    }
+    positions.needsUpdate = true;
+  }
+
+  return { update, celebrate() { waveAge = 0; }, reset() { waveAge = Infinity; } };
 }
 
 function buildMachinedGears(torso, matBrass, matCopper, matIron) {
@@ -744,141 +823,97 @@ function buildVolumetricSteamPlume(torso) {
   return { mesh: plumeGroup, update, reset, triggerSoot };
 }
 
-function buildOrgans(torso, terrace, brass, iron, wood) {
-  const cube = new THREE.BoxGeometry();
-  const round = new THREE.CylinderGeometry(1, 1, 1, 18);
-  const ball = new THREE.SphereGeometry(1, 16, 10);
-  const ring = beveledRingGeo(1.0, 0.92, 0.055, 32);
-  const prism = new THREE.OctahedronGeometry(1);
-  const gold = new THREE.MeshBasicMaterial({ color: 0xffd379 });
-  const silver = toonMaterial({ color: 0xd8e7e5, emissive: 0x7d969c, emissiveIntensity: 0.32 });
-  const pose = new THREE.Object3D();
+function buildOrgans(torso, terrace) {
+  function pivot(parent, x, y, z) {
+    const group = new THREE.Group();
+    group.position.set(x, y, z);
+    parent.add(group);
+    return group;
+  }
   const light = (color, opacity) => new THREE.MeshBasicMaterial({
-    color, opacity, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+    color, opacity, vertexColors: true, transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, toneMapped: false,
   });
-  function part(parent, geo, mat, x, y, z, sx, sy, sz) {
-    const mesh = new THREE.Mesh(geo, mat);
-    if (mat === brass || mat === iron) bindMetallicIBL(mesh, mat);
+  const gold = new THREE.MeshBasicMaterial({ color: 0xffd379, vertexColors: true });
+  function lightGem(parent, mat, x, y, z, sx, sy, sz) {
+    const mesh = bakedPart(parent, 'signalGem', mat);
     mesh.position.set(x, y, z);
     mesh.scale.set(sx, sy, sz);
-    parent.add(mesh);
     return mesh;
-  }
-  function pivot(parent, x, y, z) {
-    const g = new THREE.Group();
-    g.position.set(x, y, z);
-    parent.add(g);
-    return g;
-  }
-  function link(parent, from, above, to, mat, radius) {
-    const path = new THREE.QuadraticBezierCurve3(from, above, to);
-    const mesh = new THREE.Mesh(new THREE.TubeGeometry(path, 24, radius, 6, false), mat);
-    if (mat === brass || mat === iron) bindMetallicIBL(mesh, mat);
-    parent.add(mesh);
-    return { path, mesh };
   }
 
   const installed = new Map();
   function mount(id, parent, x, y, z) {
-    const g = pivot(parent, x, y, z);
-    g.name = id;
-    g.visible = false;
-    g.scale.setScalar(0);
-    installed.set(id, { g, progress: 0 });
-    return g;
+    const group = pivot(parent, x, y, z);
+    group.name = id;
+    group.visible = false;
+    group.scale.setScalar(0);
+    installed.set(id, { g: group, progress: 0 });
+    return group;
   }
 
   const compass = mount('compass', terrace, -1.55, 0.40, 1.27);
-  part(compass, round, brass, 0, -0.12, -0.12, 0.27, 0.52, 0.29);
+  bakedPart(compass, 'compassBase');
   const dial = pivot(compass, 0, 0.20, 0.04);
   dial.rotation.x = -1.02;
-  part(dial, round, brass, 0, 0, 0, 0.79, 0.24, 0.79).rotation.x = Math.PI / 2;
-  part(dial, round, iron, 0, 0, 0.13, 0.68, 0.036, 0.68).rotation.x = Math.PI / 2;
+  bakedPart(dial, 'compassDial');
   const tickMat = light(0xffdf9a, 0.67);
-  part(dial, ring, tickMat, 0, 0, 0.16, 0.70, 0.70, 0.70);
-  const ticks = new THREE.InstancedMesh(cube, tickMat, 16);
-  for (let i = 0; i < ticks.count; i++) {
-    const a = i * Math.PI / 8;
-    pose.position.set(-Math.sin(a) * 0.6, Math.cos(a) * 0.6, 0.166);
-    pose.rotation.z = a;
-    pose.scale.set(0.026, i % 4 === 0 ? 0.14 : 0.081, 0.018);
-    pose.updateMatrix();
-    ticks.setMatrixAt(i, pose.matrix);
-  }
-  dial.add(ticks);
-  const reference = pivot(dial, 0, 0, 0.19);
+  bakedPart(dial, 'compassTicks', tickMat);
+  const reference = bakedPart(dial, 'compassReference');
+  reference.position.z = 0.19;
   reference.name = 'compass-reference';
   reference.rotation.z = 0.28;
-  part(reference, prism, silver, 0, 0.11, 0, 0.068, 0.39, 0.028);
-  const policy = pivot(dial, 0, 0, 0.23);
+  const policy = bakedPart(dial, 'compassPolicy');
+  policy.position.z = 0.23;
   policy.name = 'compass-policy';
-  part(policy, prism, gold, 0, 0.15, 0, 0.086, 0.43, 0.035);
-  part(dial, ball, brass, 0, 0, 0.24, 0.085, 0.085, 0.055);
 
   const rag = mount('ragAirship', torso, -4.45, 5.45, 0.84);
-  const waterMat = toonMaterial({ color: 0x5bddf0, emissive: 0x27aab9, emissiveIntensity: 0.35 });
-  const glass = new THREE.MeshBasicMaterial({ color: 0xb9f9ee, transparent: true, opacity: 0.21, depthWrite: false });
-  const water = part(rag, round, waterMat, 0, -0.22, 0, 0.50, 0, 0.50);
+  const waterMat = toonMaterial({ color: 0x5bddf0, emissive: 0x27aab9, emissiveIntensity: 0.35, vertexColors: true });
+  const glass = new THREE.MeshBasicMaterial({ color: 0xb9f9ee, vertexColors: true, transparent: true, opacity: 0.21, depthWrite: false });
+  bakedPart(rag, 'tank');
+  bakedPart(rag, 'tankGlass', glass);
+  const water = bakedPart(rag, 'tankLiquid', waterMat);
+  water.position.y = -0.22;
+  water.scale.y = 0;
   water.name = 'kv-liquid';
-  part(rag, round, glass, 0, -0.22, 0, 0.58, 1.72, 0.58);
-  for (const y of [-1.10, 0.65]) part(rag, round, brass, 0, y, 0, 0.63, 0.16, 0.63);
-  for (const x of [-0.40, 0.40]) part(rag, cube, brass, x, -0.22, 0.43, 0.075, 1.72, 0.055);
-  for (let i = 0; i < 6; i++) part(rag, cube, silver, 0.24, -0.92 + i * 0.28, 0.54, i % 2 ? 0.12 : 0.23, 0.022, 0.022);
-  batchTrim(rag, [brass, silver]);
   const airship = pivot(rag, -2.07, 2.05, -0.09);
+  bakedPart(airship, 'archiveAirship');
   const archiveLens = pivot(airship, 0, 0.14, 0.33);
-  part(airship, ball, toonMaterial({ map: makeBalloonTex() }), 0, 1.15, 0, 1.30, 0.71, 0.71);
-  part(airship, cube, wood, 0, 0.14, 0, 0.77, 0.33, 0.57);
-  part(airship, cube, brass, 0, 0.27, 0, 0.80, 0.07, 0.58);
-  part(archiveLens, ball, gold, 0, 0, 0, 0.13, 0.12, 0.10);
-  for (const x of [-0.32, 0.32]) {
-    part(airship, cube, brass, x, 0.43, 0.20, 0.027, 0.40, 0.027);
-    part(airship, round, silver, x * 0.61, 0.32, 0.08, 0.065, 0.39, 0.065).rotation.x = 1.16;
-  }
-  batchTrim(airship, [brass, silver]);
+  lightGem(archiveLens, gold, 0, 0, 0, 0.13, 0.12, 0.10);
   const cableMat = light(0x71e6e5, 0.27);
-  const tether = link(rag, new THREE.Vector3(-0.15, 0.66, 0.05), new THREE.Vector3(-1.69, 0.81, 0.68), airship.position, cableMat, 0.039);
-  const packet = part(rag, ball, gold, 0, 0, 0, 0.088, 0.088, 0.088);
+  bakedPart(rag, 'archiveTether', cableMat);
+  const tetherPath = new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(-0.15, 0.66, 0.05), new THREE.Vector3(-1.69, 0.81, 0.68), airship.position,
+  );
+  const packet = lightGem(rag, gold, 0, 0, 0, 0.088, 0.088, 0.088);
   packet.name = 'rag-packet';
 
   const coil = mount('rlvrCoil', torso, 1.94, 4.08, -2.48);
-  part(coil, round, iron, 0, 0, -0.35, 0.66, 1.10, 0.66).rotation.x = Math.PI / 2;
-  part(coil, round, brass, 0, 0, -0.91, 0.71, 0.14, 0.71).rotation.x = Math.PI / 2;
+  bakedPart(coil, 'coil');
+  const counterweight = bakedPart(coil, 'coilPendulum');
+  counterweight.position.set(0.10, -0.49, -1.10);
   const coilPath = new THREE.CatmullRomCurve3(Array.from({ length: 49 }, (_, i) => {
     const a = i * Math.PI / 8, r = 0.71 + i * 0.004;
     return new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, -0.02 - i * 0.023);
   }));
-  coil.add(bindMetallicIBL(new THREE.Mesh(new THREE.TubeGeometry(coilPath, 84, 0.077, 7, false), brass), brass));
-  const beadMat = new THREE.MeshBasicMaterial({ color: 0xffd379 });
+  const beadMat = new THREE.MeshBasicMaterial({ color: 0xffd379, vertexColors: true });
   const dimBead = new THREE.Color(0xe98e36), brightBead = new THREE.Color(0xffeb9a);
   const beads = Array.from({ length: 4 }, () => {
-    const bead = part(coil, ball, beadMat, 0, 0, 0, 0.10, 0.10, 0.10);
+    const bead = lightGem(coil, beadMat, 0, 0, 0, 0.10, 0.10, 0.10);
     bead.name = 'coil-energy-bead';
     return bead;
   });
-  const verifierMat = toonMaterial({ emissiveIntensity: 0.25 });
-  const verifier = part(coil, ball, verifierMat, 0, 0.13, -1.19, 0.23, 0.24, 0.11);
+  const verifierMat = toonMaterial({ emissiveIntensity: 0.25, vertexColors: true });
+  const verifier = lightGem(coil, verifierMat, 0, 0.13, -1.19, 0.23, 0.24, 0.11);
   verifier.name = 'verifier-lamp';
   const verifierColors = { idle: 0x967547, pass: 0x71f2b1, fail: 0xff746d, hack: 0xca83ff };
 
   const arms = mount('mcpArms', torso, 0, 1.71, 0.42);
   const joints = [-1, 1].map(side => {
     const shoulder = pivot(arms, side * 3.00, 0, 0.48);
-    const elbow = new THREE.Group();
-    elbow.position.y = -0.93;
-    for (const joint of [shoulder, elbow]) {
-      part(joint, round, iron, 0, 0, 0, 0.24, 0.41, 0.24).rotation.z = Math.PI / 2;
-      part(joint, round, brass, side * 0.22, 0, 0, 0.16, 0.11, 0.16).rotation.z = Math.PI / 2;
-      part(joint, cube, brass, 0, -0.49, 0, 0.23, 0.84, 0.24);
-      part(joint, cube, iron, 0, -0.51, 0.11, 0.09, 0.58, 0.09);
-    }
-    part(elbow, cube, brass, 0, -0.92, 0, 0.43, 0.10, 0.22);
-    for (const finger of [-1, 1]) {
-      part(elbow, cube, brass, finger * 0.18, -1.04, 0, 0.090, 0.28, 0.15).rotation.z = -finger * 0.24;
-    }
-    batchTrim(shoulder, [brass, iron]);
-    batchTrim(elbow, [brass, iron]);
-    shoulder.add(elbow);
+    const elbow = pivot(shoulder, 0, -0.93, 0);
+    bakedPart(shoulder, 'armUpper');
+    bakedPart(elbow, 'armLower');
     return { shoulder, elbow, side };
   });
   const shield = pivot(arms, 0, 1.54, 3.45);
@@ -886,38 +921,34 @@ function buildOrgans(torso, terrace, brass, iron, wood) {
   const shieldRim = light(0x80e7d2, 0);
   const shieldPane = light(0xb9d68b, 0);
   shieldRim.side = shieldPane.side = THREE.DoubleSide;
-  part(shield, new THREE.RingGeometry(0.92, 1, 6), shieldRim, 0, 0, 0, 1.70, 1.42, 1);
-  part(shield, new THREE.CircleGeometry(1, 6), shieldPane, 0, 0, 0, 1.57, 1.31, 1);
+  bakedPart(shield, 'shield');
+  bakedPart(shield, 'shieldRunes', shieldRim);
+  bakedPart(shield, 'shieldPane', shieldPane);
 
-  // Keep the expert dial to starboard, beside the four flues.
   const moe = mount('moeTower', torso, 1.42, 0, -1.05);
-  part(moe, round, brass, 0, 0.03, 0, 0.43, 0.23, 0.43);
-  part(moe, round, wood, 0, 0.67, 0, 0.27, 1.51, 0.27);
-  part(moe, round, brass, 0, 1.40, 0, 0.94, 0.13, 0.94);
-  part(moe, ring, brass, 0, 1.78, 0, 1.05, 1.05, 1.05).rotation.x = Math.PI / 2;
+  bakedPart(moe, 'tower');
   const petals = [0xff967e, 0xffc867, 0xd9e982, 0x83ead1, 0x79d6fc, 0xa2aefc, 0xd3a1ff, 0xf399d7].map((emissive, i) => {
     const a = i * Math.PI / 4;
-    const material = toonMaterial({ color: emissive, emissive, emissiveIntensity: 0.09 });
-    const petal = part(moe, prism, material, Math.sin(a) * 1.04, 1.91, Math.cos(a) * 1.04, 0.258, 0.56, 0.26);
+    const material = toonMaterial({ color: emissive, emissive, emissiveIntensity: 0.09, vertexColors: true });
+    const petal = bakedPart(moe, 'expertPetal', material);
     petal.name = 'expert-' + i;
+    petal.position.set(Math.sin(a) * 1.04, 1.91, Math.cos(a) * 1.04);
+    petal.scale.set(0.258, 0.56, 0.26);
     petal.rotation.y = a;
     return petal;
   });
-  part(moe, ball, gold, 0, 2.27, 0, 0.17, 0.20, 0.17);
+  lightGem(moe, gold, 0, 2.27, 0, 0.17, 0.20, 0.17);
   const towerLens = pivot(moe, 0, 2.27, 0);
   const student = pivot(moe, 3.63, -1.19, 0.98);
-  part(student, ball, wood, 0, -0.08, 0, 0.48, 0.30, 0.96);
-  part(student, cube, brass, 0, 0.05, -0.02, 0.75, 0.075, 1.12);
-  part(student, cube, wood, 0, 0.23, -0.12, 0.58, 0.30, 0.57);
-  part(student, round, brass, 0, 0.52, -0.26, 0.035, 0.67, 0.035);
-  part(student, prism, silver, 0.23, 0.65, -0.25, 0.29, 0.27, 0.056);
+  bakedPart(student, 'studentBoat');
   const studentGlow = makeGlowSprite(0xffdb9f, 1.58, 0);
   studentGlow.position.set(0, 0.24, 0.35);
   student.add(studentGlow);
-  const propeller = part(student, cube, brass, 0, 0.01, -0.98, 0.64, 0.08, 0.045);
+  const propeller = bakedPart(student, 'studentPropeller');
+  propeller.position.set(0, 0.01, -0.98);
   const distillMat = light(0xffe6ae, 0);
-  const distillation = link(moe, new THREE.Vector3(0.45, 1.84, 0.13), new THREE.Vector3(2.62, 2.26, 0.91), student.position, distillMat, 0.086);
-  distillation.mesh.name = 'distill-arc';
+  const distillation = bakedPart(moe, 'distillArc', distillMat);
+  distillation.name = 'distill-arc';
 
   const focusGlow = makeGlowSprite(0xffd58f, 1, 0);
   focusGlow.name = 'organ-focus';
@@ -1011,10 +1042,11 @@ function buildOrgans(torso, terrace, brass, iron, wood) {
       airship.rotation.z = 0.12 * Math.sin(time * 1.75);
       cableMat.opacity = state.ragActive ? 0.64 + 0.20 * Math.sin(time * 8) : 0.27;
       packet.visible = state.ragActive;
-      if (packet.visible) tether.path.getPoint((time * 0.78) % 1, packet.position);
+      if (packet.visible) tetherPath.getPoint((time * 0.78) % 1, packet.position);
     }
     if (coil.visible) {
       coilPhase = (cinemaAges ? time * 0.67 : coilPhase + dt * (0.15 + state.thinkSteps * 0.11)) % 1;
+      counterweight.rotation.z = Math.sin(time * (1.7 + 0.12 * state.thinkSteps)) * (0.10 + state.thinkSteps * 0.032);
       beadMat.color.copy(dimBead).lerp(brightBead, state.thinkSteps / 6);
       beads.forEach((bead, i) => {
         bead.visible = state.thinkSteps > 0;
@@ -1058,7 +1090,7 @@ function buildOrgans(torso, terrace, brass, iron, wood) {
       studentGlow.visible = state.studentActive;
       studentGlow.material.opacity = 0.38 + 0.14 * Math.sin(time * 4.9);
       propeller.rotation.z = state.studentActive ? time * 14 : 0;
-      distillation.mesh.visible = state.distillBeam;
+      distillation.visible = state.distillBeam;
       distillMat.opacity = 0.52 + 0.16 * Math.sin(time * 5.6);
     }
     if (focusGlow.parent) {
@@ -1097,7 +1129,10 @@ function buildOrgans(torso, terrace, brass, iron, wood) {
     [arms, 3.26, -0.15, 1.12, 0],
     [moe, 0, 2.22, 0.50, 0],
   ];
-  return { setInstalledOrgans, focusOrgan, setOrganTelemetry, update, reset, lensWorld, organWorld, screenPoints };
+  return {
+    setInstalledOrgans, focusOrgan, setOrganTelemetry, update, reset, lensWorld, organWorld, screenPoints,
+    get focusedGroup() { return focusGlow.visible ? focusGlow.parent : null; },
+  };
 }
 
 const GUDU_EXPRESSIONS = {
@@ -1286,6 +1321,12 @@ function buildGudu(torso, stepFx, steamPlume) {
   root.name = 'gudu-hearth';
   torso.add(root);
 
+  const hearthArch = bindMetallicIBL(new THREE.Mesh(guduAssets.hearthArch, machineryMaterial()), machineryMaterial());
+  hearthArch.name = 'gudu-hearth-arch';
+  hearthArch.layers.enable(1);
+  hearthArch.castShadow = hearthArch.receiveShadow = true;
+  root.add(hearthArch);
+
   // 1. Cast-Iron Hearth Grate + Cracked Charred Oak Logs + Warm Subdued Coals
   const hearthBedSpec = makeHearthBedMaterial();
   const hearthBedMesh = new THREE.Mesh(guduAssets.hearthBed, hearthBedSpec.mat);
@@ -1372,8 +1413,9 @@ function buildGudu(torso, stepFx, steamPlume) {
   const obsidianSocketMat = std(0x14080e, {
     roughness: 0.14, metalness: 0.12, emissive: 0x090306, emissiveIntensity: 0.08,
   });
+  const obsidianFrameMat = std(0xffffff, { vertexColors: true, roughness: 0.27, metalness: 0.20 });
   const amberIrisRingMat = new THREE.MeshStandardMaterial({
-    color: 0xffa624, emissive: 0xc85c06, emissiveIntensity: 0.42,
+    color: 0xffffff, vertexColors: true, emissive: 0xc85c06, emissiveIntensity: 0.42,
     roughness: 0.16, metalness: 0.18, flatShading: true, toneMapped: true,
   });
   const pupilObsidianMat = new THREE.MeshBasicMaterial({ color: 0x14080e, toneMapped: true });
@@ -1413,7 +1455,7 @@ function buildGudu(torso, stepFx, steamPlume) {
     face.add(eye);
 
     const frameGeo = side < 0 ? guduAssets.eyeFrameLeft : guduAssets.eyeFrame;
-    part3D(frameGeo, obsidianSocketMat, 0, 0, 0, 1.12, 1.14, 1.08, eye, 5);
+    part3D(frameGeo, obsidianFrameMat, 0, 0, 0, 1.12, 1.14, 1.08, eye, 5);
     // Deep glossy obsidian eyeball dome (#14080e) guaranteeing crisp readability from medium/wide shots
     part3D(sphereUnit, obsidianSocketMat, 0, 0, 0.008, 0.136, 0.154, 0.054, eye, 5);
 
@@ -1837,7 +1879,7 @@ function buildGudu(torso, stepFx, steamPlume) {
   };
 }
 
-function buildPendulums(torso, matIron, matBrass) {
+function buildPendulums(torso) {
   // Second-order spring-damper pendulums for the aft triangular crane cargo hook and hanging storm lanterns!
   const pendulums = [];
 
@@ -1850,38 +1892,22 @@ function buildPendulums(torso, matIron, matBrass) {
     return pivot;
   }
 
-  // 1. Aft triangular truss crane cargo hook + pulley block
   if (castleMounts.craneTip) {
     const cranePivot = makePendulum(castleMounts.craneTip, 4.4, 0.22, 1.35);
-    const cable = bindMetallicIBL(cyl(0.018, 0.018, 1.08, 6, matIron, 0, -0.54, 0), matIron);
-    const blockHousing = bindMetallicIBL(box(0.20, 0.26, 0.14, matIron, 0, -1.12, 0), matIron);
-    const shackle = bindMetallicIBL(cyl(0.075, 0.075, 0.16, 10, matBrass, 0, -1.12, 0), matBrass);
-    shackle.rotation.x = Math.PI / 2;
-    const hookCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, -1.24, 0),
-      new THREE.Vector3(0, -1.36, 0.02),
-      new THREE.Vector3(0.11, -1.48, 0),
-      new THREE.Vector3(0.02, -1.62, 0),
-      new THREE.Vector3(-0.12, -1.56, 0),
-      new THREE.Vector3(-0.10, -1.45, 0),
-    ]);
-    const hookMesh = bindMetallicIBL(new THREE.Mesh(new THREE.TubeGeometry(hookCurve, 16, 0.038, 7, false), matIron), matIron);
-    hookMesh.castShadow = true;
-    cranePivot.add(cable, blockHousing, shackle, hookMesh);
+    cranePivot.name = 'crane-pendulum';
+    bakedPart(cranePivot, 'craneHook');
   }
 
-  // 2. Hanging wrought-iron & amber glass storm lanterns on bow-port & starboard study davits
-  const lanternGlassMat = new THREE.MeshBasicMaterial({ color: 0xffd57e, toneMapped: false });
+  const lanternGlassMat = new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, toneMapped: false });
   const hooks = castleMounts.lanternHooks || [[-2.78, 5.72, 2.66], [3.48, 5.02, 2.52]];
   hooks.forEach((pos, idx) => {
-    const lPivot = makePendulum(pos, 5.6 + idx * 0.5, 0.20, 0.68);
-    const chain = bindMetallicIBL(cyl(0.016, 0.016, 0.28, 5, matIron, 0, -0.14, 0), matIron);
-    const cap = bindMetallicIBL(cone(0.20, 0.14, 6, matIron, 0, -0.30, 0), matIron);
-    const glassCore = cyl(0.13, 0.10, 0.26, 6, lanternGlassMat, 0, -0.45, 0);
-    const baseCup = bindMetallicIBL(cyl(0.12, 0.08, 0.08, 6, matBrass, 0, -0.60, 0), matBrass);
+    const pivot = makePendulum(pos, 5.6 + idx * 0.5, 0.20, 0.68);
+    pivot.name = 'storm-lantern-' + idx;
+    bakedPart(pivot, 'lantern');
+    bakedPart(pivot, 'lanternCore', lanternGlassMat);
     const halo = makeGlowSprite(0xffbe58, 1.28, 0.62);
     halo.position.y = -0.45;
-    lPivot.add(chain, cap, glassCore, baseCup, halo);
+    pivot.add(halo);
     pendulums[pendulums.length - 1].halo = halo;
   });
 
@@ -1961,36 +1987,10 @@ const DOWN = new THREE.Vector3(0, -1, 0);
 const UP = new THREE.Vector3(0, 1, 0);
 const LEG_MOUNTS = [
   [-2.56, -1.66, 0], [2.50, -1.62, 0.5], [-2.53, 1.62, 0.5], [2.51, 1.58, 0],
+  [-2.64, 0, 0.5], [2.64, 0, 0],
 ];
-let legGeometry;
+let spillGeometry;
 let spillTexture;
-
-function makeSectorGearGeometry() {
-  const shape = new THREE.Shape();
-  const teeth = 8;
-  const aStart = -Math.PI * 0.62, aEnd = Math.PI * 0.36;
-  const rIn = 0.16, rRoot = 0.36, rTip = 0.45;
-  shape.moveTo(rIn * Math.cos(aStart), rIn * Math.sin(aStart));
-  for (let i = 0; i < teeth; i++) {
-    const t0 = aStart + (i / teeth) * (aEnd - aStart);
-    const step = (aEnd - aStart) / teeth;
-    shape.lineTo(rRoot * Math.cos(t0), rRoot * Math.sin(t0));
-    shape.lineTo(rTip * Math.cos(t0 + step * 0.24), rTip * Math.sin(t0 + step * 0.24));
-    shape.lineTo(rTip * Math.cos(t0 + step * 0.58), rTip * Math.sin(t0 + step * 0.58));
-    shape.lineTo(rRoot * Math.cos(t0 + step * 0.80), rRoot * Math.sin(t0 + step * 0.80));
-  }
-  for (let k = 8; k >= 0; k--) {
-    const a = aStart + (k / 8) * (aEnd - aStart);
-    shape.lineTo(rIn * Math.cos(a), rIn * Math.sin(a));
-  }
-  shape.closePath();
-  const geo = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.085, bevelEnabled: true, bevelThickness: 0.016, bevelSize: 0.014, bevelSegments: 1,
-  });
-  geo.center();
-  geo.rotateY(Math.PI / 2);
-  return geo;
-}
 
 function getSpillTexture() {
   if (spillTexture) return spillTexture;
@@ -2011,29 +2011,16 @@ function getSpillTexture() {
   return spillTexture;
 }
 
-function buildGait(group, torso, brass, iron, _wood, shadow, stepFx) {
-  if (!legGeometry) {
-    legGeometry = {
-      bearing: new THREE.SphereGeometry(1, 14, 10),
-      collar: new THREE.CylinderGeometry(1, 1, 1, 12),
-      hex: new THREE.CylinderGeometry(1, 1, 1, 6),
-      girder: new THREE.BoxGeometry(1, 1, 1),
-      clawTip: new THREE.ConeGeometry(1, 1, 6),
-      sectorGear: makeSectorGearGeometry(),
-      patch: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
-    };
-  }
-  const g = legGeometry;
+function buildGait(group, torso, shadow, stepFx) {
+  spillGeometry ??= new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const rig = new THREE.Group();
   rig.name = 'ik-leg-rig';
   torso.add(rig);
   const batches = new Map();
-  function part(parent, geometry, mat, x, y, z, sx, sy, sz) {
-    const key = geometry.id + ':' + mat.id;
-    if (!batches.has(key)) batches.set(key, { geometry, mat, parts: [] });
+  function part(parent, key, x = 0, y = 0, z = 0) {
+    if (!batches.has(key)) batches.set(key, { geometry: characterGeometry(key), parts: [] });
     const joint = new THREE.Object3D();
     joint.position.set(x, y, z);
-    joint.scale.set(sx, sy, sz);
     parent.add(joint);
     batches.get(key).parts.push(joint);
     return joint;
@@ -2049,68 +2036,24 @@ function buildGait(group, torso, brass, iron, _wood, shadow, stepFx) {
     shoe.add(sole);
     sole.position.y = -SOLE;
 
-    // 1. Cast-Iron Hip Pauldron Armor + Exposed Beveled Brass Sector-Gear Rack
-    part(hip, g.bearing, iron, side * 0.08, 0.04, 0, 0.44, 0.42, 0.46);
-    part(hip, g.girder, iron, side * 0.20, -0.10, 0, 0.26, 0.36, 0.48);
-    part(hip, g.hex, brass, side * 0.36, 0.0, 0, 0.20, 0.14, 0.20).rotation.z = Math.PI / 2;
-    const sector = part(hip, g.sectorGear, brass, side * 0.30, -0.06, 0.05, 1, 1, 1);
+    part(hip, 'legUpper');
+    const sector = part(hip, 'legSector', side * 0.30, -0.06, 0.05);
+    part(shin, 'legShin');
+    part(shoe, 'legShoe');
 
-    // 2. A-Frame Hollow Steel Truss Thigh (twin splayed girders + cross struts + brass X-ties)
-    for (const fz of [-1, 1]) {
-      const strut = part(hip, g.girder, iron, side * 0.04, -0.66, fz * 0.14, 0.13, 1.12, 0.11);
-      strut.rotation.x = -fz * 0.11;
-    }
-    part(hip, g.girder, brass, side * 0.05, -0.36, 0, 0.16, 0.085, 0.38);
-    part(hip, g.girder, iron, side * 0.04, -0.88, 0, 0.16, 0.085, 0.26);
-    const diagA = part(hip, g.girder, brass, side * 0.05, -0.62, 0, 0.055, 0.56, 0.055);
-    diagA.rotation.x = 0.52;
-    const diagB = part(hip, g.girder, brass, side * 0.05, -0.62, 0, 0.055, 0.56, 0.055);
-    diagB.rotation.x = -0.52;
-
-    // 3. Forged Knee Drum + Brass Bleed-Valve Nozzle + Box-Section Industrial Shin
-    part(shin, g.bearing, iron, 0, 0, 0, 0.31, 0.30, 0.33);
-    part(shin, g.hex, brass, side * 0.26, 0, 0, 0.19, 0.14, 0.19).rotation.z = Math.PI / 2;
-    // Knee steam bleed-valve nozzle pointing outward
-    const bleedNozzle = part(shin, g.collar, brass, side * 0.31, -0.10, 0.08, 0.05, 0.14, 0.05);
-    bleedNozzle.rotation.z = -side * 1.15;
-    for (const fz of [-0.09, 0.09]) {
-      part(shin, g.girder, iron, 0, -0.64, fz, 0.17, 1.08, 0.095);
-    }
-    part(shin, g.collar, brass, 0, -0.44, 0, 0.21, 0.11, 0.22);
-    part(shin, g.collar, brass, 0, -1.02, 0, 0.24, 0.14, 0.25);
-
-    // 4. Articulated Three-Toed Mechanical Talon Foot (2 forward splayed claws + 1 rear anchor spur)
-    part(shoe, g.girder, iron, 0, 0.05, 0.0, 0.48, 0.20, 0.48);
-    part(shoe, g.hex, brass, 0, 0.14, 0.0, 0.26, 0.11, 0.26);
-    const toeSpecs = [
-      [-0.44, 0.19, 1],   // Front-left talon (yaw, zOff, dirSign)
-      [0.44, 0.19, 1],    // Front-right talon
-      [Math.PI, -0.18, 1], // Rear anchor spur talon
-    ];
-    const toes = toeSpecs.map(([tYaw, zOff]) => {
-      const toeYawGroup = new THREE.Group();
-      toeYawGroup.position.set(Math.sin(tYaw) * 0.18, -0.01, zOff);
-      toeYawGroup.rotation.y = tYaw;
-      shoe.add(toeYawGroup);
-
+    const toes = [[-0.44, 0.19], [0.44, 0.19], [Math.PI, -0.18]].map(([yaw, zOff]) => {
+      const toeYaw = new THREE.Group();
+      toeYaw.position.set(Math.sin(yaw) * 0.18, -0.01, zOff);
+      toeYaw.rotation.y = yaw;
+      shoe.add(toeYaw);
       const toeFlex = new THREE.Group();
-      toeYawGroup.add(toeFlex);
-
-      // Proximal cast-iron phalanx + brass knuckle pin + curved tapered brass/iron talon claw
-      const phalanx = part(toeFlex, g.girder, iron, 0, -0.04, 0.20, 0.17, 0.13, 0.36);
-      phalanx.rotation.x = 0.16;
-      part(toeFlex, g.collar, brass, 0, -0.05, 0.36, 0.085, 0.19, 0.085).rotation.z = Math.PI / 2;
-      const tip = part(toeFlex, g.clawTip, brass, 0, -0.09, 0.52, 0.095, 0.32, 0.11);
-      tip.rotation.x = Math.PI * 0.60;
+      toeYaw.add(toeFlex);
+      part(toeFlex, 'legToe');
       return toeFlex;
     });
 
-    // 5. Twin-Linked Parallel Telescoping Brass Hydraulic Cylinders (paired front & aft barrels + rods!)
     const hydraulics = [-0.13, 0.13].map(zOffset => ({
-      zOffset,
-      barrel: part(rig, g.collar, iron, 0, 0, 0, 0.088, 1, 0.088),
-      gland: part(rig, g.hex, brass, 0, 0, 0, 0.106, 0.11, 0.106),
-      rod: part(rig, g.collar, brass, 0, 0, 0, 0.054, 1, 0.054),
+      zOffset, barrel: part(rig, 'legBarrel'), gland: part(rig, 'legGland'), rod: part(rig, 'legRod'),
     }));
 
     return {
@@ -2121,11 +2064,13 @@ function buildGait(group, torso, brass, iron, _wood, shadow, stepFx) {
     };
   });
 
-  // Keep the full articulated rig, but draw each geometry and alloy only once.
+  // One draw per sculpted joint prototype, with independent transforms for the six feet.
   const localPose = new THREE.Matrix4();
-  for (const batch of batches.values()) {
-    const { geometry, mat, parts } = batch;
+  const mat = machineryMaterial();
+  for (const [key, batch] of batches) {
+    const { geometry, parts } = batch;
     const mesh = bindMetallicIBL(new THREE.InstancedMesh(geometry, mat, parts.length), mat);
+    mesh.name = key;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.layers.enable(1);
@@ -2138,7 +2083,7 @@ function buildGait(group, torso, brass, iron, _wood, shadow, stepFx) {
       color: 0xffc46b, map: getSpillTexture(), transparent: true, depthWrite: false,
       blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3, toneMapped: false,
     });
-    const mesh = new THREE.Mesh(g.patch, mat);
+    const mesh = new THREE.Mesh(spillGeometry, mat);
     mesh.name = 'window-ground-spill';
     mesh.visible = false;
     group.add(mesh);
@@ -2305,7 +2250,8 @@ function buildGait(group, torso, brass, iron, _wood, shadow, stepFx) {
       leg.wasSwing = inSwing;
       support += leg.ground;
       if (leg.side < 0) left += leg.ground; else right += leg.ground;
-      if (leg.z < 0) back += leg.ground; else front += leg.ground;
+      if (leg.z < 0) back += leg.ground;
+      else if (leg.z > 0) front += leg.ground;
     }
 
     initialized = grounded && !shot;
@@ -2313,7 +2259,7 @@ function buildGait(group, torso, brass, iron, _wood, shadow, stepFx) {
     const base = grounded ? support / legs.length : root.y;
     stanceY = lerp(stanceY, base, level);
     pitch = lerp(pitch, grounded ? clamp(-(front - back) * 0.12, -0.20, 0.20) : 0, level);
-    roll = lerp(roll, grounded ? clamp((right - left) * 0.09, -0.20, 0.20) : 0, level);
+    roll = lerp(roll, grounded ? clamp((right - left) * 0.06, -0.20, 0.20) : 0, level);
     const stand = beat?.index === 2 ? (1 - smoothstep(beat.seconds, 0.23, 3.1)) * 0.50 : 0;
     const shrink = beat?.index === 9 ? 0.14 * smoothstep(beat.seconds, 0.1, 1.2) : 0;
     const compression = legs.reduce((max, leg) => Math.max(max, Math.sin(Math.PI * clamp(leg.impact / 0.14, 0, 1))), 0);
@@ -2472,6 +2418,10 @@ function buildScreenProjection(torso, points) {
 export function createCastle({ cinematic = false } = {}) {
   const group = new THREE.Group();
   group.name = 'moving-castle';
+  const detail = new THREE.LOD();
+  detail.name = 'castle-detail';
+  detail.layers.enableAll();
+  group.add(detail);
   const stepFx = createFx(group, 112, { worldSpace: true, blending: THREE.NormalBlending });
   const torso = new THREE.Group();
   torso.scale.setScalar(CASTLE_SCALE);
@@ -2480,7 +2430,7 @@ export function createCastle({ cinematic = false } = {}) {
   groundShadow.position.y = 0.06;
   group.add(groundShadow);
 
-  const { plasterGrain, matWood, matWoodDark, matIron, matCopper, matBrass, matLeather } = baseMaterials();
+  const { plasterGrain, matWood, matWoodDark, matIron, matCopper, matBrass } = baseMaterials();
   const matBeam = matBrass.clone();
   matBeam.emissive = new THREE.Color(0x9a6216);
   matBeam.emissiveIntensity = 0.45;
@@ -2499,24 +2449,8 @@ export function createCastle({ cinematic = false } = {}) {
     torso.add(mesh);
   }
 
-  // The return of the copper cap overlaps the seam above the cast brass bezel.
-  const [fx, fy, fz] = castleMounts.face;
-  const browGeo = new THREE.TorusGeometry(1.34, 0.102, 10, 36, Math.PI * 0.76);
-  browGeo.rotateZ(Math.PI * 0.12);
-  const brow = bindMetallicIBL(new THREE.Mesh(browGeo, matCopper), matCopper);
-  brow.position.set(fx, fy - 0.06, fz + 0.025);
-  brow.scale.set(1, 1.016, 1.45);
-  const studs = bindMetallicIBL(new THREE.InstancedMesh(new THREE.SphereGeometry(0.044, 8, 6), matBrass, 9), matBrass);
-  const studPose = new THREE.Matrix4();
-  for (let i = 0; i < studs.count; i++) {
-    const angle = Math.PI * (0.14 + 0.09 * i);
-    studs.setMatrixAt(i, studPose.makeTranslation(1.34 * Math.cos(angle), 1.34 * Math.sin(angle), 0.096));
-  }
-  brow.add(studs);
-  torso.add(brow);
-
   // 2. Animated breathing bellows
-  const bellows = buildBellows(matLeather, matBrass);
+  const bellows = buildBellows();
   torso.add(bellows);
 
   // 3. Astrolabe wind-vane & signal banners
@@ -2554,32 +2488,34 @@ export function createCastle({ cinematic = false } = {}) {
   gudu.furnaceLight.layers.enable(1);
   const { furnaceLight, setTemperatureMood, setGuduMood, setGuduTutorPose, getGuduTutorPose, getGuduAnchor } = gudu;
 
-  // 6. Four translucent warm study window panes revealing the 3D recessed miniature bookshelves & lamps behind them!
-  const paneOrient = new THREE.Euler();
+  // 6. Fit the glass behind the baked oak casings and their four-light mullions.
   const windows = castleMounts.panes.map(([x, y, z, width, height, roll, yaw], i) => {
-    const paneMat = std(0x524955, {
-      roughness: 0.16, metalness: 0.14, transparent: true, opacity: 0.36,
-      emissive: 0xb27a46, emissiveIntensity: 0.22, side: THREE.DoubleSide,
-    });
-    const pane = bindMetallicIBL(new THREE.Mesh(new THREE.PlaneGeometry(width, height), paneMat), paneMat);
-    pane.name = 'bay-pane-' + i;
-    pane.position.set(x, y, z);
-    paneOrient.set(0, yaw, roll, 'YXZ');
-    pane.quaternion.setFromEuler(paneOrient);
-    torso.add(pane);
+    const bay = new THREE.Group();
+    bay.position.set(x, y, z);
+    // Blender applies the exported yaw before the roll.
+    bay.rotation.set(0, yaw, roll, 'ZXY');
+    torso.add(bay);
 
-    const glow = makeGlowSprite(0xffc46b, Math.max(1.6, width * 1.65), 0);
-    const fwd = new THREE.Vector3(0, 0, 0.12).applyQuaternion(pane.quaternion);
-    glow.position.set(x + fwd.x, y + fwd.y, z + fwd.z);
+    const paneMat = std(0x4b424c, {
+      roughness: 0.43, metalness: 0.02, transparent: true, opacity: 0.34, depthWrite: false,
+      emissive: 0xffae59, emissiveIntensity: 0.08,
+    });
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(width + 0.012, height + 0.012), paneMat);
+    pane.name = 'bay-pane-' + i;
+    pane.position.z = -0.055;
+    bay.add(pane);
+
+    const glow = makeGlowSprite(0xffb05e, Math.max(width, height) * 0.88, 0);
+    glow.position.z = 0.035;
     glow.visible = false;
-    torso.add(glow);
+    bay.add(glow);
     return { paneMat, glow, lit: false, litAt: -10, phase: i * 1.6 };
   });
 
   // 7. Machined Dual-Metal Beveled Exterior Gear Trains + Quadruped Mechanical Legs + Spring-Damper Pendulums
   const gears = buildMachinedGears(torso, matBrass, matCopper, matIron);
-  const pendulums = buildPendulums(torso, matIron, matBrass);
-  const gait = buildGait(group, torso, matBrass, matIron, matWoodDark, groundShadow, stepFx);
+  const pendulums = buildPendulums(torso);
+  const gait = buildGait(group, torso, groundShadow, stepFx);
   const setSurfaceSampler = gait.setSurfaceSampler;
 
   // ---------- 蒸汽翅膀 ----------
@@ -2938,7 +2874,8 @@ export function createCastle({ cinematic = false } = {}) {
   let terraceY = FLOOR_BASE_Y + 0.12;
   let terraceCur = terraceY;
   terrace.position.set(0, terraceY, 2.05);
-  const organs = buildOrgans(torso, terrace, matBrass, matIron, matWood);
+  const organs = buildOrgans(torso, terrace);
+  const navigator = buildNavigator(terrace);
   const shield = new THREE.Group();
   shield.name = 'bow-combat-shield';
   const shieldAnchor = new THREE.Object3D();
@@ -3022,16 +2959,14 @@ export function createCastle({ cinematic = false } = {}) {
     w.lit = !!lit;
     if (lit) {
       w.litAt = -10;
-      w.paneMat.color.set(0xffe5a8);
-      w.paneMat.emissive.set(0xffb347);
-      w.paneMat.emissiveIntensity = 1.75;
+      w.paneMat.color.set(0xd89450);
+      w.paneMat.emissiveIntensity = 0.72;
       w.paneMat.opacity = 0.48;
       w.glow.visible = true;
-      w.glow.material.opacity = 0.50;
+      w.glow.material.opacity = 0.10;
     } else {
-      w.paneMat.color.set(0x524955);
-      w.paneMat.emissive.set(0xb27a46);
-      w.paneMat.emissiveIntensity = 0.22;
+      w.paneMat.color.set(0x4b424c);
+      w.paneMat.emissiveIntensity = 0.08;
       w.paneMat.opacity = 0.34;
       w.glow.visible = false;
       w.glow.material.opacity = 0;
@@ -3161,6 +3096,7 @@ export function createCastle({ cinematic = false } = {}) {
 
   function attachStarToken() {
     if (starToken) return;
+    if (windows[3].lit && !gudu.isHiccup()) navigator.celebrate();
     const topY = FLOOR_BASE_Y + builtFloors * FLOOR_H + 0.35;
     const g = new THREE.Group();
     g.position.set(0.95, topY, 0.3);
@@ -3186,7 +3122,7 @@ export function createCastle({ cinematic = false } = {}) {
     starToken = g;
   }
 
-  const shared = new Set([matWood, matWoodDark, matIron, matCopper, matBrass, matLeather, matBeam]);
+  const shared = new Set([matWood, matWoodDark, matIron, matCopper, matBrass, matBeam]);
   function disposeTree(root) {
     root.traverse(o => {
       if (o.isInstancedMesh) o.dispose();
@@ -3235,6 +3171,7 @@ export function createCastle({ cinematic = false } = {}) {
     terraceCur = terraceY;
     terrace.position.y = terraceY;
     organs.reset();
+    navigator.reset();
     setCombatShield(0);
     gait.reset();
     setCinemaBeat(null);
@@ -3330,11 +3267,10 @@ export function createCastle({ cinematic = false } = {}) {
         : beat ? beat.index >= 3 ? 1 : 0
         : w.lit ? clamp((time - w.litAt) * 2.4, 0, 1) : 0;
       w.paneMat.color.copy(darkPane).lerp(litPane, lit * 0.88);
-      w.paneMat.emissive.setHex(0xffc46b);
-      w.paneMat.emissiveIntensity = 0.22 + (1.58 + 0.24 * Math.sin(time * 2.8 + w.phase)) * lit * furnacePower;
+      w.paneMat.emissiveIntensity = 0.08 + (0.68 + 0.12 * Math.sin(time * 2.8 + w.phase)) * lit * furnacePower;
       w.paneMat.opacity = 0.34 + 0.16 * lit;
       w.glow.visible = lit > 0.002;
-      w.glow.material.opacity = (0.18 + 0.035 * Math.sin(time * 2.2 + w.phase)) * lit * furnacePower;
+      w.glow.material.opacity = (0.10 + 0.02 * Math.sin(time * 2.2 + w.phase)) * lit * furnacePower;
       windowPower += lit;
     });
     gait.updateSpill(grounded, windowPower, furnacePower);
@@ -3342,6 +3278,7 @@ export function createCastle({ cinematic = false } = {}) {
     terraceCur += (terraceY - terraceCur) * Math.min(1, dt * 3.2);
     terrace.position.y = terraceCur;
     organs.update(dt, time, shot?.organAges);
+    navigator.update(dt, time, grounded ? stride * 0.25 : 1);
     if (shot) flightK = wingDeploy;
     else flightK += ((flightMode ? 1 : 0) - flightK) * Math.min(1, dt * 4);
     wingMat.emissiveIntensity = 0.22 + flightK * (0.55 + 0.15 * Math.sin(time * 4.4));
@@ -3427,7 +3364,7 @@ export function createCastle({ cinematic = false } = {}) {
   }
 
   const darkPane = new THREE.Color(0x4b424c);
-  const litPane = new THREE.Color(0xffdc9e);
+  const litPane = new THREE.Color(0xd89450);
   let cinemaBeat = null;
   let cinemaPose = null;
   const shotStarts = [0, 8, 15, 22, 30, 38, 44, 52, 60, 68, 76];
@@ -3490,6 +3427,7 @@ export function createCastle({ cinematic = false } = {}) {
     torso.add(batch);
   });
 
+  configureCastleDetail(detail, group, torso, organs);
   return {
     group, torso, chimneyTip, bowlAnchor, bowlGroup, furnaceLight, windows, floors,
     update, reset, addFloor, attachStarToken, setWindowLit, setBowlVisual, setHeads, updateBeams,

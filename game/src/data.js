@@ -1,4 +1,4 @@
-// 游戏数据：《词灵号：玩懂大模型》 TokenCraft v7.0
+// 游戏数据：《词灵号：玩懂大模型》 TokenCraft
 // 保持 v1-v6 全部导出 100% 向后兼容，供 world.js / castle.js / codex.js 直接调用，并涵盖 6 岛 + 急诊 + 造物航线配置
 
 export const SLOT_IDS = ['castle', 'e', 'le', 'ta', 'xiang', 'chi'];

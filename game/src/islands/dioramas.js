@@ -57,7 +57,10 @@ export const PALETTES = {
 export const INK_HEX = 0x3a2a3e;
 
 const TAU = Math.PI * 2;
-const STANDARD_BATCH_KEYS = ['stone', 'timber', 'roof', 'metal', 'foliage', 'crystal', 'ember', 'cloth'];
+function batchMaterialKey(key) {
+  // Numbered continuations share the material of their first Uint16 batch.
+  return key.replace(/\d+$/, '');
+}
 
 function clamp(v, lo, hi) {
   return Math.max(lo, Math.min(hi, v));
@@ -89,10 +92,10 @@ function decodeBase64Bytes(b64) {
 // 解码 <3h3b3B 12-Byte 打包顶点与 Uint16 索引缓冲
 export function decodePackedBatchGeometry(THREE, pair, scale = 1024) {
   if (!Array.isArray(pair) || pair.length < 2) return null;
-  const [vB64, iB64] = pair;
+  const [vB64, iB64, [vertexOffset, indexOffset] = [0, 0]] = pair;
   if (!vB64 || !iB64) return null;
 
-  const vBytes = decodeBase64Bytes(vB64);
+  const vBytes = decodeBase64Bytes(vB64).subarray(vertexOffset);
   const vView = new DataView(vBytes.buffer, vBytes.byteOffset, vBytes.byteLength);
   const vertCount = Math.floor(vBytes.byteLength / 12);
   const positions = new Float32Array(vertCount * 3);
@@ -120,7 +123,7 @@ export function decodePackedBatchGeometry(THREE, pair, scale = 1024) {
     uvs[i2 + 1] = (pz - py * 0.68) * 0.2;
   }
 
-  const iBytes = decodeBase64Bytes(iB64);
+  const iBytes = decodeBase64Bytes(iB64).subarray(indexOffset);
   const iView = new DataView(iBytes.buffer, iBytes.byteOffset, iBytes.byteLength);
   const idxCount = Math.floor(iBytes.byteLength / 2);
   const indices = new Uint16Array(idxCount);
@@ -478,9 +481,9 @@ export function createBlenderBossGroup(bossIdx = 0, opts = {}) {
   let geoSet = cachedBossGeos.get(key);
   if (!geoSet) {
     geoSet = {};
-    for (const bName of STANDARD_BATCH_KEYS) {
-      if (!rawBatches[bName]) continue;
-      const g = decodePackedBatchGeometry(THREE, rawBatches[bName], SCALE_6TO8);
+    for (const [bName, packed] of Object.entries(rawBatches)) {
+      if (!Array.isArray(packed)) continue;
+      const g = decodePackedBatchGeometry(THREE, packed, SCALE_6TO8);
       if (g) geoSet[bName] = g;
     }
     cachedBossGeos.set(key, geoSet);
@@ -494,15 +497,14 @@ export function createBlenderBossGroup(bossIdx = 0, opts = {}) {
   rig.name = key + '-rig';
   root.add(rig);
 
-  for (const bName of STANDARD_BATCH_KEYS) {
-    const geo = geoSet[bName];
-    if (!geo) continue;
-    const mat = mats[bName] || mats.stone;
+  for (const [bName, geo] of Object.entries(geoSet)) {
+    const materialKey = batchMaterialKey(bName);
+    const mat = mats[materialKey] || mats.stone;
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = key + '-' + bName;
-    mesh.castShadow = bName !== 'ember';
-    mesh.receiveShadow = bName !== 'ember';
-    if (bName !== 'ember') {
+    mesh.castShadow = materialKey !== 'ember';
+    mesh.receiveShadow = materialKey !== 'ember';
+    if (materialKey !== 'ember') {
       bindBossStudioReflection(THREE, mesh, mat);
     }
     rig.add(mesh);
@@ -743,16 +745,17 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     const staticBatches = asset?.staticBatches || asset?.batches || {};
     const staticMeshes = {};
 
-    for (const bName of STANDARD_BATCH_KEYS) {
-      if (!staticBatches[bName]) continue;
-      const geo = trackGeo(decodePackedBatchGeometry(THREE, staticBatches[bName], scale));
+    for (const [bName, packed] of Object.entries(staticBatches)) {
+      if (!Array.isArray(packed)) continue;
+      const geo = trackGeo(decodePackedBatchGeometry(THREE, packed, scale));
       if (!geo) continue;
-      const mat = sharedBatchMats[bName] || sharedBatchMats.stone;
+      const materialKey = batchMaterialKey(bName);
+      const mat = sharedBatchMats[materialKey] || sharedBatchMats.stone;
       const mesh = new THREE.Mesh(geo, mat);
       mesh.name = 'batch-' + bName;
-      mesh.castShadow = bName !== 'ember';
-      mesh.receiveShadow = bName !== 'ember';
-      if (bName === 'metal' || bName === 'crystal') {
+      mesh.castShadow = materialKey !== 'ember';
+      mesh.receiveShadow = materialKey !== 'ember';
+      if (materialKey === 'metal' || materialKey === 'crystal') {
         bindMetallicReflection(THREE, mesh, mat);
       }
       staticGroup.add(mesh);
@@ -771,27 +774,18 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       pGroup.userData.basePivot = pGroup.position.clone();
       const partMats = {};
 
-      for (const bName of STANDARD_BATCH_KEYS) {
-        if (!Array.isArray(partBatches[bName])) continue;
-        const geo = trackGeo(decodePackedBatchGeometry(THREE, partBatches[bName], scale));
+      for (const [bName, packed] of Object.entries(partBatches)) {
+        if (!Array.isArray(packed)) continue;
+        const geo = trackGeo(decodePackedBatchGeometry(THREE, packed, scale));
         if (!geo) continue;
-        // 自动核验: 若打包顶点中心仍在世界 pivot 附近而非局部 [0,0,0], 自动归零到局部 pivot
-        if (geo.boundingSphere && Math.hypot(pivot[0], pivot[1], pivot[2]) > 2.5) {
-          const c = geo.boundingSphere.center;
-          const distToWorld = Math.hypot(c.x - pivot[0], c.y - pivot[1], c.z - pivot[2]);
-          const distToLocal = Math.hypot(c.x, c.y, c.z);
-          if (distToWorld + 1.0 < distToLocal) {
-            geo.translate(-pivot[0], -pivot[1], -pivot[2]);
-            geo.computeBoundingSphere();
-          }
-        }
-        const baseMat = sharedBatchMats[bName] || sharedBatchMats.stone;
+        const materialKey = batchMaterialKey(bName);
+        const baseMat = sharedBatchMats[materialKey] || sharedBatchMats.stone;
         const mat = cloneDynamicMats ? trackMat(baseMat.clone()) : baseMat;
         const mesh = new THREE.Mesh(geo, mat);
         mesh.name = partName + '-' + bName;
-        mesh.castShadow = bName !== 'ember';
-        mesh.receiveShadow = bName !== 'ember';
-        if (bName === 'metal' || bName === 'crystal') {
+        mesh.castShadow = materialKey !== 'ember';
+        mesh.receiveShadow = materialKey !== 'ember';
+        if (materialKey === 'metal' || materialKey === 'crystal') {
           bindMetallicReflection(THREE, mesh, mat);
         }
         pGroup.add(mesh);
@@ -802,8 +796,28 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       animGroups[partName] = pGroup;
     }
 
+    const { artisan, artisanArm } = animGroups;
+    if (artisan && artisanArm) {
+      artisan.add(artisanArm);
+      artisanArm.position.sub(artisan.position);
+    }
+
+    function poseArtisan(time, strike = false, facing = strike ? 0 : 0.13) {
+      if (!artisan || !artisanArm) return;
+      artisan.scale.y = 1 + Math.sin(time * 2.05) * 0.011;
+      artisan.rotation.y = facing + Math.sin(time * 0.9) * 0.035;
+      if (strike) {
+        const beat = ((time * 1.15 % 1) + 1) % 1;
+        artisanArm.rotation.x = -0.62 + 0.73 * smoothstep(0.48, 0.83, beat) * (1 - smoothstep(0.84, 1, beat));
+      } else {
+        const wave = smoothstep(0.15, 0.85, Math.sin(time * 0.81));
+        artisanArm.rotation.z = 0.05 + wave * (0.21 + Math.sin(time * 7) * 0.22);
+      }
+    }
+
     return {
       container,
+      poseArtisan,
       staticGroup,
       staticMeshes,
       animGroups,
@@ -1027,7 +1041,7 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     return mesh;
   }
 
-  // 柔和接触阴影贴花、随风微摆立体草簇野花、以及 smoothstep 羽化空气微光雾材质
+  // 柔和接触阴影贴花
   const contactPixels = new Uint8Array(64 * 64 * 4);
   for (let y = 0; y < 64; y++) {
     for (let x = 0; x < 64; x++) {
@@ -1070,202 +1084,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       disc.renderOrder = 1;
       parentGroup.add(disc);
     }
-  }
-
-  function buildGrassClumpGeo() {
-    const pos = [];
-    const nrm = [];
-    const col = [];
-    const blades = [
-      [0.0, 0.0, 0.0, 0.62, 0.12, 0.06],
-      [-0.14, 0.08, 0.65, 0.54, 0.11, 0.22],
-      [0.15, 0.06, -0.55, 0.56, 0.11, 0.20],
-      [0.04, -0.15, 1.85, 0.50, 0.10, 0.24],
-      [-0.12, -0.11, -1.95, 0.52, 0.10, 0.23],
-      [0.18, -0.06, 1.15, 0.44, 0.09, 0.28],
-      [-0.18, 0.12, 2.55, 0.46, 0.09, 0.27],
-    ];
-    const rootC = new THREE.Color(0x3a6e4a);
-    const tipC = new THREE.Color(0xb8e673);
-    const tmpC = new THREE.Color();
-    for (const [ox, oz, yaw, h, w, bend] of blades) {
-      const ca = Math.cos(yaw);
-      const sa = Math.sin(yaw);
-      const segs = 3;
-      for (let s = 0; s < segs; s++) {
-        const t0 = s / segs;
-        const t1 = (s + 1) / segs;
-        const w0 = w * (1 - t0 * 0.78);
-        const w1 = w * (1 - t1 * 0.88);
-        const y0 = t0 * h;
-        const y1 = t1 * h;
-        const b0 = bend * t0 * t0;
-        const b1 = bend * t1 * t1;
-        const p0L = [ox - ca * w0 + sa * b0, y0, oz - sa * w0 + ca * b0];
-        const p0R = [ox + ca * w0 + sa * b0, y0, oz + sa * w0 + ca * b0];
-        const p1L = [ox - ca * w1 + sa * b1, y1, oz - sa * w1 + ca * b1];
-        const p1R = [ox + ca * w1 + sa * b1, y1, oz + sa * w1 + ca * b1];
-        const nx = sa * 0.45;
-        const ny = 0.76;
-        const nz = ca * 0.45;
-        for (const [va, vb, vc, ta, tb, tc] of [
-          [p0L, p0R, p1R, t0, t0, t1],
-          [p0L, p1R, p1L, t0, t1, t1],
-        ]) {
-          for (const [pt, tt] of [[va, ta], [vb, tb], [vc, tc]]) {
-            pos.push(pt[0], pt[1], pt[2]);
-            nrm.push(nx, ny, nz);
-            tmpC.copy(rootC).lerp(tipC, tt);
-            col.push(tmpC.r, tmpC.g, tmpC.b);
-          }
-        }
-      }
-    }
-    const g = trackGeo(new THREE.BufferGeometry());
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    g.computeBoundingSphere();
-    return g;
-  }
-
-  function buildWildflowerGeo() {
-    const parts = [];
-    const petalGeo = new THREE.SphereGeometry(0.085, 6, 5);
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * TAU;
-      parts.push({
-        geo: petalGeo,
-        matrix: composeM4(Math.cos(a) * 0.095, 0.34, Math.sin(a) * 0.095, 1.15, 0.42, 0.85, 0.18, -a, 0),
-        paint: 0xffffff,
-      });
-    }
-    parts.push({
-      geo: petalGeo,
-      matrix: composeM4(0, 0.36, 0, 0.72, 0.58, 0.72),
-      paint: 0xffe27a,
-    });
-    const merged = mergeParts(parts);
-    petalGeo.dispose();
-    return merged;
-  }
-
-  const sharedGrassClumpGeo = buildGrassClumpGeo();
-  const sharedWildflowerGeo = buildWildflowerGeo();
-  const sharedGrassMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      roughness: 0.76,
-      metalness: 0.02,
-      side: THREE.DoubleSide,
-    })
-  );
-  const sharedFlowerMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      roughness: 0.48,
-      metalness: 0.02,
-      emissive: 0xffd27a,
-      emissiveIntensity: 0.24,
-    })
-  );
-
-  function createSwayingMeadow(spots, {
-    grassTints = [0x92cf68, 0x7ab85a, 0xa8dc74, 0x67a456],
-    flowerColors = [0xfff2b0, 0xffb3a0, 0x9ef7e4, 0xffd166],
-    flowerStride = 2,
-  } = {}) {
-    const holder = new THREE.Group();
-    holder.name = 'storybook-meadow-tufts';
-    if (!Array.isArray(spots) || spots.length === 0) {
-      return { group: holder, animate() {} };
-    }
-    const grassInst = new THREE.InstancedMesh(sharedGrassClumpGeo, sharedGrassMat, spots.length);
-    grassInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    grassInst.castShadow = false;
-    grassInst.receiveShadow = true;
-    const flowerSpots = spots.filter((_, idx) => idx % flowerStride === 0);
-    const flowerInst = flowerSpots.length > 0
-      ? new THREE.InstancedMesh(sharedWildflowerGeo, sharedFlowerMat, flowerSpots.length)
-      : null;
-    if (flowerInst) {
-      flowerInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      holder.add(flowerInst);
-    }
-    spots.forEach(([x, y, z, s = 1, yaw = 0], idx) => {
-      grassInst.setMatrixAt(idx, composeM4(x, y, z, s, s, s, 0, yaw, 0));
-      grassInst.setColorAt(idx, tmpCol.setHex(grassTints[idx % grassTints.length]));
-    });
-    grassInst.instanceMatrix.needsUpdate = true;
-    if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
-    if (flowerInst) {
-      flowerSpots.forEach(([x, y, z, s = 1, yaw = 0], fIdx) => {
-        const fs = s * 0.95;
-        flowerInst.setMatrixAt(fIdx, composeM4(x + 0.08, y + 0.02, z + 0.06, fs, fs, fs, 0, yaw + 0.6, 0));
-        flowerInst.setColorAt(fIdx, tmpCol.setHex(flowerColors[fIdx % flowerColors.length]));
-      });
-      flowerInst.instanceMatrix.needsUpdate = true;
-      if (flowerInst.instanceColor) flowerInst.instanceColor.needsUpdate = true;
-    }
-    holder.add(grassInst);
-
-    function animate(time) {
-      for (let i = 0; i < spots.length; i++) {
-        const [x, y, z, s = 1, yaw = 0] = spots[i];
-        const breeze = Math.sin(time * 2.05 + x * 0.42 + z * 0.34) * 0.085;
-        grassInst.setMatrixAt(i, composeM4(x, y, z, s, s, s, breeze * 0.6, yaw, breeze));
-      }
-      grassInst.instanceMatrix.needsUpdate = true;
-      if (flowerInst) {
-        for (let fIdx = 0; fIdx < flowerSpots.length; fIdx++) {
-          const [x, y, z, s = 1, yaw = 0] = flowerSpots[fIdx];
-          const fs = s * 0.95;
-          const breeze = Math.sin(time * 2.05 + x * 0.42 + z * 0.34 + 0.3) * 0.095;
-          flowerInst.setMatrixAt(fIdx, composeM4(x + 0.08, y + 0.02, z + 0.06, fs, fs, fs, breeze * 0.6, yaw + 0.6, breeze));
-        }
-        flowerInst.instanceMatrix.needsUpdate = true;
-      }
-    }
-    return { group: holder, animate };
-  }
-
-  function sampleRingTuftSpots({
-    cx = -1.0,
-    cz = -1.0,
-    y = 0.28,
-    radii = [7.8, 11.4, 14.8],
-    counts = [10, 14, 16],
-    zMin = -16.0,
-    zMax = 16.0,
-    shipPose = null,
-    avoid = [],
-    seed = 101,
-  } = {}) {
-    const rnd = lcg(seed);
-    const out = [];
-    radii.forEach((rad, rIdx) => {
-      const cnt = counts[rIdx] || 12;
-      for (let i = 0; i < cnt; i++) {
-        const a = TAU * ((i + rnd() * 0.65) / cnt);
-        const rr = rad + (rnd() - 0.5) * 1.35;
-        const px = cx + Math.cos(a) * rr;
-        const pz = cz + Math.sin(a) * rr;
-        if (pz < zMin || pz > zMax) continue;
-        if (shipPose && Math.hypot(px - shipPose.x, pz - shipPose.z) < 5.35) continue;
-        let blocked = false;
-        for (const [ax, az, ar] of avoid) {
-          if (Math.hypot(px - ax, pz - az) < ar) {
-            blocked = true;
-            break;
-          }
-        }
-        if (blocked) continue;
-        out.push([px, y, pz, 0.84 + rnd() * 0.46, rnd() * TAU]);
-      }
-    });
-    return out;
   }
 
   function createFeatheredMistMaterial(colorHex = 0x9ef7e4, maxOpacity = 0.13, useInstanceColor = false) {
@@ -1605,7 +1423,7 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
           id: 'armillary_ring',
           labelZh: '破晓天工星环',
           labelEn: 'Dawn Celestial Ring',
-          worldPos: new THREE.Vector3(0.0, 15.8, -5.8),
+          worldPos: new THREE.Vector3(0.0, 17.05, -5.8),
         },
       ],
     };
@@ -2024,26 +1842,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       [-1.4, 0.28, 0.6, 5.4, 5.4, 0.24],
     ]);
 
-    const meadow = createSwayingMeadow(
-      sampleRingTuftSpots({
-        cx: -1.4,
-        cz: 0.4,
-        y: 0.24,
-        radii: [6.8, 10.4, 14.2],
-        counts: [10, 14, 16],
-        zMin: -2.0,
-        zMax: 14.8,
-        shipPose: stage.shipPose,
-        avoid: [[-1.4, 0.6, 5.6]],
-        seed: 202,
-      }),
-      {
-        grassTints: [0x8ec865, 0xa5d870, 0x74ae58, 0xb8df78],
-        flowerColors: [0xfff0aa, 0xffb39e, 0xffe082, 0x9ef5e2],
-      }
-    );
-    group.add(meadow.group);
-
     // 柔和暮光广场暖金补光
     const plazaFill = new THREE.PointLight(0xffcb85, 13, 24, 1.5);
     plazaFill.position.set(-1.4, 5.6, 2.4);
@@ -2100,7 +1898,7 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       curYaw += (targetYaw - curYaw) * Math.min(1, dt * 4.8);
       warnAmount += ((warn ? 1 : 0) - warnAmount) * Math.min(1, dt * 5.2);
 
-      meadow.animate(time);
+      decoded.poseArtisan(time);
 
       if (needle) {
         const jitter = warnAmount * Math.sin(time * 24.0) * 0.14;
@@ -2140,26 +1938,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       [-8.6, 0.42, -0.8, 2.4, 2.4, 0.28],
       [5.6, 0.42, -1.2, 2.4, 2.4, 0.28],
     ]);
-
-    const meadow = createSwayingMeadow(
-      sampleRingTuftSpots({
-        cx: -1.2,
-        cz: -1.2,
-        y: 0.08,
-        radii: [12.0, 15.0, 17.4],
-        counts: [10, 14, 14],
-        zMin: 1.4,
-        zMax: 16.5,
-        shipPose: stage.shipPose,
-        avoid: [[-1.5, -1.6, 11.2]],
-        seed: 303,
-      }),
-      {
-        grassTints: [0x82c66a, 0x9bd672, 0x6bad5c, 0xb2e27e],
-        flowerColors: [0xfff4bc, 0x9ef5e4, 0xffc692, 0xffe07d],
-      }
-    );
-    group.add(meadow.group);
 
     // 环形书院内廊暖橙阅读点光源群 (彻底提亮回廊书架死黑暗部)
     for (const [lx, ly, lz, inten] of [
@@ -2233,7 +2011,7 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       tideCur += (targetTide - tideCur) * Math.min(1, dt * 4.2);
       ragBlend += ((ragActive ? 1 : 0) - ragBlend) * Math.min(1, dt * 6.0);
 
-      meadow.animate(time);
+      decoded.poseArtisan(time);
       water.mesh.position.y = tideCur + Math.sin(time * 1.9) * 0.045;
       water.animate(time, flooded ? 0.65 : ragBlend * 0.35);
 
@@ -2294,26 +2072,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       [5.2, 1.58, -2.4, 4.8, 4.8, 0.34],
     ]);
 
-    const meadow = createSwayingMeadow(
-      sampleRingTuftSpots({
-        cx: -0.8,
-        cz: -0.6,
-        y: 0.22,
-        radii: [8.8, 12.2, 15.2],
-        counts: [9, 13, 15],
-        zMin: 2.2,
-        zMax: 15.4,
-        shipPose: stage.shipPose,
-        avoid: [[5.2, -2.4, 6.2], [-6.4, -6.4, 8.2]],
-        seed: 404,
-      }),
-      {
-        grassTints: [0x6fb26a, 0x86c678, 0x5d9c62, 0x9ed884],
-        flowerColors: [0xffe999, 0x9ef5ea, 0xffd27a, 0xc8e4ff],
-      }
-    );
-    group.add(meadow.group);
-
     // 清透天青主补光 + 表盘与钟楼暖金内照明 (彻底告别黑曜石钟塔死黑暗部)
     const towerCyanFill = new THREE.PointLight(0x7edcff, 24, 30, 1.35);
     towerCyanFill.position.set(-2.6, 11.4, 2.2);
@@ -2367,10 +2125,10 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
         blending: THREE.AdditiveBlending,
       })
     );
-    const orbitTrackA = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(3.38, 0.018, 6, 48)), orbitTrackMat);
+    const orbitTrackA = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(3.38, 0.018, 5, 48)), orbitTrackMat);
     orbitTrackA.position.set(armPt[0], armPt[1], armPt[2]);
     orbitTrackA.rotation.set(0.42, 0.24, 0.18);
-    const orbitTrackB = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(3.72, 0.014, 6, 48)), orbitTrackMat);
+    const orbitTrackB = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(3.72, 0.014, 5, 48)), orbitTrackMat);
     orbitTrackB.position.set(armPt[0], armPt[1], armPt[2]);
     orbitTrackB.rotation.set(-0.55, -0.28, 0.62);
     group.add(orbitTrackA, orbitTrackB);
@@ -2429,7 +2187,7 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       passGlow += ((isPass ? 1 : 0) - passGlow) * Math.min(1, dt * 5.0);
       hackGlow += ((isHack ? 1 : 0) - hackGlow) * Math.min(1, dt * 7.0);
 
-      meadow.animate(time);
+      decoded.poseArtisan(time);
 
       const baseSpeed = 0.24 + steps * 0.32;
       if (isHack) {
@@ -2500,6 +2258,11 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     group.add(decoded.container);
 
     const craneHook = decoded.animGroups.craneHook || null;
+    const craneCargo = decoded.animGroups.craneCargo || null;
+    if (craneHook && craneCargo) {
+      craneHook.add(craneCargo);
+      craneCargo.position.sub(craneHook.position);
+    }
     const skiff = decoded.animGroups.skiff || null;
     const gatePt = decoded.mounts.mcpGate || [-8.6, 5.4, -3.4];
     const cranePt = decoded.mounts.dispatchCrane || [6.4, 13.5, -4.4];
@@ -2511,26 +2274,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       [-8.6, 0.96, -3.4, 4.8, 3.4, 0.34],
       [6.4, 0.96, -4.4, 3.8, 3.4, 0.32],
     ]);
-
-    const meadow = createSwayingMeadow(
-      sampleRingTuftSpots({
-        cx: -1.0,
-        cz: -1.2,
-        y: 0.25,
-        radii: [11.2, 14.4, 16.8],
-        counts: [9, 12, 14],
-        zMin: 3.4,
-        zMax: 16.2,
-        shipPose: stage.shipPose,
-        avoid: [[-1.8, 1.35, 3.8]],
-        seed: 505,
-      }),
-      {
-        grassTints: [0x82be62, 0x98ce6c, 0x6ea458, 0xb0da76],
-        flowerColors: [0xfff0aa, 0xffb69b, 0x9ef5dc, 0xffd275],
-      }
-    );
-    group.add(meadow.group);
 
     const harborWarmLight = new THREE.PointLight(0xffc67a, 14, 22, 1.45);
     harborWarmLight.position.set(-1.8, 5.4, 1.6);
@@ -2601,7 +2344,7 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       shieldGlow += ((isBlocked ? 1 : 0) - shieldGlow) * Math.min(1, dt * 6.5);
       dispatchProg += ((isDispatched ? 1 : 0) - dispatchProg) * Math.min(1, dt * 4.5);
 
-      meadow.animate(time);
+      decoded.poseArtisan(time);
       canalWater.animate(time, dispatchProg * 0.4);
 
       if (craneHook) {
@@ -2610,7 +2353,15 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
         const amp = isCalling ? 0.22 : 0.05;
         craneHook.rotation.z = Math.sin(time * speed) * amp;
         craneHook.rotation.x = Math.cos(time * speed * 0.8) * amp * 0.6;
-        craneHook.position.y = base.y + Math.sin(time * 1.6) * 0.25 - (isCalling ? 0.55 : 0);
+        const drop = (isCalling ? 0.55 : 0) - Math.sin(time * 1.6) * 0.25;
+        if (craneCargo) {
+          craneCargo.position.y = -drop;
+          for (const cable of craneHook.children) {
+            if (cable.isMesh) cable.scale.y = 1 + drop / 2.35;
+          }
+        } else {
+          craneHook.position.y = base.y - drop;
+        }
       }
 
       if (skiff) {
@@ -2666,26 +2417,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       ...shrines.map(([sx, , sz]) => [sx, 0.56, sz, 2.4, 2.4, 0.30]),
     ];
     addContactShadows(group, shadowSpecs);
-
-    const meadow = createSwayingMeadow(
-      sampleRingTuftSpots({
-        cx: -1.2,
-        cz: -1.6,
-        y: 0.29,
-        radii: [12.0, 14.8, 16.8],
-        counts: [10, 12, 14],
-        zMin: 2.8,
-        zMax: 16.2,
-        shipPose: stage.shipPose,
-        avoid: [[dockPt[0], dockPt[2], 3.8], ...shrines.map(([sx, , sz]) => [sx, sz, 2.9])],
-        seed: 606,
-      }),
-      {
-        grassTints: [0x6bb87a, 0x82cc8c, 0x5da272, 0x98dc9e],
-        flowerColors: [0x9ef7ea, 0xffe49c, 0xf5b2e0, 0x9ad8ff],
-      }
-    );
-    group.add(meadow.group);
 
     // 八座水晶亭顶部瓦面天青极光补光 + 蒸馏炉暖金照明 + 每座亭内柔和八色水晶点光晕
     const sanctuarySkyLight = new THREE.PointLight(0x8ce8ff, 22, 34, 1.35);
@@ -2807,7 +2538,7 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       const rawExperts = Array.isArray(telemetry.activeExperts) ? telemetry.activeExperts : [1, 5];
       const activeSet = new Set(rawExperts.map(n => clamp(Math.floor(Number(n) || 0), 0, 7)));
 
-      meadow.animate(time);
+      decoded.poseArtisan(time);
       mirrorPool.animate(time, collapsed ? 0.35 : 0.15);
       pillarBeamMat.uniforms.uTime.value = time;
       linkBeamMat.uniforms.uTime.value = time;
@@ -2908,27 +2639,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       ...brokenPillars.map(([px, , pz]) => [px, 0.24, pz, 2.6, 2.6, 0.34]),
     ]);
 
-    const stormMeadow = createSwayingMeadow(
-      sampleRingTuftSpots({
-        cx: -0.6,
-        cz: -1.2,
-        y: 0.20,
-        radii: [9.8, 14.8, 17.6],
-        counts: [8, 10, 12],
-        zMin: 0.5,
-        zMax: 16.5,
-        shipPose: stage.shipPose,
-        avoid: [[altarPt[0], altarPt[2], 2.8]],
-        seed: 707,
-      }),
-      {
-        grassTints: [0x4c7c7a, 0x5c968c, 0x426878, 0x6cb0a0],
-        flowerColors: [0x8ef5e4, 0xffcf78, 0xc8a8ff, 0x9edcff],
-        flowerStride: 3,
-      }
-    );
-    group.add(stormMeadow.group);
-
     // 古剧场悬链火盆暖火点光 + 天青风暴环境补光 (彻底消除古剧场死黑暗部)
     const arenaSkyFill = new THREE.PointLight(0x76d0ff, 22, 34, 1.35);
     arenaSkyFill.position.set(-0.4, 8.6, 3.4);
@@ -3005,7 +2715,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     function update(dt, time, telemetry = {}) {
       const guarded = telemetry.toolState === 'blocked' || telemetry.verifierState === 'pass';
 
-      stormMeadow.animate(time);
       stormWater.animate(time, guarded ? 0.35 : 0.15);
 
       brokenPillars.forEach(([bx, by, bz], i) => {
@@ -3058,7 +2767,14 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     const forgeRingA = decoded.animGroups.forgeRingA || null;
     const forgeRingB = decoded.animGroups.forgeRingB || null;
     const anvilPt = decoded.mounts.anvil || [1.8, 3.05, 1.8];
-    const ringPivot = decoded.mounts.ringPivot || [0.0, 11.4, -5.8];
+    const smith = decoded.animGroups.artisan;
+    let smithFacing = 0;
+    if (smith) {
+      smith.position.x += 2.21;
+      smith.position.z += 0.78;
+      smithFacing = Math.atan2(anvilPt[0] - smith.position.x, anvilPt[2] - smith.position.z);
+    }
+    const ringPivot = decoded.mounts.ringPivot || [0.0, 12.65, -5.8];
     const colTops = Array.isArray(decoded.mounts.colonnadeTops) && decoded.mounts.colonnadeTops.length >= 5
       ? [
           decoded.mounts.colonnadeTops[0],
@@ -3085,27 +2801,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       [7.2, 0.76, -1.2, 2.6, 2.6, 0.28],
     ]);
 
-    // 圣殿外环草坪随风摇曳的立体草簇与繁花 (彻底取代旧版扁平六边形色块!)
-    const gardenMeadow = createSwayingMeadow(
-      sampleRingTuftSpots({
-        cx: 0.0,
-        cz: -0.8,
-        y: 0.38,
-        radii: [17.8, 19.4, 20.6],
-        counts: [14, 16, 16],
-        zMin: -4.0,
-        zMax: 19.5,
-        shipPose: stage.shipPose,
-        avoid: [],
-        seed: 808,
-      }),
-      {
-        grassTints: [0x82c65e, 0x9ad66b, 0x6fae54, 0xb4e27a],
-        flowerColors: [0xfff2b8, 0xffb2a6, 0xffd272, 0x9ef5e2],
-      }
-    );
-    group.add(gardenMeadow.group);
-
     // 锻造铁砧祭台与穹顶熔炉核心暖金炉火点光
     const anvilHearthLight = new THREE.PointLight(0xffbd64, 18, 20, 1.45);
     anvilHearthLight.position.set(1.2, 4.5, 0.4);
@@ -3113,7 +2808,7 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
 
     // 5 道柱廊羽化微光流汇聚向停泊的飞船
     const slotColors = [0xffc867, 0x8ef5dc, 0x79d6fc, 0xd3a1ff, 0xff967e];
-    const streamGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.32, 1, 12, 1, true));
+    const streamGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.32, 1, 8, 1, true));
     const streamMat = createFeatheredMistMaterial(0xffffff, 0.11, true);
     const convergeStreams = new THREE.InstancedMesh(streamGeo, streamMat, 5);
     convergeStreams.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -3132,13 +2827,13 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
         blending: THREE.AdditiveBlending,
       })
     );
-    const sigilRing = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(4.65, 0.085, 8, 36)), sigilMat);
+    const sigilRing = new THREE.Mesh(trackGeo(new THREE.RingGeometry(4.57, 4.73, 36)), sigilMat);
     sigilRing.position.set(stage.shipPose.x, 0.80, stage.shipPose.z);
-    sigilRing.rotation.x = Math.PI / 2;
+    sigilRing.rotation.x = -Math.PI / 2;
     group.add(sigilRing);
 
     // 破晓空中飞舞的 24 片立体弧面花瓣 (无任何落草扁平六边形!)
-    const petalGeo = trackGeo(new THREE.PlaneGeometry(0.28, 0.18, 3, 2));
+    const petalGeo = trackGeo(new THREE.PlaneGeometry(0.28, 0.18, 2, 2));
     const pPos = petalGeo.attributes.position;
     for (let i = 0; i < pPos.count; i++) {
       const px = pPos.getX(i) / 0.14;
@@ -3177,7 +2872,7 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
         titleEn: 'Master Forge Anvil',
         subEn: 'Craft Your Own Model',
       },
-      new THREE.Vector3(anvilPt[0] + 0.2, anvilPt[1] + 2.15, anvilPt[2] + 0.6),
+      new THREE.Vector3(anvilPt[0] + 0.2, anvilPt[1] + 3.20, anvilPt[2] + 0.6),
       0xe8c77a
     );
     const ringLabel = createFloatingLabel(
@@ -3201,7 +2896,7 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       const kind = telemetry.forgeKind || '';
       const speed = training ? 1.85 : 0.38;
 
-      gardenMeadow.animate(time);
+      decoded.poseArtisan(time, true, smithFacing);
       streamMat.uniforms.uTime.value = time;
       streamMat.uniforms.uOpacity.value = training ? 0.14 : 0.085;
 

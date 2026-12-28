@@ -1,4 +1,4 @@
-// TokenCraft v7.0 - Track N1: Spark Coins, 5-Rank Navigator Ladder, Mastery Badge Wall,
+// TokenCraft - Track N1: Spark Coins, 5-Rank Navigator Ladder, Mastery Badge Wall,
 // Golden Coin Rain & Stage-Clear Reward Chest Modal
 // Pure DOM + inline SVG + localStorage (0 external URLs, 0 Unicode emoji, 0 em-dashes)
 

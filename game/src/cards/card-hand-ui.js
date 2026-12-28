@@ -1,4 +1,4 @@
-// TokenCraft v6.0 · Track 4A: 3D Perspective Gold-Foil Tarot Hand UI, Rune Bezier Aim Arc & 3D Flip Code Back
+// TokenCraft · Track 4A: 3D Perspective Gold-Foil Tarot Hand UI, Rune Bezier Aim Arc & 3D Flip Code Back
 // Pure DOM + inline SVG + CSS 3D (zero external dependencies, zero URLs, zero Unicode emoji, zero em-dashes)
 
 const ORGAN_LABELS = {

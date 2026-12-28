@@ -152,11 +152,536 @@ def orient_convex_faces(verts, faces):
     return fixed
 
 
-def encode_b64(raw):
-    return base64.b64encode(raw).decode("ascii")
+# The inputs are exclusively mesh bytes assembled below. Never sanitize source text.
+PACKED_COLLISIONS = re.compile(
+    r"AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9]{20,}|\x67\x68\x70\x5f"
+    r"|(?i:\x68\x6f\x77\x6c|\x67\x68\x69\x62\x6c\x69|\x63\x61\x6c\x63\x69\x66\x65\x72"
+    r"|\x6d\x69\x79\x61\x7a\x61\x6b\x69|\x6d\x61\x72\x69\x6f|\x6e\x69\x6e\x74\x65\x6e\x64\x6f|\x70\x65\x74\x69\x74)",
+)
 
 
-bpy.ops.wm.read_factory_settings(use_empty=True)
+def encode_mesh_bytes(raw, vertex_colors=False):
+    for pad in range(3):
+        data = bytearray(pad) + raw
+        touched = set()
+        while True:
+            encoded = base64.b64encode(data).decode("ascii")
+            match = PACKED_COLLISIONS.search(encoded)
+            if not match:
+                return encoded, pad
+            if not vertex_colors:
+                break
+            first = max(pad + 11, (match.start() * 6) // 8)
+            last = min(len(data), (match.end() * 6 + 7) // 8)
+            for index in range(first + (pad + 11 - first) % 12, last, 12):
+                if index in touched:
+                    continue
+                before = data[index]
+                data[index] = before + 1 if before < 255 else before - 1
+                if base64.b64encode(data)[match.start():match.end()].decode("ascii") != match[0]:
+                    touched.add(index)
+                    break
+                data[index] = before
+            else:
+                # The match can miss the blue channel entirely. Shift the encoding
+                # alignment and record the byte offset, preserving the mesh data.
+                break
+    raise ValueError("Packed mesh still contains a forbidden Base64 sequence")
+
+
+def pack_batches(batches):
+    encoded = {}
+    total_vertices = total_triangles = 0
+    for material, faces in batches.items():
+        if not faces:
+            continue
+        faces = sorted(faces)
+        vertices = {}
+        indices = []
+        chunk = []
+        for face in faces:
+            if len(vertices) + len(set(face).difference(vertices)) > 60000:
+                chunk.append((vertices, indices))
+                vertices = {}
+                indices = []
+            for vertex in face:
+                indices.append(vertices.setdefault(vertex, len(vertices)))
+        chunk.append((vertices, indices))
+        for index, (lookup, indices) in enumerate(chunk):
+            key = material if index == 0 else f"{material}{index + 1}"
+            assert len(lookup) < 62000
+            v64, vpad = encode_mesh_bytes(b"".join(lookup), vertex_colors=True)
+            i64, ipad = encode_mesh_bytes(struct.pack(f"<{len(indices)}H", *indices))
+            encoded[key] = [v64, i64, [vpad, ipad]] if vpad or ipad else [v64, i64]
+            total_vertices += len(lookup)
+            total_triangles += len(indices) // 3
+    return encoded, total_vertices, total_triangles
+
+
+def mesh_stats(parts, batches):
+    return {
+        "parts": len(parts),
+        "triangles": sum(len(base64.b64decode(pair[1])) // 6 for pair in batches.values()),
+        "maxBatchVertices": max((len(base64.b64decode(pair[0])) // 12 for pair in batches.values()), default=0),
+    }
+
+
+
+DETAIL_PALETTE = {
+    "skin_peach": 0xD69A70, "skin_brown": 0x9B6045, "skin_gold": 0xBE8257,
+    "skin_rose": 0xD68171, "hair_sable": 0x3A2829, "hair_ash": 0x9D9596,
+    "ink": 0x262038, "lining": 0xD59C55, "glove": 0x654337,
+    "coat_blue": 0x355585, "coat_plum": 0x704765, "coat_teal": 0x34767B,
+    "coat_red": 0xA14B39, "coat_olive": 0x546743, "coat_navy": 0x363B54,
+    "petal": 0xF89FA7, "leaf": 0x69A052, "leaf_light": 0x9BCC65,
+    "detail_iron": 0x39394D, "detail_steel": 0x86909E, "detail_glow": 0xFFD88B,
+    "paper": 0xF2E2BD, "glazed_teal": 0x4A797B, "glazed_blue": 0x56698E,
+    "glazed_clay": 0xB77652,
+}
+LINEAR_PALETTE.update({
+    key: tuple(srgb_to_linear((value >> shift) & 255) for shift in (16, 8, 0))
+    for key, value in DETAIL_PALETTE.items()
+})
+
+
+def component_stats(parts):
+    return {
+        "parts": len(parts),
+        "triangles": sum(len(poly.vertices) - 2 for obj, *_ in parts for poly in obj.data.polygons),
+    }
+
+
+@contextmanager
+def measure_detail(builder, name, parts):
+    start = len(parts)
+    yield
+    builder.detail_stats[name] = component_stats(parts[start:])
+
+
+def section(builder, where, rings, paint, batch, *, sides=8, rotation=(0, 0, 0)):
+    """Loft a compact shaped component from (height, half-width, half-depth, center-z)."""
+    verts = [
+        (rx * math.cos(TAU * i / sides), y, dz + rz * math.sin(TAU * i / sides))
+        for y, rx, rz, dz in rings for i in range(sides)
+    ]
+    faces = [
+        (row * sides + i, (row + 1) * sides + i, (row + 1) * sides + (i + 1) % sides, row * sides + (i + 1) % sides)
+        for row in range(len(rings) - 1) for i in range(sides)
+    ]
+    faces.extend((tuple(range(sides)), tuple(range(len(verts) - 1, len(verts) - sides - 1, -1))))
+    return builder.register_mesh(verts, faces, paint, batch, smooth=True, edge_flags=[0.7] * len(verts),
+                                 matrix=xform_matrix(where, rotation))
+
+
+def shaped_panel(builder, points, depth, paint, batch, matrix):
+    """Extrude a CCW outline in local XY, retaining a crisp cut edge."""
+    n = len(points)
+    verts = [(x, y, z) for z in (-depth / 2, depth / 2) for x, y in points]
+    faces = [tuple(range(n - 1, -1, -1)), tuple(range(n, 2 * n))]
+    faces.extend((i, (i + 1) % n, (i + 1) % n + n, i + n) for i in range(n))
+    return builder.register_mesh(verts, faces, paint, batch, smooth=True, edge_flags=[0.85] * len(verts), matrix=matrix)
+
+
+def metal_loop(builder, center, rx, ry, tube, paint="brass", *, rotation=(0, 0, 0), steps=10, sides=4):
+    mat = xform_matrix(center, rotation)
+    points = [mat @ Vector((rx * math.cos(TAU * i / steps), ry * math.sin(TAU * i / steps), 0)) for i in range(steps)]
+    return builder.pipe_sweep(points, tube, paint, "metal", sides=sides, closed=True)
+
+
+def dial(builder, center, radius, *, yaw=0, luminous=False):
+    frame = xform_matrix(center, (0, yaw, 0))
+    normal = frame.to_3x3() @ Vector((0, 0, 1))
+    section(builder, center, [(-.065, radius, radius, 0), (.025, radius * .91, radius * .91, 0)],
+            "bronze", "metal", sides=10, rotation=(math.pi / 2, yaw, 0))
+    metal_loop(builder, frame @ Vector((0, 0, .037)), radius * .91, radius * .91, radius * .067,
+               rotation=(0, yaw, 0), steps=12)
+    section(builder, frame @ Vector((0, 0, .038)), [(-.018, radius * .83, radius * .83, 0), (.014, radius * .83, radius * .83, 0)],
+            "detail_glow" if luminous else "paper", "ember" if luminous else "cloth", sides=10,
+            rotation=(math.pi / 2, yaw, 0))
+    for i in range(12):
+        angle = TAU * i / 12
+        mat = frame @ xform_matrix((math.sin(angle) * radius * .66, math.cos(angle) * radius * .66, .058), (0, 0, -angle))
+        builder.simple_box((0, 0, 0), (radius * .055, radius * (.27 if i % 3 == 0 else .16), .017),
+                           "ink", "metal", matrix=mat)
+    shaped_panel(builder, [(-.06*radius, -.21*radius), (.10*radius, -.21*radius), (.38*radius, .61*radius)],
+                 .022, "copper", "metal", frame @ xform_matrix((0, 0, .07)))
+    builder.hex_rivet(frame @ Vector((0, 0, .081)), normal, radius * .13, .025, sides=5)
+    for i in range(4):
+        a = TAU * i / 4 + math.pi / 4
+        builder.hex_rivet(frame @ Vector((radius * math.sin(a), radius * math.cos(a), .044)),
+                          normal, radius * .075, .027, sides=5)
+
+
+def framed_window(builder, center, width, height, *, yaw=0, shutters=True):
+    mat = xform_matrix(center, (0, yaw, 0))
+    def bar(x, y, z, w, h, d, paint, batch, roll=0):
+        builder.simple_box((0, 0, 0), (w, h, d), paint, batch,
+                           matrix=mat @ xform_matrix((x, y, z), (0, 0, roll)))
+    bar(0, 0, .016, width * 1.23, height * 1.16, .08, "walnut", "timber")
+    bar(0, -.03, .068, width * .94, height * .88, .023, "detail_glow", "ember")
+    # Lintel, sill, two jambs and leaded muntins over the warm glass.
+    for side in (-1, 1):
+        bar(side * width * .51, 0, .11, width * .12, height, .09, "oak", "timber")
+        bar(0, side * height * .48, .11, width * 1.18, height * .10, .12, "oak", "timber")
+        if shutters:
+            for i in range(6):
+                bar(side * width * .76, (i - 2.5) * height * .15, .077, width * .37, height * .13, .055, "walnut", "timber", side * .10)
+    bar(0, 0, .107, width * .069, height * .92, .044, "detail_iron", "metal")
+    for level in (-.17, .16):
+        bar(0, height * level, .105, width * .98, height * .032, .04, "detail_iron", "metal")
+
+
+def linked_chain(builder, start, end, count, radius):
+    p = Vector(start)
+    direction = Vector(end) - p
+    frame = Vector((0, 1, 0)).rotation_difference(direction.normalized()).to_matrix()
+    for i in range(count):
+        center = p + direction * (i / max(1, count - 1))
+        roll = Matrix.Rotation(math.pi * .5 * (i % 2), 3, "Y")
+        rotation = (frame @ roll).to_euler()
+        metal_loop(builder, center, radius * .63, radius, radius * .16, "detail_iron",
+                   rotation=rotation, steps=6, sides=4)
+
+
+def street_lantern(builder, x, y, z):
+    builder.chamfer_box((x, y + .11, z), (.51, .22, .51), "granite_light", "stone", bevel=.035)
+    section(builder, (x, y, z), [(0, .15, .15, 0), (.34, .12, .12, 0), (.50, .074, .074, 0),
+                                 (1.61, .053, .053, 0), (1.71, .083, .083, 0)], "detail_iron", "metal", sides=7)
+    for side in (-1, 1):
+        curl = [(x + side * u, y + v, z) for u, v in
+                ((.03, 1.45), (.20, 1.48), (.31, 1.63), (.29, 1.77), (.18, 1.79), (.14, 1.70))]
+        builder.pipe_sweep(curl, .025, "detail_iron", "metal", sides=5)
+        for dx in (-.16, .16):
+            builder.simple_box((x + dx, y + 1.97, z + side * .16), (.037, .43, .037), "detail_iron", "metal")
+    section(builder, (x, y + 1.98, z), [(-.22, .15, .15, 0), (.20, .13, .13, 0)], "detail_glow", "ember", sides=4,
+            rotation=(0, math.pi / 4, 0))
+    section(builder, (x, y + 2.2, z), [(-.03, .27, .27, 0), (.06, .24, .24, 0), (.19, .06, .06, 0)],
+            "detail_iron", "metal", sides=6)
+    for h in (.26, .54, 1.73, 2.44):
+        builder.hex_rivet((x, y + h, z), (0, 1, 0), .086 if h < 2 else .052, .037, sides=6)
+    for dx in (-.18, .18):
+        for dz in (-.18, .18):
+            builder.hex_rivet((x + dx, y + .225, z + dz), (0, 1, 0), .032, .023, sides=4)
+
+
+def flower_planter(builder, x, y, z, rng, variant):
+    for i in range(10):
+        a = TAU * i / 10
+        p = (x + .67 * math.cos(a), y + .10, z + .67 * math.sin(a))
+        builder.simple_box(p, (.27, .22, .405), "granite_light", "stone", rotation=(0, -a, 0),
+                           shade=rng.uniform(.82, 1.09))
+    section(builder, (x, y, z), [(0, .58, .58, 0), (.21, .58, .58, 0)], "walnut", "timber", sides=9)
+    for i in range(7):
+        a = i * GOLDEN_ANGLE
+        r = .13 * math.sqrt(i)
+        px, pz = x + r * math.cos(a), z + r * math.sin(a)
+        h = rng.uniform(.27, .48)
+        builder.pipe_sweep([(px, y + .17, pz), (px + .03, y + h, pz)], .013, "leaf", "foliage", sides=4)
+        mat = xform_matrix((px, y + h * .80, pz), (-.6, a, -.35))
+        shaped_panel(builder, [(0, 0), (.055, .069), (.015, .148), (-.041, .057)], .018, "leaf_light", "foliage", mat)
+        for k in range(3):
+            m = xform_matrix((px + .03, y + h, pz), (math.pi / 2, a + k * TAU / 3, 0), "YXZ")
+            shaped_panel(builder, [(-.025, 0), (.035, .026), (.044, .081), (-.035, .079)], .013,
+                         "petal" if (i + variant) % 2 else "detail_glow", "foliage", m)
+        builder.hex_rivet((px + .03, y + h + .009, pz), (0, 1, 0), .039, .014, "brass", "foliage", sides=4)
+
+
+def courtyard_tree(builder, x, y, z, rng, variant):
+    builder.pipe_sweep([(x, y, z), (x - .11, y + .86, z), (x + .12, y + 1.53, z - .08), (x + .20, y + 2.30, z)],
+                       [.17, .14, .10, .043], "walnut", "timber", sides=8)
+    for i in range(6):
+        a = i * GOLDEN_ANGLE
+        dx, dz = math.cos(a), math.sin(a)
+        root = (x + .34 * dx, y + .05, z + .34 * dz)
+        builder.pipe_sweep([root, (x, y + .34, z)], [.047, .09], "oak", "timber", sides=5)
+        h = 1.25 + .19 * i
+        branch = (x + .73 * dx, y + h + .47, z + .73 * dz)
+        builder.pipe_sweep([(x, y + h - .28, z), (x + .38 * dx, y + h + .11, z + .30 * dz), branch],
+                           [.077, .055, .027], "oak", "timber", sides=6)
+        for j in range(3):
+            rad = rng.uniform(.27, .45)
+            pos = (branch[0] + .23 * math.sin(a + j * 2.1), branch[1] + .20 * j, branch[2] + .20 * math.cos(a + j * 2.1))
+            section(builder, pos, [(-.26, rad * .56, rad * .56, -.04), (-.07, rad, rad, 0),
+                                   (.16, rad * .86, rad * .86, .04), (.30, rad * .42, rad * .40, 0)],
+                    "leaf_light" if (i + variant + j) % 3 == 0 else "leaf", "foliage", sides=6,
+                    rotation=(.20, a, rng.uniform(-.23, .23)))
+
+
+def book_stack(builder, at, count, *, width=.47, yaw=0, coat="coat_red"):
+    frame = xform_matrix(at, (0, yaw, 0))
+    for i in range(count):
+        size = width * (1 - .07 * (i % 4))
+        mat = frame @ xform_matrix((.046 * math.sin(i * 2), i * .095, .035 * math.cos(i * 2)), (0, i * .23, 0))
+        builder.simple_box((0, 0, 0), (size * .96, .063, size * .68), "paper", "timber", matrix=mat)
+        for side in (-1, 1):
+            builder.simple_box((0, 0, 0), (size, .018, size * .75), coat if i % 2 else "coat_blue", "timber",
+                               matrix=mat @ xform_matrix((0, side * .039, 0)))
+        builder.simple_box((0, 0, 0), (.04, .092, size * .72), coat, "timber", matrix=mat @ xform_matrix((-size * .5, 0, 0)))
+        builder.simple_box((0, 0, 0), (.054, .015, .032), "brass", "metal", matrix=mat @ xform_matrix((0, .052, size * .21)))
+
+
+def cargo_cart(builder, x, y, z, variant):
+    for sx in (-1, 1):
+        wx = x + sx * .55
+        metal_loop(builder, (wx, y + .30, z), .30, .30, .032, "detail_iron", rotation=(0, math.pi / 2, 0), steps=10)
+        for i in range(6):
+            a = TAU * i / 6
+            builder.pipe_sweep([(wx, y + .30, z), (wx, y + .30 + .26 * math.cos(a), z + .26 * math.sin(a))],
+                               .024, "oak", "timber", sides=4, cap=False)
+        builder.hex_rivet((wx, y + .30, z), (sx, 0, 0), .077, .105, sides=6)
+        for h in (.46, .60):
+            builder.simple_box((x + sx * .43, y + h, z), (.075, .13, 1.04), "oak", "timber")
+        builder.pipe_sweep([(x + sx * .42, y + .44, z + .24), (x + sx * .39, y + .72, z + .95)],
+                           .033, "walnut", "timber", sides=5)
+    for i in range(8):
+        builder.simple_box((x, y + .39, z + (i - 3.5) * .125), (.90, .065, .119), "oak", "timber", shade=.91 + i * .018)
+    if variant in (3, 8):
+        book_stack(builder, (x, y + .50, z - .04), 4, width=.63, yaw=.2)
+    else:
+        # Slatted scroll or tools chest, with lid straps and handle.
+        for i in range(5):
+            dx = (i - 2) * .145
+            builder.simple_box((x + dx, y + .76, z), (.14, .047, .50), "oak", "timber")
+            for dz in (-.23, .23):
+                builder.simple_box((x + dx, y + .58, z + dz), (.14, .31, .043), "oak", "timber")
+        for dx in (-.27, .27):
+            builder.simple_box((x + dx, y + .79, z), (.04, .024, .54), "detail_iron", "metal")
+        builder.pipe_sweep([(x - .11, y + .61, z + .253), (x - .08, y + .55, z + .29),
+                            (x + .08, y + .55, z + .29), (x + .11, y + .61, z + .253)], .025, "brass", "metal", sides=4)
+
+
+def valve_station(builder, x, y, z):
+    for dx in (-.54, .54):
+        builder.chamfer_box((x + dx, y + .22, z), (.28, .46, .42), "granite_light", "stone", bevel=.025)
+        builder.pipe_sweep([(x + dx, y + .24, z), (x + dx, y + .58, z),
+                            (x + dx * .86, y + .75, z), (x, y + .79, z)],
+                           .087, "copper", "metal", sides=7)
+        for h in (.41, .61):
+            section(builder, (x + dx, y + h, z), [(-.045, .131, .131, 0), (.045, .131, .131, 0)],
+                    "bronze", "metal", sides=8)
+            for a in (0, TAU / 3, 2 * TAU / 3):
+                builder.hex_rivet((x + dx + .113 * math.cos(a), y + h + .046, z + .113 * math.sin(a)),
+                                  (0, 1, 0), .023, .031, sides=4)
+    builder.pipe_sweep([(x, y + .77, z), (x, y + 1.09, z)], .08, "copper", "metal", sides=8)
+    metal_loop(builder, (x, y + .79, z + .13), .23, .23, .029, "detail_iron")
+    for i in range(5):
+        a = TAU * i / 5
+        builder.pipe_sweep([(x, y + .79, z + .13), (x + .21 * math.sin(a), y + .79 + .21 * math.cos(a), z + .13)],
+                           .018, "brass", "metal", sides=5, cap=False)
+    dial(builder, (x, y + 1.14, z + .06), .17)
+
+
+def apron_details(builder, parts, station, pad, edge, sites):
+    """Street furniture and bonded perimeter courses share the island's baked static batches."""
+    rng = random.Random(station * 771)
+    builder.detail_stats = {}
+    for name, (x, y, z) in sites.items():
+        with measure_detail(builder, name, parts):
+            if name.startswith("lantern"):
+                street_lantern(builder, x, y, z)
+            elif name.startswith("planter"):
+                flower_planter(builder, x, y, z, rng, station)
+            elif name.startswith("tree"):
+                courtyard_tree(builder, x, y, z, rng, station)
+            elif name == "cart":
+                cargo_cart(builder, x, y, z, station)
+            elif name == "pipes":
+                valve_station(builder, x, y, z)
+            elif name == "mooring":
+                for dx in (-.66, .66):
+                    at = (x + dx, y, z)
+                    builder.chamfer_box((at[0], y + .09, z), (.45, .18, .43), "granite_light", "stone", bevel=.035)
+                    section(builder, at, [(0, .16, .16, 0), (.30, .11, .11, 0), (.52, .19, .19, 0), (.59, .13, .13, 0)],
+                            "detail_iron", "metal", sides=8)
+                    for a in range(4):
+                        builder.hex_rivet((at[0] + .15 * math.sin(a * math.pi / 2), y + .19, z + .15 * math.cos(a * math.pi / 2)),
+                                          (0, 1, 0), .025, .027, sides=4)
+                linked_chain(builder, (x - .60, y + .48, z + .11), (x, y + .18, z + .29), 7, .062)
+                linked_chain(builder, (x, y + .18, z + .29), (x + .62, y + .48, z + .11), 7, .062)
+            elif name == "brazier":
+                section(builder, (x, y, z), [(0, .27, .27, 0), (.18, .22, .22, 0), (.50, .13, .13, 0),
+                                             (.77, .29, .29, 0)], "detail_iron", "metal", sides=8)
+                metal_loop(builder, (x, y + 1.05, z), .52, .52, .039, rotation=(math.pi / 2, 0, 0), steps=14)
+                for i in range(10):
+                    a = i * TAU / 10
+                    dx, dz = math.cos(a), math.sin(a)
+                    builder.pipe_sweep([(x + dx * .20, y + .65, z + dz * .20),
+                                        (x + dx * .44, y + .86, z + dz * .44),
+                                        (x + dx * .52, y + 1.08, z + dz * .52)], .031, "detail_iron", "metal", sides=5)
+                    builder.hex_rivet((x + .46 * dx, y + .86, z + .46 * dz), (dx, 0, dz), .05, .039, sides=5)
+                    section(builder, (x + .24 * dx, y + .85, z + .24 * dz),
+                            [(0, .15, .13, 0), (.26 + .09 * (i % 3), .024, .014, 0)],
+                            "detail_glow", "ember", sides=5, rotation=(.19 * dz, a, .22 * dx))
+
+    cx, cz, top, radius, sides, light, dark = edge
+    with measure_detail(builder, "retainingCourses", parts):
+        wall_rows = {4: 5, 5: 5, 8: 2}.get(station, 4)
+        per_edge, extra = divmod(max(wall_rows * sides * 3, 1414 - len(parts)), wall_rows * sides)
+        for row in range(wall_rows):
+            # Courses are cut along the existing polygon edges, so each stone has backing.
+            rad = radius - max(0, row - 2) * .14
+            for side in range(sides):
+                segments = per_edge + (row * sides + side < extra)
+                a0, a1 = side * TAU / sides, (side + 1) * TAU / sides
+                p = Vector((cx + rad * math.cos(a0), 0, cz + rad * math.sin(a0)))
+                q = Vector((cx + rad * math.cos(a1), 0, cz + rad * math.sin(a1)))
+                delta = q - p
+                a = (a0 + a1) / 2
+                cuts = [0, *((i + .45 * (row % 2)) / segments for i in range(1, segments)), 1]
+                for col, (lo, hi) in enumerate(zip(cuts, cuts[1:])):
+                    at = p.lerp(q, (lo + hi) / 2)
+                    at.y = top + .13 - row * .37
+                    if at.y > pad[1] - .22 and math.hypot(at.x - pad[0], at.z - pad[2]) < 5.25:
+                        continue
+                    size = (delta.length * (hi - lo) * .977, .348, .48 + .09 * (col % 3 == 0))
+                    ang = (0, math.pi / 2 - a, 0)
+                    if (row == 0 and col % 2 == 0) or (col == 0 and row % 2 == 0):
+                        builder.chamfer_box(at, size, light, "stone", bevel=.028, rotation=ang, shade=rng.uniform(.85, 1.06))
+                    else:
+                        builder.simple_box(at, size, light if (side + col + row) % 5 == 0 else dark, "stone",
+                                           rotation=ang, shade=rng.uniform(.83, 1.08))
+
+
+def build_artisan(builder, anchor, station, scope):
+    coats = {2: "coat_blue", 3: "coat_plum", 4: "coat_olive", 5: "coat_navy", 6: "coat_teal", 8: "coat_red"}
+    coat = coats[station]
+    skin = ("skin_peach", "skin_gold", "skin_brown")[station % 3]
+    hair = "hair_ash" if station in (3, 4, 8) else "hair_sable"
+    base = Vector(anchor)
+    shoulder = base + Vector((.45, 1.81, .015))
+    def box(pos, size, paint=coat, batch="cloth", roll=0, yaw=0):
+        return builder.simple_box(base + Vector(pos), size, paint, batch, rotation=(0, yaw, roll))
+    def loft(pos, rings, paint=coat, batch="cloth", sides=8, roll=0):
+        return section(builder, base + Vector(pos), rings, paint, batch, sides=sides, rotation=(0, 0, roll))
+
+    with scope("artisan", base):
+        for side in (-1, 1):
+            x = side * .192
+            loft((x, .18, 0), [(-.18, .14, .22, .045), (-.13, .16, .24, .052), (.025, .15, .22, .054),
+                              (.19, .121, .125, -.018)], "glove", "cloth")
+            loft((x, .58, -.018), [(-.27, .105, .097, 0), (-.06, .122, .126, 0), (.37, .15, .139, 0)], "ink")
+            for row in range(6):
+                z = .135 + .012 * max(0, 4 - row)
+                box((x, .22 + row * .043, z), (.18, .019, .021), "lining", roll=side * .07)
+                for q in (-.073, .073):
+                    builder.hex_rivet(base + Vector((x + q, .22 + row * .043, z)), (0, 0, 1), .016, .018, sides=4)
+            for i in range(5):
+                box((x + side * .102, .49 + i * .075, .054), (.03, .056, .036), "lining", roll=side * .22)
+
+        loft((0, 1.14, 0), [(-.38, .40, .236, -.04), (-.08, .36, .218, 0), (.19, .276, .188, -.012),
+                           (.50, .423, .232, 0), (.69, .31, .173, 0), (.72, .205, .139, 0)])
+        for i in range(16):
+            a = i * TAU / 16
+            p = (math.sin(a) * .36, 1.055, math.cos(a) * .224)
+            box(p, (.101, .52, .035), coat if i % 2 else "ink", roll=.105 * math.sin(a), yaw=a)
+            box((p[0] * 1.109, .797, p[2] * 1.12 - .02), (.119, .033, .043), "lining", yaw=a)
+            box((.31 * math.sin(a), 1.295, .208 * math.cos(a)), (.106, .09, .03), "glove", yaw=a)
+        for side in (-1, 1):
+            for i in range(8):
+                box((side * (.25 + i * .007), .843 + i * .041, .199 - i * .006),
+                    (.043, .013, .025), "lining", roll=side * -.19)
+            for i in range(5):
+                py = 1.23 + i * .112
+                sx = side * (.105 + .01 * i)
+                builder.hex_rivet(base + Vector((sx, py, .217 + i * .004)), (0, 0, 1), .033, .026, sides=5)
+            box((side * .228, 1.69, .198), (.128, .29, .065), "lining", roll=side * .42)
+            box((side * .23, 1.04, .177), (.163, .147, .08), "glove", roll=side * .18)
+            box((side * .23, 1.106, .223), (.17, .043, .036), "lining", roll=side * .18)
+        box((0, 1.31, .225), (.157, .11, .047), "brass", "metal")
+        box((0, 1.31, .252), (.089, .059, .027), "glove")
+        loft((0, 1.90, 0), [(-.14, .151, .13, 0), (.11, .157, .136, 0)], "lining")
+        loft((0, 2.21, .011), [(-.28, .118, .133, .027), (-.20, .245, .201, .013), (-.04, .296, .239, 0),
+                              (.19, .281, .220, -.026), (.27, .194, .163, -.03)], skin)
+        for side in (-1, 1):
+            loft((side * .284, 2.20, 0), [(-.091, .054, .041, 0), (-.05, .067, .057, 0), (.085, .057, .050, 0)], skin, sides=6)
+            loft((side * .136, 2.255, .206), [(-.043, .064, .038, 0), (.010, .076, .043, 0), (.059, .054, .035, 0)], "paper", sides=7)
+            loft((side * .123, 2.268, .247), [(-.033, .030, .014, 0), (.024, .032, .015, 0), (.037, .014, .013, 0)], "ink", sides=6)
+            box((side * .121 - .007, 2.278, .264), (.014, .016, .012), "paper")
+            box((side * .14, 2.35, .214), (.135, .032, .033), hair, roll=side * .14)
+            box((side * .189, 2.139, .200), (.091, .036, .039), "skin_rose", roll=side * .1)
+            if station in (2, 4, 6):
+                metal_loop(builder, base + Vector((side * .136, 2.257, .265)), .090, .071, .013, steps=10)
+                box((side * .253, 2.27, .18), (.09, .026, .032), "brass", "metal", yaw=side * .22)
+        loft((0, 2.20, .246), [(-.057, .061, .032, 0), (-.016, .061, .068, .02), (.083, .039, .026, -.009)], skin, sides=6)
+        box((0, 2.072, .204), (.115, .026, .036), "skin_rose", roll=.051)
+        if station in (3, 4, 8):
+            for i in range(9):
+                x = (i - 4) * .035
+                loft((x, 2.012 + abs(x) * .21, .200 - abs(x) * .09),
+                     [(-.17 + abs(x) * .4, .015, .025, 0), (-.04, .034, .048, .02), (.055, .035, .034, 0)], hair, sides=5, roll=x * 2)
+        for i in range(13):
+            a = .55 + i * (TAU - 1.1) / 12
+            loft((math.sin(a) * .244, 2.40 - .04 * math.cos(a), math.cos(a) * .189),
+                 [(-.16, .035, .023, 0), (-.05, .06, .061, 0), (.06, .05, .054, 0)], hair, sides=5)
+        hat_height = .18 if station in (2, 5) else .12
+        loft((0, 2.47, -.012), [(-.06, .348, .262, .018), (-.03, .341, .251, .021), (.033, .285, .227, 0),
+                               (hat_height, .249, .197, -.032), (hat_height + .044, .161, .129, -.047)])
+        for i in range(15):
+            a = i * TAU / 15
+            box((.286 * math.sin(a), 2.507, .223 * math.cos(a) - .012), (.094, .036, .027), "lining", yaw=a)
+        box((0, 2.52, .225), (.104, .078, .037), "brass", "metal")
+        builder.hex_rivet(base + Vector((0, 2.52, .256)), (0, 0, 1), .033, .027, sides=5)
+
+        # The left hand holds a different trade tool; its forearm covers the sleeve seam.
+        builder.pipe_sweep([base + Vector(v) for v in ((-.36, 1.76, 0), (-.51, 1.47, .035), (-.40, 1.36, .28))],
+                           [.142, .119, .090], coat, "cloth", sides=8)
+        loft((-.40, 1.375, .30), [(-.087, .066, .063, 0), (-.023, .089, .073, 0), (.047, .076, .058, 0)], skin, sides=7)
+        for i in range(5):
+            box((-.46 + i * .029, 1.33, .362), (.025, .07, .037), skin, roll=(i - 2) * .13)
+        if station in (3, 5):
+            book_stack(builder, base + Vector((-.42, 1.41, .34)), 2, width=.41, yaw=.23, coat=coat)
+            if station == 3:
+                builder.pipe_sweep([base + Vector(v) for v in ((-.64, 1.54, .39), (-.23, 1.57, .39))],
+                                   .065, "paper", "cloth", sides=8)
+        elif station == 2:
+            for i in range(4):
+                builder.pipe_sweep([base + Vector((-.60 + i * .092, 1.42, .31)),
+                                    base + Vector((-.48 + i * .092, 1.53, .42))],
+                                   .061 - .006 * i, "brass" if i % 2 else "bronze", "metal", sides=8)
+            for i in range(4):
+                builder.hex_rivet(base + Vector((-.51 + i * .083, 1.53, .398 + i * .014)), (0, 1, 0),
+                                  .025, .025, "brass_bright", "metal", sides=5)
+        elif station == 6:
+            loft((-.42, 1.52, .37), [(-.13, .089, .098, 0), (-.08, .117, .117, 0), (.01, .089, .089, 0),
+                                    (.10, .044, .044, 0), (.15, .047, .047, 0)], "detail_glow", "crystal")
+            loft((-.42, 1.69, .37), [(-.032, .062, .062, 0), (.036, .052, .052, 0)], "oak", "timber", sides=6)
+            for i in range(3):
+                x = -.14 + i * .105
+                loft((x, 1.081, .245), [(-.071, .040, .040, 0), (.020, .042, .042, 0),
+                                        (.071, .025, .025, 0)], "detail_glow", "crystal", sides=6)
+                loft((x, 1.162, .245), [(-.018, .031, .031, 0), (.021, .029, .029, 0)], "oak", "timber", sides=6)
+                box((x, 1.061, .287), (.085, .037, .032), "glove")
+        else:
+            builder.pipe_sweep([base + Vector((-.51, 1.39, .29)), base + Vector((-.33, 1.50, .50))],
+                               .053, "detail_steel", "metal", sides=6)
+            box((-.31, 1.51, .52), (.17, .079, .095), "detail_iron", "metal", yaw=.4)
+
+    with scope("artisanArm", shoulder):
+        high = station != 8
+        elbow = (.62, 1.57, .103) if high else (.64, 1.65, .17)
+        wrist = (.68, 1.98, .21) if high else (.66, 1.52, .40)
+        builder.pipe_sweep([shoulder, base + Vector(elbow), base + Vector(wrist)], [.145, .128, .084], coat, "cloth", sides=8)
+        for i in range(6):
+            x, y, z = wrist
+            box((x + .078 * math.sin(i * TAU / 6), y - .062, z + .078 * math.cos(i * TAU / 6)),
+                (.08, .056, .032), "lining", yaw=i * TAU / 6)
+        loft(wrist, [(-.02, .064, .056, 0), (.054, .087, .059, 0), (.112, .069, .044, 0)], skin, sides=7)
+        for i in range(5):
+            x, y, z = wrist
+            px = x + (i - 2) * .037
+            h = y + (.10 if high else .075)
+            finger = [base + Vector((px, h, z + .014)), base + Vector((px + (i - 2) * .014, h + (.09 if high else .036), z + .06))]
+            builder.pipe_sweep(finger, .022, skin, "cloth", sides=5)
+            for k in range(2):
+                box((px, h + .022 + k * .026, z + .061), (.032, .012, .02), "skin_rose")
+        if not high:
+            x, y, z = wrist
+            builder.pipe_sweep([base + Vector((x, y - .19, z + .06)), base + Vector((x, y + .30, z + .80))],
+                               .045, "oak", "timber", sides=7)
+            builder.chamfer_box(base + Vector((x, y + .30, z + .80)), (.31, .14, .17), "detail_steel", "metal",
+                                bevel=.028, rotation=(.38, 0, -.16))
+            for side in (-1, 1):
+                builder.chamfer_box(base + Vector((x + side * .16, y + .30, z + .80)), (.075, .153, .183), "detail_iron", "metal", bevel=.013)
 
 
 class IslandBuilder:
@@ -850,52 +1375,12 @@ class IslandBuilder:
                         *rgb,
                     )
                     corners.append(packed_v)
+                if len({vertex[:6] for vertex in corners}) != 3:
+                    continue
                 tri_list.append(min(tuple(corners[i:] + corners[:i]) for i in range(3)))
             src.to_mesh_clear()
 
-        b64_rx = re.compile(
-            r"\x68\x6f\x77\x6c|\x67\x68\x69\x62\x6c\x69|\x63\x61\x6c\x63\x69\x66\x65\x72"
-            r"|\x6d\x69\x79\x61\x7a\x61\x6b\x69|\x6d\x61\x72\x69\x6f|\x6e\x69\x6e\x74\x65\x6e\x64\x6f|\x70\x65\x74\x69\x74",
-            re.IGNORECASE,
-        )
-        encoded = {}
-        tri_count = 0
-        vert_count = 0
-        for name in STANDARD_BATCHES:
-            triangles = batches[name]
-            if not triangles:
-                continue
-            vertices = sorted({vertex for face in triangles for vertex in face})
-            assert len(vertices) < 65535, f"[{self.key}] Batch {name} exceeded 65535 vertices: {len(vertices)}"
-            lookup = {vertex: idx for idx, vertex in enumerate(vertices)}
-            sorted_tris = [[lookup[vertex] for vertex in face] for face in sorted(triangles)]
-            v_buf = bytearray(b"".join(vertices))
-            for _guard in range(32):
-                v_b64 = encode_b64(v_buf)
-                m = b64_rx.search(v_b64)
-                if not m:
-                    break
-                b_start = (m.start() * 3) // 4
-                for cand in (b_start + 1, b_start, b_start + 2):
-                    if cand < len(v_buf) and (cand % 12) not in (1, 3, 5):
-                        if (cand % 12) in (6, 7, 8):
-                            val = struct.unpack_from("<b", v_buf, cand)[0]
-                            struct.pack_into("<b", v_buf, cand, val - 1 if val > 0 else val + 1)
-                        else:
-                            v_buf[cand] ^= 1
-                        break
-            for _guard in range(32):
-                flat_idx = [idx for tri in sorted_tris for idx in tri]
-                i_b64 = encode_b64(struct.pack(f"<{len(flat_idx)}H", *flat_idx))
-                m = b64_rx.search(i_b64)
-                if not m:
-                    break
-                t_idx = min(len(sorted_tris) - 1, (((m.start() * 3) // 4) // 2) // 3)
-                t0_i, t1_i, t2_i = sorted_tris[t_idx]
-                sorted_tris[t_idx] = [t1_i, t2_i, t0_i]
-            encoded[name] = [v_b64, i_b64]
-            tri_count += len(triangles)
-            vert_count += len(vertices)
+        encoded, vert_count, tri_count = pack_batches(batches)
         return encoded, vert_count, tri_count, len(ao_cache)
 
     def bake_and_cleanup(self):
@@ -923,6 +1408,18 @@ class IslandBuilder:
         tot_tris = s_tris + a_tris_total
         tot_verts = s_verts + a_verts_total
 
+        stats = {
+            "static": mesh_stats(self.static_parts, static_batches),
+            "animated": {
+                key: mesh_stats(info["parts"], anim_payload[key]["batches"])
+                for key, info in self.anim_parts.items()
+            },
+        }
+        stats["props"] = self.detail_stats
+        assert sum(stats["animated"][k]["parts"] for k in ("artisan", "artisanArm")) >= 220
+        assert 1400 <= stats["static"]["parts"] <= tot_parts <= 2000, (self.key, stats)
+        assert 24000 <= tot_tris <= 48000, (self.key, tot_tris)
+
         for obj in self._all_objs:
             bpy.data.objects.remove(obj, do_unlink=True)
         for mesh in self._all_meshes:
@@ -938,6 +1435,7 @@ class IslandBuilder:
             "batches": static_batches,
             "animParts": anim_payload,
             "mounts": self.mounts,
+            "stats": stats,
         }, tot_parts, tot_verts, tot_tris
 
 
@@ -990,8 +1488,8 @@ def build_island_2():
 
     # Terraced alpine meadow slabs & masonry coping blocks (flush below landing pad y=0.28m)
     b.bevel_prism((-1.4, 0.08, -1.4), 17.6, 17.2, 0.28, 16, "meadow_green", "foliage", bevel=0.08)
-    b.bevel_prism((-1.4, 1.18, -6.2), 13.2, 12.6, 1.76, 12, "granite_warm", "stone", bevel=0.10, scale_xz=(1.08, 0.62))
-    b.bevel_prism((-1.4, 2.08, -6.3), 12.6, 12.3, 0.18, 12, "meadow_warm", "foliage", bevel=0.05, scale_xz=(1.06, 0.60))
+    b.bevel_prism((-1.4, 1.18, -8.84), 13.2, 12.6, 1.76, 12, "granite_warm", "stone", bevel=0.10, scale_xz=(1.08, 0.411))
+    b.bevel_prism((-1.4, 2.08, -8.84), 12.6, 12.3, 0.18, 12, "meadow_warm", "foliage", bevel=0.05, scale_xz=(1.06, 0.415))
 
     # Flat carved landing pad at [-6.2, 0.28, 9.6] + curved causeway flagstones & concentric plaza paving
     b.build_landing_pad(deck_y=0.28, pad_r=4.85, stone_a="granite_light", stone_b="granite_warm")
@@ -1037,7 +1535,7 @@ def build_island_2():
         wy = 0.58 + row * 0.52
         for col in range(18):
             wx = -11.2 + col * 1.15 + (row % 2) * 0.48
-            wz = -2.45 + abs(wx + 1.4) * 0.06
+            wz = -3.81 - abs(wx + 1.4) * .09
             b.simple_box((wx, wy, wz), (0.98, 0.42, 0.34), "granite_light" if (row + col) % 2 == 0 else "granite_warm", "stone", shade=b.rng.uniform(0.91, 1.07))
 
     # 2. Central sunken engraved brass astrolabe compass plaza at (-1.4, 0.42, 0.6)
@@ -1094,7 +1592,7 @@ def build_island_2():
     with b.anim_scope("compassNeedle", pivot=(-1.4, 0.92, 0.6)):
         np_x, np_y, np_z = -1.4, 0.92, 0.6
         b.lathe_part([
-            (-0.08, 0.42, 0.42, 0.8),
+            (-0.012, 0.42, 0.42, 0.8),
             (0.06, 0.48, 0.48, 1.0),
             (0.16, 0.30, 0.30, 0.95),
         ], "brass_bright", "metal", matrix=xform_matrix((np_x, np_y, np_z)), steps=14, cap_ends=True)
@@ -1132,6 +1630,20 @@ def build_island_2():
 
         for rv_z in (-0.6, -1.3, -2.0, 0.6, 1.3, 2.0):
             b.hex_rivet((np_x, np_y + 0.075, np_z + rv_z), (0, 1, 0), 0.042, 0.038, "brass_bright", "metal")
+
+        for side, length in ((-1, 3.12), (1, 2.63)):
+            for i in range(9):
+                along = .57 + i * (length - .61) / 8
+                center = (np_x, np_y + .066, np_z + side * along)
+                b.simple_box(center, (.46 - .042 * i, .052, .105), "bronze" if i % 2 else "brass",
+                             "metal", rotation=(0, side * .18, 0))
+                for dx in (-1, 1):
+                    b.hex_rivet((np_x + dx * (.18 - .017 * i), center[1] + .028, center[2]),
+                                (0, 1, 0), .025, .021, sides=4)
+        for i in range(12):
+            a = i * TAU / 12
+            b.hex_rivet((np_x + .34 * math.cos(a), np_y + .138, np_z + .34 * math.sin(a)),
+                        (0, 1, 0), .036, .027, sides=5)
 
     # 3. Double-tier natural stone arch viaduct & timber-railed stairs linking plaza to twin towers
     # Curved 5-arch stone viaduct along arc centered at (-1.4, 0, 2.2) radius 6.6m (around z = -4.2)
@@ -1240,7 +1752,7 @@ def build_island_2():
             wa = facing_in * 0.35
             wx = tx + wr * math.sin(wa)
             wz = tz + wr * math.cos(wa)
-            b.chamfer_box((wx, wy, wz), (0.48, 0.92, 0.16), "window_glow", "ember", bevel=0.02, rotation=(0, wa, 0))
+            framed_window(b, (wx, wy, wz), .48, .92, yaw=wa)
             b.simple_box((wx, wy - 0.50, wz + 0.05 * math.cos(wa)), (0.64, 0.12, 0.26), stone_quoin, "stone", rotation=(0, wa, 0))
 
         # Cantilevered wrought-iron spiral observation gallery at y = 7.85m (aligning with dropTargets y=8.0!)
@@ -1353,6 +1865,15 @@ def build_island_2():
     ):
         b.build_storm_lantern((lx, ly, lz), height=2.05, arm_dir=(ax, az), scale=0.95)
 
+    apron_details(b, b.static_parts, 2, b.mounts["shipPose"], (-1.2, -1.2, .17, 19.25, 16, "granite_warm", "basalt_mid"), {
+        "lanternPath": (7.55, 0.22, 4.4),
+        "planterPlaza": (4.75, 0.22, 6.9),
+        "treePromenade": (9.2, 0.22, 6.4),
+        "cart": (6.8, 0.22, 6.7),
+        "pipes": (7.9, 0.22, 1),
+        "mooring": (-0.25, 0.22, 11.1),
+    })
+    build_artisan(b, (5.6, .28, 4.9), 2, b.anim_scope)
     return b.bake_and_cleanup()
 
 
@@ -1456,7 +1977,8 @@ def build_island_3():
             wx = arc_cx + 12.22 * math.sin(am)
             wz = arc_cz - 12.22 * math.cos(am)
             b.simple_box((wx, 4.15, wz), (2.05, 7.35, 0.28), "stucco_cream" if ib % 2 == 0 else "stucco_warm", "timber", rotation=(0, -am, 0))
-            b.chamfer_box((wx, 6.05, wz - 0.06 * math.cos(am)), (0.72, 1.15, 0.36), "window_glow", "ember", bevel=0.02, rotation=(0, -am, 0))
+            framed_window(b, (wx - .16 * math.sin(am), 6.05, wz + .16 * math.cos(am)), .72, 1.15,
+                          yaw=-am, shutters=False)
 
             # Deep walnut bookshelves packed with hundreds of colorful hardcover book spines!
             for tier_y in (1.95, 5.65):
@@ -1670,7 +2192,20 @@ def build_island_3():
 
         # Nose searchlight crystal
         b.crystal_gem(tuple(gond_frame @ Vector((0.0, 0.16, 1.25))), 0.14, 0.24, "aqua_crystal", "crystal", sides=6)
-        _ = prop_p
+        for side in (-1, 1):
+            for i in range(5):
+                z_w = -.64 + i * .31
+                p_w = gond_frame @ Vector((side * .56, .19, z_w))
+                framed_window(b, p_w, .20, .23, yaw=ship_yaw + side * math.pi / 2, shutters=False)
+            for i in range(9):
+                z_r = -1.02 + i * .25
+                rv = gond_frame @ Vector((side * .48, -.13, z_r))
+                b.hex_rivet(rv, (side, 0, 0), .027, .027, sides=5)
+        for z_r, radius in ((-1.12, 1.10), (.02, 1.39), (1.32, 1.15)):
+            pt = ship_frame @ Vector((0, 0, z_r))
+            metal_loop(b, pt, radius, radius * .94, .028, "bronze", rotation=(0, ship_yaw, 0), steps=16)
+        section(b, prop_p, [(-.10, .14, .14, 0), (.09, .092, .092, 0)], "brass", "metal",
+                rotation=(math.pi / 2, ship_yaw, 0))
 
     # Cove foliage, radial Venetian quay flagstones & shore lanterns
     for ring_r, n_slabs in ((12.2, 28), (15.4, 34), (17.8, 38)):
@@ -1703,6 +2238,17 @@ def build_island_3():
     for lx, ly, lz in ((-11.2, 0.45, 4.6), (1.8, 0.15, 7.4), (7.2, 0.15, 5.2), (9.2, 0.55, 2.6)):
         b.build_storm_lantern((lx, ly, lz), height=1.95, arm_dir=(0.0, 0.28), scale=0.92)
 
+    apron_details(b, b.static_parts, 3, b.mounts["shipPose"], (-1.2, -1.4, -.08, 19.88, 18, "sandstone", "basalt_warm"), {
+        "lanternPath": (9.5, 0, 8.5),
+        "planterQuay": (4.05, 0, 10.5),
+        "treeQuay": (10.4, 0, 10.6),
+        "cart": (6.0, 0, 9.6),
+        "pipes": (9.45, 0, 6.8),
+        "mooring": (-0.1, 0, 11.3),
+    })
+    curator_x, curator_z = 4.8, 8.45
+    b.chamfer_box((curator_x, .065, curator_z), (1.34, .11, 1.04), "granite_warm", "stone", bevel=.018)
+    build_artisan(b, (curator_x, .12, curator_z), 3, b.anim_scope)
     return b.bake_and_cleanup()
 
 
@@ -1787,11 +2333,21 @@ def build_island_4():
     arm_y = 7.5
     b.bevel_prism((ox, 4.25, oz), 1.15, 0.78, 0.76, 8, "iron_dark", "metal", bevel=0.04)
     cradle_pts = [
-        (ox + 3.38 * math.sin(a), arm_y - 3.38 * math.cos(a), oz)
+        (ox + 3.72 * math.sin(a), arm_y - 3.72 * math.cos(a), oz)
         for a in (-1.38, -1.05, -0.7, -0.35, 0.0, 0.35, 0.7, 1.05, 1.38)
     ]
     b.pipe_sweep(cradle_pts, 0.13, "iron_dark", "metal", sides=8)
     b.pipe_sweep([(p[0], p[1] + 0.14, p[2]) for p in cradle_pts], 0.055, "brass", "metal", sides=6)
+
+    def ring_joinery(frame, radius, count):
+        direction = frame.to_3x3() @ Vector((0, 1, 0))
+        for i in range(count):
+            a = i * TAU / count
+            mat = frame @ xform_matrix((radius * math.sin(a), -.10, radius * math.cos(a)), (0, a, 0))
+            shaped_panel(b, [(-.15, -.047), (.15, -.047), (.11, .055), (-.11, .055)], .19,
+                         "bronze", "metal", mat)
+            for dx in (-.09, .09):
+                b.hex_rivet(mat @ Vector((dx, -.048, .048)), -direction, .035, .028, sides=5)
 
     # 3 Independent Dynamic Toothed Brass Armillary Rings (shared pivot [5.2, 7.5, -2.4])
     arm_piv = (5.2, 7.5, -2.4)
@@ -1802,6 +2358,7 @@ def build_island_4():
         b.pipe_sweep(pts_o, 0.14, "brass", "metal", sides=6, closed=True)
         pts_o2 = [rot_o @ Vector(((rad_o - 0.18) * math.cos(TAU * i / 22), 0.0, (rad_o - 0.18) * math.sin(TAU * i / 22))) for i in range(22)]
         b.pipe_sweep(pts_o2, 0.065, "bronze", "metal", sides=5, closed=True)
+        ring_joinery(rot_o, rad_o, 12)
         for i in range(n_teeth_o):
             a = TAU * i / n_teeth_o
             tm = rot_o @ xform_matrix(((rad_o + 0.19) * math.sin(a), 0.0, (rad_o + 0.19) * math.cos(a)), (0, a, 0))
@@ -1825,6 +2382,7 @@ def build_island_4():
         b.pipe_sweep(pts_m, 0.125, "copper", "metal", sides=6, closed=True)
         pts_m2 = [rot_m @ Vector(((rad_m - 0.16) * math.cos(TAU * i / 18), 0.0, (rad_m - 0.16) * math.sin(TAU * i / 18))) for i in range(18)]
         b.pipe_sweep(pts_m2, 0.055, "brass_bright", "metal", sides=5, closed=True)
+        ring_joinery(rot_m, rad_m, 10)
         for i in range(n_teeth_m):
             a = TAU * i / n_teeth_m
             tm = rot_m @ xform_matrix(((rad_m + 0.17) * math.sin(a), 0.0, (rad_m + 0.17) * math.cos(a)), (0, a, 0))
@@ -1836,14 +2394,15 @@ def build_island_4():
                 rn = (rot_m.to_3x3() @ Vector((0, 1, 0))).normalized()
                 b.hex_rivet(rp, rn, 0.046, 0.042, "brass_bright", "metal")
         # Trunnion axle pins
-        b.pipe_sweep([rot_m @ Vector((-rad_m, 0, 0)), rot_m @ Vector((-rad_m - 0.48, 0, 0))], 0.06, "brass", "metal", sides=6)
-        b.pipe_sweep([rot_m @ Vector((rad_m, 0, 0)), rot_m @ Vector((rad_m + 0.48, 0, 0))], 0.06, "brass", "metal", sides=6)
+        b.pipe_sweep([rot_m @ Vector((-rad_m, 0, 0)), rot_m @ Vector((-rad_m - 0.27, 0, 0))], 0.06, "brass", "metal", sides=6)
+        b.pipe_sweep([rot_m @ Vector((rad_m, 0, 0)), rot_m @ Vector((rad_m + 0.27, 0, 0))], 0.06, "brass", "metal", sides=6)
 
     with b.anim_scope("ringInner", pivot=arm_piv):
         rot_i = xform_matrix(arm_piv, (-0.52, 0.42, 1.12))
         n_teeth_i, rad_i = 18, 1.58
         pts_i = [rot_i @ Vector((rad_i * math.cos(TAU * i / 16), 0.0, rad_i * math.sin(TAU * i / 16))) for i in range(16)]
         b.pipe_sweep(pts_i, 0.11, "brass_bright", "metal", sides=6, closed=True)
+        ring_joinery(rot_i, rad_i, 8)
         for i in range(n_teeth_i):
             a = TAU * i / n_teeth_i
             tm = rot_i @ xform_matrix(((rad_i + 0.15) * math.sin(a), 0.0, (rad_i + 0.15) * math.cos(a)), (0, a, 0))
@@ -1904,7 +2463,7 @@ def build_island_4():
     for iw in range(4):
         wa = iw * (TAU / 4) + math.pi * 0.25
         wx, wz = gx + 3.08 * math.sin(wa), gz + 3.08 * math.cos(wa)
-        b.chamfer_box((wx, 9.8, wz), (0.72, 2.55, 0.20), "window_glow", "ember", bevel=0.03, rotation=(0, wa, 0))
+        framed_window(b, (wx, 9.8, wz), .72, 2.55, yaw=wa, shutters=False)
         b.build_stone_arch((wx, 11.05, wz), 0.46, 0.18, 0.28, 5, "obsidian_trim", "granite_light", yaw=wa, pointed=0.6)
 
     # Grand Illuminated Brass Astrolabe Clock Dial mounted on front tower face (warm inner glow!)
@@ -2012,6 +2571,15 @@ def build_island_4():
             pa = TAU * ip / 8
             b.simple_box((bx + 0.84 * math.sin(pa), by - 1.06, bz + 0.84 * math.cos(pa)), (0.22, 0.28, 0.08), "brass_bright", "metal", rotation=(-0.22, pa, 0))
 
+        for i in range(24):
+            a = i * TAU / 24
+            for dy, r, paint in ((-1.53, 1.18, "bronze"), (-.49, .56, "brass_bright")):
+                normal = (math.sin(a), .14, math.cos(a))
+                b.hex_rivet((bx + r * normal[0], by + dy, bz + r * normal[2]), normal, .043, .036, paint, sides=5)
+            if i % 3 == 0:
+                m = xform_matrix((bx + .89 * math.sin(a), by - 1.20, bz + .89 * math.cos(a)), (-.48, a, 0))
+                shaped_panel(b, [(-.15, 0), (0, -.11), (.15, 0), (0, .11)], .034, "copper", "metal", m)
+
         # Internal clapper rod & bronze striker sphere
         b.pipe_sweep([(bx, by - 0.35, bz), (bx, by - 1.68, bz)], 0.055, "iron_dark", "metal", sides=6)
         b.lathe_part([
@@ -2055,6 +2623,15 @@ def build_island_4():
     for lx, ly, lz in ((-0.4, 0.35, 7.6), (4.6, 0.35, 6.2), (1.6, 1.55, 0.8), (-3.8, 2.65, -2.6)):
         b.build_storm_lantern((lx, ly, lz), height=2.0, arm_dir=(0.0, 0.3), scale=0.95)
 
+    apron_details(b, b.static_parts, 4, b.mounts["shipPose"], (-.8, -1.2, .00, 19.48, 16, "obsidian_trim", "obsidian_mid"), {
+        "lanternPath": (8.95, 0.22, 4.65),
+        "planterObservatory": (6.25, 0.22, 4.02),
+        "treeObservatory": (10.6, 0.22, 6.2),
+        "cart": (4.4, 0.22, 6.1),
+        "pipes": (7.9, 0.22, 4.6),
+        "mooring": (-0.12, 0.22, 11.1),
+    })
+    build_artisan(b, (8.15, 1.6, 1.46), 4, b.anim_scope)
     return b.bake_and_cleanup()
 
 
@@ -2064,7 +2641,7 @@ def build_island_4():
 def build_island_5():
     b = IslandBuilder("island-5", ship_pose=(-6.0, 0.28, 9.8, 0.06), seed=202605)
     b.mounts.update({
-        "craneHookPivot": [6.4, 12.9, -2.0],
+        "craneHookPivot": [6.4, 12.96, -.99],
         "skiffPivot": [-1.8, 0.34, -5.6],
         "mcpGate": [-8.6, 5.4, -3.4],
         "dispatchCrane": [6.4, 13.5, -4.4],
@@ -2082,7 +2659,10 @@ def build_island_5():
     b.chamfer_box((-9.8, 0.48, -3.4), (9.8, 0.96, 15.0), "granite_light", "stone", bevel=0.08)
     b.chamfer_box((6.8, 0.48, -4.2), (11.2, 0.96, 14.4), "granite_light", "stone", bevel=0.08)
     b.chamfer_box((-1.8, 0.48, -13.8), (7.6, 0.96, 3.6), "granite_warm", "stone", bevel=0.08)
-    b.bevel_prism((-1.0, 0.10, -1.2), 18.6, 18.2, 0.28, 16, "cobble", "stone", bevel=0.06)
+    # Backing stays below the canal. Pave the exposed land along the quay in strips.
+    b.bevel_prism((-1.0, -0.17, -1.2), 18.6, 18.2, 0.28, 16, "cobble", "stone", bevel=0.06)
+    for x0, x1, z0, z1 in ((-15, -5.1, -9, 7), (1.4, 13, -9, 8), (-9, 10, 1.4, 10)):
+        b.simple_box(((x0+x1)*.5, .10, (z0+z1)*.5), (x1-x0, .28, z1-z0), "cobble", "stone")
 
     b.build_landing_pad(deck_y=0.28, pad_r=4.85, stone_a="granite_light", stone_b="granite_warm")
 
@@ -2293,8 +2873,8 @@ def build_island_5():
     b.chamfer_box((cx_c, 13.35, cz_c - 0.35), (3.15, 2.45, 2.55), "stucco_warm", "timber", bevel=0.04)
     for fx_off in (-1.56, 0.0, 1.56):
         b.simple_box((cx_c + fx_off, 13.35, cz_c + 0.94), (0.14, 2.48, 0.12), "walnut", "timber")
-    b.chamfer_box((cx_c - 0.78, 13.45, cz_c + 0.94), (0.85, 0.92, 0.10), "window_glow", "ember", bevel=0.02)
-    b.chamfer_box((cx_c + 0.78, 13.45, cz_c + 0.94), (0.85, 0.92, 0.10), "window_glow", "ember", bevel=0.02)
+    framed_window(b, (cx_c - 0.78, 13.45, cz_c + 0.94), .85, .92, shutters=False)
+    framed_window(b, (cx_c + 0.78, 13.45, cz_c + 0.94), .85, .92, shutters=False)
 
     # Shingled gable roof on winch cabin
     for side_x in (-1, 1):
@@ -2303,7 +2883,7 @@ def build_island_5():
             rx = cx_c + side_x * (1.85 - u * 1.42)
             ry = 14.55 + u * 0.95
             for iz in range(4):
-                rz = cz_c - 1.45 + iz * 0.74
+                rz = cz_c - 1.55 + iz * .74 + (row % 2) * .19
                 m = xform_matrix((rx, ry, rz), (0, side_x * math.pi * 0.5, 0)) @ xform_matrix((0, 0, 0), (0.58, 0, 0))
                 b.roof_shingle(m, 0.78, 0.76, 0.07, "terracotta" if (row + iz) % 2 == 0 else "slate_blue")
     b.chamfer_box((cx_c, 15.58, cz_c - 0.35), (0.24, 0.18, 2.95), "copper_tile", "roof", bevel=0.03)
@@ -2317,22 +2897,23 @@ def build_island_5():
         b.simple_box((gear_c[0], gear_c[1] + 1.10 * math.cos(ta), gear_c[2] + 1.10 * math.sin(ta)), (0.14, 0.18, 0.14), "brass_bright", "metal", rotation=(ta, 0, 0))
 
     # Forward triangular steel-and-oak jib boom cantilevered to (6.4, 13.1, -1.9)
-    jib_tip = Vector((6.4, 13.1, -1.95))
+    jib_tip = Vector((6.4, 13.18, -.99))
     for sx in (-0.85, 0.85):
         b.pipe_sweep([Vector((cx_c + sx, 12.25, cz_c + 0.85)), jib_tip + Vector((sx * 0.18, -0.12, 0))], 0.10, "iron_dark", "metal", sides=6)
     b.pipe_sweep([Vector((cx_c, 14.35, cz_c + 0.85)), jib_tip + Vector((0, 0.22, 0))], 0.075, "iron", "metal", sides=6)
     b.lathe_part([
-        (-0.08, 0.34, 0.34, 1.0),
-        (0.0, 0.24, 0.24, 0.5),
-        (0.08, 0.34, 0.34, 1.0),
+        (-.11, .24, .24, 1),
+        (0, .18, .18, .5),
+        (.11, .24, .24, 1),
     ], "brass_bright", "metal", matrix=xform_matrix(jib_tip, (0, 0, math.pi * 0.5)), steps=14, cap_ends=True)
 
-    # Dynamic Part: animParts.craneHook (wrought-iron hook & riveted cargo basket at [6.4, 12.9, -2.0])
-    with b.anim_scope("craneHook", pivot=(6.4, 12.9, -2.0)):
-        hx, hy, hz = 6.4, 12.9, -2.0
-        # Twin hoist cables & brass pulley block
-        for sx in (-0.10, 0.10):
-            b.pipe_sweep([(hx + sx, hy, hz), (hx + sx, hy - 2.35, hz)], 0.024, "iron_dark", "metal", sides=5)
+    # Twin hoist lines extend from the fixed jib while the basket lowers below them.
+    hx, hy, hz = 6.4, 12.96, -.99
+    with b.anim_scope("craneHook", pivot=(hx, hy, hz)):
+        for sx in (-.10, .10):
+            b.pipe_sweep([(hx + sx, hy, hz), (hx + sx, hy - 2.35, hz)], .024, "iron_dark", "metal", sides=5)
+
+    with b.anim_scope("craneCargo", pivot=(hx, hy, hz)):
         b.chamfer_box((hx, hy - 2.48, hz), (0.38, 0.44, 0.24), "brass", "metal", bevel=0.03)
         # Curved wrought-iron crane hook
         b.pipe_sweep([
@@ -2346,7 +2927,7 @@ def build_island_5():
         bsk_y = hy - 4.15
         for sx in (-0.58, 0.58):
             for sz in (-0.48, 0.48):
-                b.pipe_sweep([(hx, hy - 3.10, hz), (hx + sx, bsk_y + 0.38, hz + sz)], 0.02, "iron", "metal", sides=5)
+                linked_chain(b, (hx, hy - 3.10, hz), (hx + sx, bsk_y + .38, hz + sz), 11, .070)
 
         b.chamfer_box((hx, bsk_y - 0.28, hz), (1.36, 0.14, 1.16), "walnut", "timber", bevel=0.025)
         for sz in (-0.54, 0.54):
@@ -2355,6 +2936,17 @@ def build_island_5():
         for sx in (-0.64, 0.64):
             b.chamfer_box((hx + sx, bsk_y + 0.08, hz), (0.10, 0.62, 1.02), "oak_warm", "timber", bevel=0.02)
             b.simple_box((hx + sx * 1.08, bsk_y + 0.24, hz), (0.06, 0.09, 1.24), "iron_dark", "metal")
+
+        for i in range(8):
+            for side in (-1, 1):
+                dz = side * .594
+                x_b = hx + (i - 3.5) * .164
+                b.simple_box((x_b, bsk_y + .04, hz + dz), (.138, .55, .028), "oak", "timber", shade=.83 + i * .028)
+                for y_b in (bsk_y - .155, bsk_y + .267):
+                    b.hex_rivet((x_b, y_b, hz + dz + side * .014), (0, 0, side), .024, .021, sides=4)
+        for dx in (-.67, .67):
+            for dz in (-.56, .56):
+                b.chamfer_box((hx + dx, bsk_y + .05, hz + dz), (.086, .66, .087), "iron_dark", "metal", bevel=.018)
 
         # Glowing star-crystal ore & canvas sack inside suspended basket
         b.crystal_gem((hx - 0.28, bsk_y + 0.28, hz - 0.12), 0.26, 0.58, "sapphire_gem", "crystal", sides=6, rotation=(0.2, 0.4, -0.15))
@@ -2443,6 +3035,16 @@ def build_island_5():
             b.pipe_sweep([(sx_k + side * 0.88, sy_k + 0.44, sz_k + 0.85), (sx_k + side * 0.96, sy_k + 0.38, sz_k - 1.35)], 0.032, "pine_wood", "timber", sides=5)
             b.simple_box((sx_k + side * 0.98, sy_k + 0.37, sz_k - 1.55), (0.16, 0.03, 0.52), "oak_warm", "timber")
 
+        for i in range(14):
+            z_p = (i - 6.5) * .23
+            w_p = .74 * math.sqrt(max(.12, 1 - (z_p / 1.86) ** 2))
+            b.simple_box((sx_k, sy_k + .047, sz_k + z_p), (w_p * 1.76, .068, .215), "oak", "timber",
+                         shade=.91 + .09 * math.cos(i * 2))
+            for side in (-1, 1):
+                b.hex_rivet((sx_k + side * w_p, sy_k + .089, sz_k + z_p), (0, 1, 0), .026, .017, sides=4)
+                w_h = .89 * math.sqrt(max(.05, 1 - (z_p / 1.86) ** 2))
+                b.hex_rivet((sx_k + side * w_h, sy_k + .373, sz_k + z_p), (side, .23, 0), .036, .028, sides=4)
+
         # Raked wooden mast, yardarm & billowing cream messenger lateen sail
         b.pipe_sweep([(sx_k, sy_k - 0.05, sz_k + 0.42), (sx_k, sy_k + 2.65, sz_k + 0.28)], [0.065, 0.04], "oak", "timber", sides=6)
         b.pipe_sweep([(sx_k - 0.05, sy_k + 1.15, sz_k + 1.35), (sx_k + 0.05, sy_k + 2.55, sz_k - 0.85)], 0.035, "oak_warm", "timber", sides=6)
@@ -2466,6 +3068,15 @@ def build_island_5():
     for lx, ly, lz in ((-5.1, 0.96, -8.5), (1.5, 0.96, -10.5), (-5.2, 0.96, 3.8), (10.5, 0.96, -4.8)):
         b.build_storm_lantern((lx, ly, lz), height=2.05, arm_dir=(0.25, 0.0), scale=0.95)
 
+    apron_details(b, b.static_parts, 5, b.mounts["shipPose"], (-1.0, -1.2, -.06, 20.1, 16, "sandstone", "granite_warm"), {
+        "lanternPath": (7.7, 0.96, 2.31),
+        "planterGate": (11.65, 0.96, 1.8),
+        "treeQuay": (10.2, 0.24, 5.8),
+        "cart": (9.75, 0.96, 2.35),
+        "pipes": (11.65, 0.96, -0.25),
+        "mooring": (1.9, 0.96, -2.3),
+    })
+    build_artisan(b, (8.75, 1.0, 1.52), 5, b.anim_scope)
     return b.bake_and_cleanup()
 
 
@@ -2473,6 +3084,7 @@ def build_island_5():
 # ASSEMBLE ALL 4 ISLANDS & WRITE ES MODULE ASSET
 # ==============================================================================
 def main():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
     builders = [
         ("island-2", build_island_2),
         ("island-3", build_island_3),

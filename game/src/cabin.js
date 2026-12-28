@@ -1,4 +1,4 @@
-// 《词灵号：玩懂大模型》 TokenCraft v6.0 · 船舱窄状态甲板、灵枢卡牌真计算核联动与二级深潜控制器 (cabin.js)
+// 《词灵号：玩懂大模型》 TokenCraft · 船舱窄状态甲板、灵枢卡牌真计算核联动与二级深潜控制器 (cabin.js)
 // 规范：零破折号 (U+2014)，零原生 Unicode Emoji，零外部 URL，零第三方禁用 IP 词
 
 import * as KERNEL from './kernel.js';

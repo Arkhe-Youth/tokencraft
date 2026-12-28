@@ -4,7 +4,7 @@
   "titleEn": "Spark Hearth: Moving Word-Castle",
   "subtitle": "3 页插画故事引导 + 3 幕闯关 + 8 站交互实验，把整颗大语言模型讲成一座会走、会吃、会煮、会飞的 3D 城堡",
   "subtitleEn": "3-page illustrated story onboarding, 3 playable chapters, and 8 interactive labs turning a full LLM into a 3D castle that walks, tastes words, cooks layers, and flies",
-  "version": "3.0.0",
+  "version": "1.01",
   "genre": "3D 探索驾驶 + 交互科普解谜",
   "entry": "game/index.html",
   "minutes": 8,

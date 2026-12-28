@@ -1,4 +1,4 @@
-// TokenCraft v7.0 - Track N1: Hearth Spirit Gudu Step-by-Step Plain-Language NPC Tutor
+// TokenCraft - Track N1: Hearth Spirit Gudu Step-by-Step Plain-Language NPC Tutor
 // Pure DOM + multi-layer animated inline SVG (0 external URLs, 0 Unicode emoji, 0 em-dashes)
 
 export const NPC_MOODS = ['idle', 'greet', 'explain', 'point', 'cheer', 'think'];

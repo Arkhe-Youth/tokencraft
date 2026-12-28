@@ -3532,7 +3532,7 @@ export function createAudio() {
       });
     },
 
-    // v7.0 咕嘟开口说话时的清脆暖火风铃拟音
+    // 咕嘟开口说话时的清脆暖火风铃拟音
     npcChime(moodName = 'greet') {
       const m = String(moodName || 'greet');
       const motifs = {
@@ -3559,7 +3559,7 @@ export function createAudio() {
       });
     },
 
-    // v7.0 单枚星火币入袋清脆叮当声
+    // 单枚星火币入袋清脆叮当声
     coinCollect(pitchShift = 1) {
       const mul = clamp(Number(pitchShift) || 1, 0.75, 1.5);
       celestaNote(1318.51 * mul, { dur: 0.24, gain: 0.052, when: 0, wet: 0.56, pan: -0.1 });
@@ -3567,7 +3567,7 @@ export function createAudio() {
       tone({ freq: 2637.02 * mul, dur: 0.16, type: 'sine', gain: 0.022, when: 0.052, attack: 0.003, wet: 0.6 });
     },
 
-    // v7.0 一串金色星火币飞入顶栏钱袋
+    // 一串金色星火币飞入顶栏钱袋
     coinBurst(count = 5) {
       const n = clamp(Math.floor(Number(count) || 5), 1, 14);
       const steps = Math.min(8, n);
@@ -3580,7 +3580,7 @@ export function createAudio() {
       }
     },
 
-    // v7.0 闯关成功开宝箱凯旋庆典和弦
+    // 闯关成功开宝箱凯旋庆典和弦
     rewardVictory(stars = 3) {
       const s = clamp(Math.floor(Number(stars) || 3), 1, 3);
       tone({ freq: 146.83, end: 65.41, dur: 0.2, type: 'sine', gain: 0.14, attack: 0.005, wet: 0.2 });
@@ -3599,7 +3599,7 @@ export function createAudio() {
       api.rewardVictory(stars);
     },
 
-    // v7.0 领航员晋升新头衔庆典号角
+    // 领航员晋升新头衔庆典号角
     levelUpFanfare() {
       const notes = [523.25, 659.25, 783.99, 1046.5, 1174.66, 1567.98];
       notes.forEach((f, idx) => {

@@ -2,8 +2,8 @@
 import * as THREE from '../vendor/three/three.module.js';
 import { TOKENS, RINGS, PICKUP_POINTS, RING_Z, pipsFor } from './data.js';
 import {
-  batchTrim, makeTextSprite, makeGlowSprite, makeBadgeSprite, makeFlameSprite, makeStarGeometry, glowTexture, retextSprite, makeContactShadow,
-  toonMaterial, paintMaterial, makeStuccoTex, makeShingleTex, makeWoodTex, makeCopperTex, makeMeadowTex, makeBalloonTex, addInkOutline, makeGableGeometry, makeHangingLantern,
+  makeTextSprite, makeGlowSprite, makeBadgeSprite, makeFlameSprite, makeStarGeometry, glowTexture, retextSprite, makeContactShadow,
+  toonMaterial, paintMaterial, makeStuccoTex, makeWoodTex, makeCopperTex, makeMeadowTex, makeBalloonTex, makeHangingLantern,
 } from './helpers.js';
 import { createPastoralFlight } from './fx.js';
 import * as island1Glb from './assets/island1-glb.js';
@@ -35,6 +35,16 @@ const ISLAND1_BATCH_SPECS = {
 
 const island1GeoCache = new Map();
 function decodeBase64Bytes(str) {
+  if (Array.isArray(str)) {
+    const chunks = str.map(decodeBase64Bytes);
+    const bytes = new Uint8Array(chunks.reduce((n, a) => n + a.length, 0));
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.length;
+    }
+    return bytes;
+  }
   if (typeof atob === 'function') {
     const raw = atob(str);
     const out = new Uint8Array(raw.length);
@@ -44,37 +54,25 @@ function decodeBase64Bytes(str) {
   return new Uint8Array(Buffer.from(str, 'base64'));
 }
 
-function getDecodedIsland1Geometries(modelKey) {
-  if (island1GeoCache.has(modelKey)) return island1GeoCache.get(modelKey);
-  const meshesRoot = island1Glb?.island1Meshes || island1Glb?.default?.island1Meshes;
-  const rawEntry = meshesRoot?.[modelKey];
-  const batchMap = rawEntry?.staticBatches || rawEntry?.batches || rawEntry;
-  if (!batchMap || typeof batchMap !== 'object') {
-    island1GeoCache.set(modelKey, null);
-    return null;
-  }
-  const posScale = Number(rawEntry?.positionScale || island1Glb?.POSITION_SCALE) || 1024;
-  const isSrgbBytes = island1Glb?.COLOR_SPACE === 'srgb' || island1Glb?.VERTEX_COLOR_SRGB === true;
-  const decoded = [];
+function getDecodedIsland1Geometries(modelKey, level) {
+  const key = modelKey + '/' + level;
+  if (island1GeoCache.has(key)) return island1GeoCache.get(key);
+  const batchMap = level ? island1Glb.island1Lods[modelKey][level - 1] : island1Glb.island1Meshes[modelKey];
+  const decoded = new Map();
+  const posScale = island1Glb.POSITION_SCALE;
   for (const [batchName, pair] of Object.entries(batchMap)) {
-    if (!Array.isArray(pair) || pair.length < 2 || typeof pair[0] !== 'string' || typeof pair[1] !== 'string') continue;
     const vBytes = decodeBase64Bytes(pair[0]);
     const iBytes = decodeBase64Bytes(pair[1]);
-    if (vBytes.length < 12 || iBytes.length < 6) continue;
-    const iView = new DataView(iBytes.buffer, iBytes.byteOffset, iBytes.byteLength);
-    const indices = new Uint16Array(iBytes.byteLength >> 1);
-    let maxIdx = 0;
-    for (let i = 0; i < indices.length; i++) {
-      const idx = iView.getUint16(i * 2, true);
-      indices[i] = idx;
-      if (idx > maxIdx) maxIdx = idx;
+    const stride = 12, vertCount = vBytes.length / stride;
+    if (!Number.isInteger(vertCount) || !vertCount || vertCount > 60000 || !iBytes.length || iBytes.length % 6) {
+      throw new Error('Invalid island batch ' + key + '/' + batchName);
     }
-    const minVerts = maxIdx + 1;
-    const stride = (vBytes.byteLength === minVerts * 12 || (vBytes.byteLength % 12 === 0 && vBytes.byteLength !== minVerts * 15))
-      ? 12
-      : (vBytes.byteLength % 15 === 0 ? 15 : 12);
-    const vertCount = Math.floor(vBytes.byteLength / stride);
-    if (vertCount < minVerts) continue;
+    const iView = new DataView(iBytes.buffer, iBytes.byteOffset, iBytes.byteLength);
+    const indices = new Uint16Array(iBytes.length / 2);
+    for (let i = 0; i < indices.length; i++) {
+      indices[i] = iView.getUint16(i * 2, true);
+      if (indices[i] >= vertCount) throw new Error('Island index out of range ' + key + '/' + batchName);
+    }
     const vView = new DataView(vBytes.buffer, vBytes.byteOffset, vBytes.byteLength);
     const positions = new Float32Array(vertCount * 3);
     const normals = new Int8Array(vertCount * 3);
@@ -87,16 +85,9 @@ function getDecodedIsland1Geometries(modelKey) {
       normals[b] = vView.getInt8(off + 6);
       normals[b + 1] = vView.getInt8(off + 7);
       normals[b + 2] = vView.getInt8(off + 8);
-      for (let c = 0; c < 3; c++) {
-        const rawC = vView.getUint8(off + 9 + c);
-        if (isSrgbBytes) {
-          const t = rawC / 255;
-          const lin = t <= 0.04045 ? t / 12.92 : Math.pow((t + 0.055) / 1.055, 2.4);
-          colors[b + c] = Math.max(0, Math.min(255, Math.round(lin * 255)));
-        } else {
-          colors[b + c] = rawC;
-        }
-      }
+      colors[b] = vBytes[off + 9];
+      colors[b + 1] = vBytes[off + 10];
+      colors[b + 2] = vBytes[off + 11];
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -104,41 +95,10 @@ function getDecodedIsland1Geometries(modelKey) {
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3, true));
     geometry.setIndex(new THREE.BufferAttribute(indices, 1));
     geometry.computeBoundingSphere();
-    decoded.push({ batchName, geometry });
+    decoded.set(batchName, geometry);
   }
-  const result = decoded.length > 0 ? decoded : null;
-  island1GeoCache.set(modelKey, result);
-  return result;
-}
-
-function buildIsland1AssetGroup(modelKey, { roofColor = null, accentColor = null } = {}) {
-  const batches = getDecodedIsland1Geometries(modelKey);
-  if (!batches) return null;
-  const root = new THREE.Group();
-  root.name = 'blender-' + modelKey;
-  let primaryBodyMat = null;
-  let primaryRoofMat = null;
-  for (const { batchName, geometry } of batches) {
-    const spec = ISLAND1_BATCH_SPECS[batchName] || ISLAND1_BATCH_SPECS.stone;
-    const matOpts = { color: 0xffffff, vertexColors: true, ...spec };
-    if ((batchName === 'roof' || batchName === 'roofTile') && roofColor != null) {
-      matOpts.color = new THREE.Color(0xffffff).lerp(new THREE.Color(roofColor), 0.78);
-    } else if (batchName === 'crystal' && accentColor != null) {
-      matOpts.color = new THREE.Color(0xffffff).lerp(new THREE.Color(accentColor), 0.55);
-      matOpts.emissive = new THREE.Color(accentColor);
-      matOpts.emissiveIntensity = 0.36;
-    }
-    const mat = new THREE.MeshStandardMaterial(matOpts);
-    if (batchName === 'timber' || batchName === 'timberStucco') primaryBodyMat = mat;
-    if (batchName === 'roof' || batchName === 'roofTile') primaryRoofMat = mat;
-    const mesh = new THREE.Mesh(geometry, mat);
-    mesh.name = modelKey + '-' + batchName;
-    mesh.castShadow = batchName !== 'ember' && batchName !== 'crystal';
-    mesh.receiveShadow = true;
-    mesh.layers.enable(1);
-    root.add(mesh);
-  }
-  return { root, bodyMat: primaryBodyMat, roofMat: primaryRoofMat };
+  island1GeoCache.set(key, decoded);
+  return decoded;
 }
 
 function std(color, opts = {}) {
@@ -151,11 +111,6 @@ function box(w, h, d, mat, x = 0, y = 0, z = 0) {
 }
 function cyl(rt, rb, h, seg, mat, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
-  m.position.set(x, y, z);
-  return m;
-}
-function cone(r, h, seg, mat, x = 0, y = 0, z = 0) {
-  const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, seg), mat);
   m.position.set(x, y, z);
   return m;
 }
@@ -240,6 +195,114 @@ export function createWorld(scene, renderer) {
     });
     return mesh;
   }
+  const village = [], villageWindows = [];
+  function buildIsland1AssetGroup(modelKey, { roofColor, accentColor, spots, leafMaterial } = {}) {
+    const root = new THREE.Group();
+    root.name = 'blender-' + modelKey;
+    const info = island1Glb.island1Stats[modelKey];
+    const count = spots?.length ?? 1;
+    const joints = {}, materials = {}, draws = [];
+    for (const [key, pivot] of Object.entries(info.pivots)) {
+      const joint = new THREE.Group();
+      joint.name = modelKey + '-' + key;
+      joint.position.fromArray(pivot);
+      root.add(joint);
+      joints[key] = joint;
+    }
+    const levels = [0, ...info.levels.map((_, i) => i + 1)].map(i => getDecodedIsland1Geometries(modelKey, i));
+    for (const [batchName, geometry] of levels[0]) {
+      const [kind, joint] = batchName.split('_');
+      if (!materials[kind]) {
+        const opts = { vertexColors: true, ...ISLAND1_BATCH_SPECS[kind] };
+        if (kind === 'roof' && roofColor != null) {
+          opts.color = new THREE.Color(0xffffff).lerp(new THREE.Color(roofColor), 0.78);
+        }
+        if (kind === 'crystal' && accentColor != null) {
+          opts.color = new THREE.Color(0xffffff).lerp(new THREE.Color(accentColor), 0.55);
+          opts.emissive = accentColor;
+        }
+        materials[kind] = kind === 'foliage' && leafMaterial ? leafMaterial : new THREE.MeshStandardMaterial(opts);
+      }
+      const mat = materials[kind];
+      if (kind === 'ember' && (modelKey.startsWith('cottage') || modelKey.endsWith('mill'))) villageWindows.push(mat);
+      const variants = levels.map(level => level.get(batchName));
+      const initial = variants[variants.length - 1] || geometry;
+      const mesh = spots ? instances(initial, mat, spots) : new THREE.Mesh(initial, mat);
+      mesh.name = modelKey + '-' + batchName;
+      mesh.castShadow = kind !== 'ember' && kind !== 'crystal';
+      mesh.receiveShadow = true;
+      mesh.layers.enable(1);
+      const parent = joints[joint] || root;
+      if (parent !== root) mesh.position.copy(parent.position).negate();
+      parent.add(mesh);
+      draws.push({ mesh, variants });
+    }
+    root.userData.prototypeKey = modelKey;
+    root.userData.instanceCount = count;
+    if (levels.length > 1) {
+      const anchor = new THREE.Vector3();
+      if (spots) {
+        for (const [x, y, z] of spots) {
+          anchor.x += x / count;
+          anchor.y += y / count;
+          anchor.z += z / count;
+        }
+      }
+      const cost = [info.tris, ...info.levels].map(t => t * count);
+      const priority = modelKey.startsWith('cottage') ? 1.88 : (leafMaterial ? 0.55 : spots ? 0.77 : 1);
+      village.push({ root, anchor, draws, cost, priority, level: 2, score: 0, target: 2 });
+    }
+    return { root, joints, materials, bodyMat: materials.timber, roofMat: materials.roof };
+  }
+
+  // Reserve the sky rings and live flames before spending the remaining triangle budget.
+  // Switch only the geometry. Interaction materials, joint transforms and instance buffers stay live.
+  const lodCenter = new THREE.Vector3();
+  function updateVillageDetail(camera) {
+    if (!groundRealmGroup.visible) return;
+    camera.updateMatrixWorld();
+    let budget = 46200;
+    if (ringsGroup.visible) {
+      for (const ring of ringObjs) {
+        budget -= island1Glb.island1Stats.skyChoiceRing.tris;
+        for (const fire of ring.flameMeshes) budget -= fire.geometry.index.count / 3 * fire.count;
+      }
+    }
+    for (const asset of village) {
+      const { root, anchor, cost } = asset;
+      root.updateWorldMatrix(true, false);
+      lodCenter.copy(anchor).applyMatrix4(root.matrixWorld);
+      lodCenter.applyMatrix4(camera.matrixWorldInverse);
+      const focal = root === keeper.root || root === boiler ? 1.68 : asset.priority;
+      asset.score = lodCenter.z >= 0 ? Infinity : lodCenter.length() / (focal * camera.zoom);
+      asset.target = 2;
+      budget -= cost[2];
+    }
+    village.sort((a, b) => a.score - b.score);
+    for (const asset of village) {
+      const { cost, score, level } = asset;
+      const best = score < (level === 0 ? 20 : 18) ? 0 : score < (level <= 1 ? 55 : 51) ? 1 : 2;
+      for (let i = best; i < 2; i++) {
+        if (cost[i] - cost[2] > budget) continue;
+        budget -= cost[i] - cost[2];
+        asset.target = i;
+        break;
+      }
+    }
+    for (const asset of village) {
+      const { target } = asset;
+      if (asset.level === target) continue;
+      asset.level = target;
+      for (const { mesh, variants } of asset.draws) {
+        mesh.visible = !!variants[target];
+        if (mesh.visible) {
+          mesh.geometry = variants[target];
+          if (mesh.isInstancedMesh) mesh.boundingSphere = mesh.boundingBox = null;
+        }
+      }
+    }
+  }
+
   let auroraCur = 0, auroraTarget = 0;
 
   // ============ 天空（纯线性辐射度输出，根治双重 Gamma 发白） ============
@@ -849,10 +912,11 @@ export function createWorld(scene, renderer) {
   island1Props.add(plazaRing);
   // 石台路灯
   const lampOrbs = [];
-  [[-7.6, 6.2], [7.6, 6.2], [-7.6, -6.2], [7.6, -6.2]].forEach(([x, z], i) => {
-    const matLamp = std(0xffd67a, { emissive: 0xffb347, emissiveIntensity: 1.6, roughness: 0.4 });
-    island1Props.add(cyl(0.08, 0.12, 2.3, 8, std(0x3b3030, { metalness: 0.4, roughness: 0.5 }), x, 1.15, z));
-    island1Props.add(sphere(0.25, matLamp, x, 2.45, z, 12, 10));
+  const plazaLights = [[-7.6, 6.2], [7.6, 6.2], [-7.6, -6.2], [7.6, -6.2]];
+  island1Props.add(buildIsland1AssetGroup('streetLamp', {
+    spots: plazaLights.map(([x, z]) => [x, 0, z, 1, 1, 1]),
+  }).root);
+  plazaLights.forEach(([x, z], i) => {
     const g = makeGlowSprite(0xffc46a, 2.4, 0.4);
     g.position.set(x, 2.45, z); island1Props.add(g);
     lampOrbs.push({ glow: g, phase: i * 1.3 });
@@ -1323,13 +1387,7 @@ export function createWorld(scene, renderer) {
   const matTokenWood = toonMaterial({ map: timber });
   const matTokenRock = toonMaterial({ map: limestone });
   const matSignBrass = toonMaterial({ map: brass, emissive: 0x6e4510, emissiveIntensity: 0.28 });
-  const matFlowerbox = toonMaterial({ map: timber, color: 0xd6b591 });
-  const matPetals = toonMaterial({});
-  const matLeaf = toonMaterial({ color: 0x659850 });
-  const matWindow = toonMaterial({ color: 0xffd48f, emissive: 0xffc46b, emissiveIntensity: 0.61 });
-  const gableGeo = makeGableGeometry();
   const blossomGeo = new THREE.IcosahedronGeometry(1, 0);
-  const tokenBoxGeo = new THREE.BoxGeometry();
   const clueGlowGeo = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
   const pennantGeo = new THREE.PlaneGeometry(0.9, 0.46, 8, 3);
   pennantGeo.translate(0.45, -0.23, 0);
@@ -1342,10 +1400,7 @@ export function createWorld(scene, renderer) {
   const clothTime = { value: 0 };
   const cottageModelKeys = ['cottageA', 'cottageB', 'cottageC'];
   const cottageChimneyTops = [[-0.94, 5.58, -0.78], [-1.08, 5.48, -0.86], [0.96, 5.62, -0.92]];
-  const mountSignY = Math.max(7.55, Number(island1Glb?.island1Mounts?.signHeight) || 7.55);
-  const mountOrbPos = Array.isArray(island1Glb?.island1Mounts?.orbPos) && island1Glb.island1Mounts.orbPos.length >= 3
-    ? island1Glb.island1Mounts.orbPos
-    : [-1.75, 1.95, 1.85];
+  const { signHeight: mountSignY, orbPos: mountOrbPos } = island1Glb.island1Mounts;
   const tokens = new Map();
   TOKENS.forEach((def, idx) => {
     const g = new THREE.Group();
@@ -1353,83 +1408,15 @@ export function createWorld(scene, renderer) {
     const baseYaw = Math.atan2(-def.pos[0], 10 - def.pos[1]) * 0.46;
     g.position.set(def.pos[0], 0, def.pos[1]);
     g.rotation.y = baseYaw;
-    const bodyColor = new THREE.Color(def.color).lerp(new THREE.Color(0xfff1cb), 0.48);
-    let bodyMat = toonMaterial({ map: makeStuccoTex(bodyColor, bodyColor.clone().multiplyScalar(0.72)), emissive: def.color, emissiveIntensity: 0.05 });
-    let roofMat = toonMaterial({ map: makeShingleTex(def.roof, new THREE.Color(def.roof).multiplyScalar(0.57)) });
-    const accentMat = toonMaterial({ color: def.accent, emissive: def.accent, emissiveIntensity: 0.42 });
-    const sideX = idx % 2 === 0 ? 1.43 : -1.43;
-
-    const blenderCottage = buildIsland1AssetGroup(cottageModelKeys[idx % 3], {
-      roofColor: def.roof,
-      accentColor: def.accent,
-    });
-    let chimneyX = sideX * -0.47, chimneyY = 6.0, chimneyZ = -0.63;
-    if (blenderCottage) {
-      g.add(blenderCottage.root);
-      if (blenderCottage.bodyMat) {
-        blenderCottage.bodyMat.emissive = new THREE.Color(def.color);
-        blenderCottage.bodyMat.emissiveIntensity = 0.03;
-        bodyMat = blenderCottage.bodyMat;
-      }
-      if (blenderCottage.roofMat) roofMat = blenderCottage.roofMat;
-      [chimneyX, chimneyY, chimneyZ] = cottageChimneyTops[idx % 3];
-    } else {
-      const rock = cyl(3.0, 3.45, 0.78, 10, matTokenRock, 0, 0.39, 0);
-      rock.rotation.y = 0.25 + idx * 0.2;
-      g.add(rock);
-      g.add(cyl(2.55, 2.7, 0.22, 10, matTokenWood, 0, 0.88, 0));
-      g.add(box(2.5, 2.95, 2.3, bodyMat, 0, 2.5, 0));
-      g.add(box(2.75, 0.16, 2.54, matTokenWood, 0, 1.10, 0));
-      g.add(box(3.16, 0.22, 2.91, matTokenWood, 0, 3.93, 0));
-      const roofMain = new THREE.Mesh(gableGeo, roofMat);
-      roofMain.position.y = 4.0;
-      roofMain.scale.set(3.30, 1.88, 3.04);
-      g.add(roofMain);
-      g.add(box(1.16, 2.12, 1.35, bodyMat, sideX, 2.11, 0.61));
-      const sideRoof = new THREE.Mesh(gableGeo, roofMat);
-      sideRoof.position.set(sideX, 3.2, 0.61);
-      sideRoof.rotation.y = idx % 2 ? 0.18 : -0.18;
-      sideRoof.scale.set(1.52, 1.12, 1.67);
-      g.add(sideRoof);
-      const woodBits = [[0, 1.75, 1.19, 0.67, 1.24, 0.14], [0, 2.51, 1.18, 2.53, 0.11, 0.12],
-        ...[-1.16, 1.16].map(x => [x, 2.54, 1.16, 0.15, 2.74, 0.15])];
-      [-0.65, 0.65].forEach(x => {
-        woodBits.push([x, 3.03, 1.215, 0.6, 0.68, 0.14], [x, 3.02, 1.32, 0.05, 0.49, 0.04],
-          [x, 3.04, 1.32, 0.39, 0.045, 0.05]);
-      });
-      g.add(instances(tokenBoxGeo, matTokenWood, woodBits));
-      g.add(instances(tokenBoxGeo, matWindow,
-        [-0.65, 0.65].map(x => [x, 3.03, 1.3, 0.43, 0.49, 0.05])));
-      g.add(instances(tokenBoxGeo, matFlowerbox,
-        [-0.65, 0.65].map(x => [x, 2.71, 1.38, 0.68, 0.22, 0.28])));
-      const blossoms = [], leaves = [];
-      for (const center of [-0.65, 0.65]) {
-        for (let f = 0; f < 5; f++) {
-          const x = center + (f - 2) * 0.105, y = 2.87 + rand() * 0.12;
-          blossoms.push([x, y, 1.48, 0.079, 0.065, 0.068, f, [0xffeed0, 0xffd262, 0xe98291][(f + idx) % 3]]);
-          leaves.push([x, y - 0.11, 1.46, 0.09, 0.11, 0.07, f]);
-        }
-      }
-      g.add(instances(blossomGeo, matPetals, blossoms), instances(blossomGeo, matLeaf, leaves));
-      g.add(sphere(0.055, accentMat, 0.2, 1.73, 1.28, 8, 6));
-      g.add(box(0.33, 1.06, 0.36, matTokenRock, chimneyX, 5.37, -0.63));
-      g.add(box(0.46, 0.16, 0.47, matTokenWood, chimneyX, 5.94, -0.63));
-      g.add(cyl(0.5, 0.6, 0.55, 10, matTokenWood, mountOrbPos[0], 1.25, mountOrbPos[2]));
-      g.traverse(child => {
-        if (!child.isMesh || child.material.transparent) return;
-        child.receiveShadow = true;
-        child.castShadow = child.material === bodyMat || child.material === roofMat || child === rock;
-      });
-      batchTrim(g, [matTokenWood, matSignBrass, bodyMat, roofMat]);
-    }
-
+    const { root, bodyMat, roofMat } = buildIsland1AssetGroup(cottageModelKeys[idx % 3], { roofColor: def.roof });
+    bodyMat.emissive.setHex(def.color);
+    bodyMat.emissiveIntensity = 0.03;
+    g.add(root);
+    const [chimneyX, chimneyY, chimneyZ] = cottageChimneyTops[idx % 3];
     const chimneySmoke = makeGlowSprite(0xffedd9, 1.1, 0);
     chimneySmoke.material.blending = THREE.NormalBlending;
     g.add(chimneySmoke);
-    const flagX = blenderCottage ? 1.22 : sideX * 0.82;
-    const flagY = blenderCottage ? 4.35 : 4.78;
-    const flagZ = blenderCottage ? 0.82 : 0.63;
-    g.add(cyl(0.036, 0.048, 0.86, 6, matSignBrass, flagX, flagY, flagZ));
+    const flagX = 1.22, flagY = 4.35, flagZ = 0.82;
     const pennantMat = toonMaterial({ color: def.roof, emissive: def.accent, emissiveIntensity: 0.24, side: THREE.DoubleSide });
     pennantMat.onBeforeCompile = shader => {
       shader.uniforms.uClothTime = clothTime;
@@ -1441,14 +1428,12 @@ export function createWorld(scene, renderer) {
     };
     const pennant = new THREE.Mesh(pennantGeo, pennantMat);
     pennant.position.set(flagX, flagY + 0.40, flagZ);
-    if (!blenderCottage && sideX < 0) pennant.rotation.y = Math.PI;
     g.add(pennant);
 
-    // 庭院左前石座发光球（严格低位布置在 y=1.95m，彻底避开屋脊 y=6.1m 大字牌）
-    const orbMat = new THREE.MeshStandardMaterial({ color: def.accent, roughness: 0.26, metalness: 0.16, emissive: def.accent, emissiveIntensity: 0.52 });
-    const orbMesh = sphere(0.48, orbMat, mountOrbPos[0], mountOrbPos[1], mountOrbPos[2], 16, 12);
-    orbMesh.castShadow = true;
-    g.add(orbMesh);
+    const lamp = buildIsland1AssetGroup('clueLanternPedestal', { accentColor: def.accent });
+    lamp.root.position.set(mountOrbPos[0], 0, mountOrbPos[2]);
+    const orbMat = lamp.materials.crystal, accentMat = orbMat;
+    g.add(lamp.root);
     const orbGlow = makeGlowSprite(def.accent, 2.9, 0.24);
     orbGlow.position.set(mountOrbPos[0], mountOrbPos[1], mountOrbPos[2] + 0.08);
     g.add(orbGlow);
@@ -1467,12 +1452,14 @@ export function createWorld(scene, renderer) {
       radius: 30, pad: 20, scale: 2.52, nails: true, doubleBorder: true,
     });
     sign.position.set(0, mountSignY, 0.34);
+    // Retain the world anchor and lift the lower edge clear of the weathervane in projection.
+    sign.center.y = 0.20;
     sign.material.fog = false;
     sign.material.depthTest = false;
     sign.renderOrder = 18;
     g.add(sign);
 
-    // Mountain badge moved onto door transom at y=2.52m so upper facade and y=6.1m rooftop banner stay 100% clear
+    // The numbered badge sits above the door, below the roof banner.
     const badge = makeBadgeSprite(String(def.num), { scale: 0.56 });
     badge.position.set(0, 2.52, 1.48);
     badge.renderOrder = 2;
@@ -1509,136 +1496,20 @@ export function createWorld(scene, renderer) {
   });
 
   // ============ 锅炉房（低矮八角雕花石砌镶铆接黄铜星盘聚能台，总高 <= 1.48m 绝不挡庭院视线） ============
-  const boiler = new THREE.Group();
-  boiler.position.set(0, 0, 0);
-  const matBStone = matTokenRock;
-  const matBStoneTrim = std(0x695d56, { roughness: 0.86, metalness: 0.06 });
-  const matBCopper = toonMaterial({ map: makeCopperTex(0xb8784e), emissive: 0x241006, emissiveIntensity: 0.18 });
-  const matBIron = std(0x363140, { roughness: 0.44, metalness: 0.62 });
-  const matBBrass = matSignBrass;
+  const stove = buildIsland1AssetGroup('astrolabeBoiler', { accentColor: 0xc9520c });
+  const boiler = stove.root;
+  const { outer: boilerOuterDial, inner: boilerInnerDial, stones: boilerCrystalGroup } = stove.joints;
+  const boilerCrystalMat = stove.materials.crystal;
+  const keeper = buildIsland1AssetGroup('plazaKeeperNpc');
+  keeper.root.position.set(5.15, terrainH(5.15, 0.3), 0.3);
+  keeper.root.rotation.y = -0.38;
+  const keeperLamp = makeGlowSprite(0xffb04a, 1.02, 0.36);
+  keeperLamp.position.set(-0.714, 0.789, 0.512);
+  keeper.root.add(keeperLamp);
+  island1Props.add(keeper.root);
 
-  // 1. 三阶八角雕花石砌底座（高 0.00..0.66m，八边平面对齐庭院主轴）
-  const octBase1 = cyl(3.18, 3.46, 0.20, 8, matBStone, 0, 0.10, 0);
-  octBase1.rotation.y = Math.PI / 8;
-  const octWaist = cyl(2.56, 2.74, 0.32, 8, matBStoneTrim, 0, 0.36, 0);
-  octWaist.rotation.y = Math.PI / 8;
-  const octCoping = cyl(2.74, 2.64, 0.14, 8, matBStone, 0, 0.59, 0);
-  octCoping.rotation.y = Math.PI / 8;
-  const octIronBand = cyl(2.77, 2.77, 0.06, 8, matBIron, 0, 0.51, 0);
-  octIronBand.rotation.y = Math.PI / 8;
-  boiler.add(octBase1, octWaist, octCoping, octIronBand);
-
-  // 八角锻铁包边护角柱 + 铆钉圆珠 + 四方石雕导流踏阶
-  for (let k = 0; k < 8; k++) {
-    const a = k * (Math.PI / 4) + Math.PI / 8;
-    const ca = Math.cos(a), sa = Math.sin(a);
-    const buttress = box(0.24, 0.48, 0.28, matBIron, ca * 2.68, 0.36, sa * 2.68);
-    buttress.rotation.y = -a;
-    const capStud = sphere(0.065, matBBrass, ca * 2.58, 0.68, sa * 2.58, 10, 8);
-    boiler.add(buttress, capStud);
-  }
-  for (let k = 0; k < 4; k++) {
-    const a = k * (Math.PI / 2);
-    const ca = Math.cos(a), sa = Math.sin(a);
-    const stepLow = box(1.18, 0.14, 0.48, matBStone, ca * 3.38, 0.07, sa * 3.38);
-    const stepHigh = box(0.96, 0.26, 0.40, matBStoneTrim, ca * 3.02, 0.13, sa * 3.02);
-    const brassChute = box(0.32, 0.08, 0.62, matBBrass, ca * 2.38, 0.67, sa * 2.38);
-    stepLow.rotation.y = stepHigh.rotation.y = brassChute.rotation.y = -a;
-    boiler.add(stepLow, stepHigh, brassChute);
-  }
-
-  // 2. 台面双层反向旋转铆接黄铜刻度环（高 0.68..0.80m）
-  const boilerOuterDial = new THREE.Group();
-  boilerOuterDial.position.y = 0.69;
-  const outerBrassRing = new THREE.Mesh(new THREE.TorusGeometry(2.10, 0.072, 10, 48), matBBrass);
-  outerBrassRing.rotation.x = Math.PI / 2;
-  const outerSubRing = new THREE.Mesh(new THREE.TorusGeometry(1.86, 0.034, 8, 48), matBIron);
-  outerSubRing.rotation.x = Math.PI / 2;
-  boilerOuterDial.add(outerBrassRing, outerSubRing);
-  const outerTickUnit = new THREE.BoxGeometry(1, 1, 1);
-  const outerTicks = new THREE.InstancedMesh(outerTickUnit, matBBrass, 24);
-  for (let i = 0; i < 24; i++) {
-    const a = (i / 24) * Math.PI * 2;
-    const major = i % 3 === 0;
-    instancePose.position.set(Math.cos(a) * 1.98, 0.02, Math.sin(a) * 1.98);
-    instancePose.rotation.set(0, -a, 0);
-    instancePose.scale.set(major ? 0.26 : 0.15, major ? 0.055 : 0.036, major ? 0.075 : 0.042);
-    instancePose.updateMatrix();
-    outerTicks.setMatrixAt(i, instancePose.matrix);
-  }
-  boilerOuterDial.add(outerTicks);
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    boilerOuterDial.add(sphere(0.052, matBBrass, Math.cos(a) * 2.10, 0.062, Math.sin(a) * 2.10, 8, 6));
-  }
-  boiler.add(boilerOuterDial);
-
-  const boilerInnerDial = new THREE.Group();
-  boilerInnerDial.position.y = 0.74;
-  const innerCopperRing = new THREE.Mesh(new THREE.TorusGeometry(1.42, 0.060, 10, 40), matBCopper);
-  innerCopperRing.rotation.x = Math.PI / 2;
-  const innerBrassRing = new THREE.Mesh(new THREE.TorusGeometry(1.16, 0.040, 8, 36), matBBrass);
-  innerBrassRing.rotation.x = Math.PI / 2;
-  boilerInnerDial.add(innerCopperRing, innerBrassRing);
-  const innerTicks = new THREE.InstancedMesh(outerTickUnit, matBBrass, 12);
-  for (let i = 0; i < 12; i++) {
-    const a = (i / 12) * Math.PI * 2;
-    instancePose.position.set(Math.cos(a) * 1.29, 0.015, Math.sin(a) * 1.29);
-    instancePose.rotation.set(0, -a, 0);
-    instancePose.scale.set(0.22, 0.045, 0.055);
-    instancePose.updateMatrix();
-    innerTicks.setMatrixAt(i, instancePose.matrix);
-  }
-  boilerInnerDial.add(innerTicks);
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-    const pointer = cone(0.065, 0.24, 4, matBBrass, Math.cos(a) * 1.54, 0.03, Math.sin(a) * 1.54);
-    pointer.rotation.z = -Math.PI / 2;
-    pointer.rotation.y = -a;
-    boilerInnerDial.add(pointer);
-  }
-  boiler.add(boilerInnerDial);
-
-  // 3. 中央铸铁斜切聚能凹盘 + 温润琥珀星火晶石簇（高 0.68..1.14m，无任何白框或锯齿三角片）
-  boiler.add(cyl(1.14, 0.96, 0.14, 16, matBIron, 0, 0.69, 0));
-  const hearthBasin = new THREE.Mesh(
-    new THREE.CircleGeometry(0.96, 24),
-    std(0x23110b, { roughness: 0.78, metalness: 0.22, emissive: 0x5c1c08, emissiveIntensity: 0.28 })
-  );
-  hearthBasin.rotation.x = -Math.PI / 2;
-  hearthBasin.position.y = 0.765;
-  boiler.add(hearthBasin);
-
-  const boilerCrystalMat = new THREE.MeshStandardMaterial({
-    color: 0xffa42e,
-    emissive: 0xc9520c,
-    emissiveIntensity: 0.52,
-    roughness: 0.18,
-    metalness: 0.16,
-    flatShading: true,
-    toneMapped: true,
-  });
-  const boilerCrystalGroup = new THREE.Group();
-  boilerCrystalGroup.position.set(0, 0.78, 0);
-  const crystalFacetGeo = new THREE.OctahedronGeometry(0.28, 0);
-  const mainCrystal = new THREE.Mesh(crystalFacetGeo, boilerCrystalMat);
-  mainCrystal.position.set(0, 0.12, 0);
-  mainCrystal.scale.set(0.88, 1.18, 0.88);
-  boilerCrystalGroup.add(mainCrystal);
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 + 0.32;
-    const r = 0.28 + (i % 2) * 0.07;
-    const shard = new THREE.Mesh(crystalFacetGeo, boilerCrystalMat);
-    const sh = 0.52 + (i % 3) * 0.11;
-    shard.position.set(Math.cos(a) * r, 0.06, Math.sin(a) * r);
-    shard.scale.set(0.42, sh, 0.42);
-    shard.rotation.set(Math.sin(a) * 0.34, a, -Math.cos(a) * 0.34);
-    boilerCrystalGroup.add(shard);
-  }
-  boiler.add(boilerCrystalGroup);
-
-  // 4. 真 3D 柔和多层动态着色器火苗与盘旋星芒（总顶高 <= 1.48m，360 度圆润丝滑立体流火）
-  const teardropGeo = new THREE.SphereGeometry(1, 28, 20);
+  // 在顶高限制内为 3D 火舌预留着色器法线位移。
+  const teardropGeo = new THREE.SphereGeometry(1, 14, 10);
   const tdPos = teardropGeo.attributes.position;
   for (let i = 0; i < tdPos.count; i++) {
     const x = tdPos.getX(i), y = tdPos.getY(i), z = tdPos.getZ(i);
@@ -1754,14 +1625,13 @@ export function createWorld(scene, renderer) {
 
   const boilerGlow = makeGlowSprite(0xff9a3c, 3.2, 0.16);
   boilerGlow.position.set(0, 1.02, 0);
+  boilerGlow.scale.y = 0.92;
   boiler.add(boilerGlow);
   const boilerLight = new THREE.PointLight(0xffbe66, 26, 22, 2);
   boilerLight.position.set(0, 1.38, 0.35);
   boiler.add(boilerLight);
 
-  // 低位斜置精致锻铁木雕牌（总高 <= 1.25m，移出中轴且绝不遮挡后方庭院与词屋）
-  boiler.add(cyl(0.042, 0.056, 0.92, 7, matBIron, 2.46, 0.46, 1.34));
-  boiler.add(box(0.56, 0.052, 0.052, matBBrass, 2.66, 0.92, 1.34));
+  // 低位侧挂字牌保留中央视线。
   const boilerSign = makeTextSprite({
     title: '锅炉房', subtitle: '每个字单独胀大 · 收汁', width: 460, height: 214,
     bg: '#281810', bgAlpha: 0.94, woodPlaque: true,
@@ -1769,6 +1639,7 @@ export function createWorld(scene, renderer) {
     titleSize: 84, subtitleSize: 34, radius: 24, pad: 15, scale: 0.78, brass: '#daa450', nails: true,
   });
   boilerSign.position.set(2.68, 1.08, 1.38);
+  boilerSign.center.y = 0.60;
   boilerSign.material.fog = false;
   boilerSign.material.depthTest = false;
   boilerSign.renderOrder = 16;
@@ -1776,11 +1647,6 @@ export function createWorld(scene, renderer) {
   const boilerShadow = makeContactShadow(4.2, 0.38);
   boilerShadow.position.y = 0.06;
   boiler.add(boilerShadow);
-  boiler.traverse(child => {
-    if (!child.isMesh || child.material.transparent) return;
-    child.receiveShadow = true;
-    child.castShadow = child.material === matBStone || child.material === matBStoneTrim || child.material === matBIron;
-  });
   island1Props.add(boiler);
 
   // ============ 星火 ============
@@ -1818,35 +1684,17 @@ export function createWorld(scene, renderer) {
   const ringsGroup = new THREE.Group();
   ringsGroup.visible = false;
   groundRealmGroup.add(ringsGroup);
-  const ringGeo = new THREE.TorusGeometry(5.2, 0.22, 8, 56);
-  const dialGeo = new THREE.TorusGeometry(5.95, 0.105, 6, 56);
-  const equatorGeo = new THREE.TorusGeometry(5.55, 0.072, 6, 56);
-  const tickGeo = new THREE.BoxGeometry();
   const og = new THREE.ConeGeometry(0.36, 1, 6); og.translate(0, 0.5, 0);
   const ig = new THREE.ConeGeometry(0.2, 0.72, 6); ig.translate(0, 0.36, 0);
   const ringObjs = RINGS.map((source, idx) => {
     const def = { ...source };
     const g = new THREE.Group();
     g.position.set(def.x, 40, RING_Z);
-    const torusMat = toonMaterial({ map: brass, emissive: def.color, emissiveIntensity: 0.4 + def.prob * 0.9 });
-    g.add(new THREE.Mesh(ringGeo, torusMat));
-    const dial = new THREE.Group();
-    dial.add(new THREE.Mesh(dialGeo, matBBrass));
-    const equator = new THREE.Mesh(equatorGeo, matBBrass);
-    equator.rotation.x = 0.42;
-    equator.rotation.y = 0.36;
-    dial.add(equator);
-    const ticks = new THREE.InstancedMesh(tickGeo, matBBrass, 24);
-    for (let k = 0; k < ticks.count; k++) {
-      const a = k * Math.PI / 12, major = k % 3 === 0;
-      instancePose.position.set(Math.cos(a) * 5.94, Math.sin(a) * 5.94, 0.03);
-      instancePose.rotation.set(0, 0, a);
-      instancePose.scale.set(major ? 0.54 : 0.27, major ? 0.25 : 0.13, 0.16);
-      instancePose.updateMatrix();
-      ticks.setMatrixAt(k, instancePose.matrix);
-    }
-    dial.add(ticks);
-    g.add(dial);
+    const choice = buildIsland1AssetGroup('skyChoiceRing', { accentColor: def.color });
+    const torusMat = choice.materials.crystal;
+    torusMat.emissiveIntensity = 0.4 + def.prob * 0.9;
+    const dial = choice.joints.dial;
+    g.add(choice.root);
     const halo = makeGlowSprite(def.color, 13 + def.prob * 9, 0.14 + def.prob * 0.42);
     halo.position.z = -0.8;
     halo.renderOrder = 2;
@@ -2360,25 +2208,17 @@ export function createWorld(scene, renderer) {
   groundRealmGroup.add(wildflowerMesh);
   groundRealmGroup.add(instances(blossomGeo, matTokenRock, stones));
 
-  const trunks = [], cypresses = [], oak = [];
+  const woods = [[], []];
   for (let grove = 0; grove < 18; grove++) {
-    const a = grove / 18 * Math.PI * 2 + 0.13;
-    const r = 43 + rand() * 25;
+    const a = grove / 18 * Math.PI * 2 + 0.13, r = 43 + rand() * 25;
     for (let j = 0; j < 4; j++) {
       const x = Math.cos(a) * r + (rand() - 0.5) * 12, z = Math.sin(a) * r + (rand() - 0.5) * 12;
-      const y = terrainH(x, z), h = 2.9 + rand() * 3.2;
-      trunks.push([x, y + h * 0.3, z, 0.24, h * 0.6, 0.24, j, 0x8b6746]);
-      if (grove % 3) {
-        cypresses.push([x, y + h * 0.53, z, h * 0.24, h * 0.58, h * 0.24, j, 0x468263],
-          [x, y + h * 0.8, z, h * 0.18, h * 0.65, h * 0.18, j, 0x68996b]);
-      } else {
-        oak.push([x, y + h * 0.78, z, 0.50 * h, 0.36 * h, 0.43 * h, j, 0x679c59],
-          [x - h * 0.33, y + h * 0.61, z + 0.2, 0.33 * h, 0.26 * h, 0.3 * h, 1, 0x578b56],
-          [x + h * 0.30, y + h * 0.65, z - 0.25, 0.34 * h, 0.32 * h, 0.31 * h, 2, 0x87ad63]);
-      }
+      const scale = (2.9 + rand() * 3.2) / 4;
+      if (lakeSDF(x, z) < 0.8 || Math.hypot(x + 38, z + 22) < 5 || Math.hypot(x - 34, z + 29) < 5) continue;
+      woods[grove % 3 ? 0 : 1].push([x, terrainH(x, z), z, scale, scale, scale, j + a]);
     }
   }
-  const foliageMat = paintMaterial(toonMaterial({ map: makeStuccoTex(0xf2faf0, 0xa7bf9d) }), 'canopy-transmission', shader => {
+  const foliageMat = paintMaterial(toonMaterial({ vertexColors: true }), 'canopy-transmission', shader => {
     shader.uniforms.uCanopySun = { value: sunlight };
     shader.uniforms.uCanopyDay = dappleStrength;
     shader.fragmentShader = shader.fragmentShader
@@ -2391,75 +2231,23 @@ export function createWorld(scene, renderer) {
         #include <opaque_fragment>
       `);
   });
-  const canopyNormal = new THREE.Vector3();
-  const leafy = [new THREE.IcosahedronGeometry(1, 1), new THREE.DodecahedronGeometry(1, 1)];
-  leafy.forEach(geometry => {
-    const p = geometry.attributes.position, n = geometry.attributes.normal;
-    for (let i = 0; i < p.count; i++) {
-      canopyNormal.fromBufferAttribute(p, i).normalize();
-      n.setXYZ(i, canopyNormal.x, canopyNormal.y, canopyNormal.z);
+  for (const [index, key] of ['pineTree', 'oakTree'].entries()) {
+    // Keep each grove local so frustum culling and the detail budget follow the camera.
+    for (let sector = 0; sector < 6; sector++) {
+      const spots = woods[index].filter(([x, , z]) => Math.floor((Math.atan2(z, x) + Math.PI) * 3 / Math.PI) % 6 === sector);
+      if (spots.length) groundRealmGroup.add(buildIsland1AssetGroup(key, { spots, leafMaterial: foliageMat }).root);
     }
-  });
-  const treeTrunks = instances(new THREE.CylinderGeometry(0.57, 1, 1, 6), matTokenWood, trunks);
-  const narrowTrees = instances(leafy[0], foliageMat, cypresses);
-  const wideTrees = instances(leafy[1], foliageMat, oak);
-  for (const mesh of [treeTrunks, narrowTrees, wideTrees]) {
-    mesh.castShadow = mesh.receiveShadow = true;
-    groundRealmGroup.add(mesh);
   }
-
-  // Timber, masonry and foliage reuse unit geometry across the meadow props.
   const decorBox = new THREE.BoxGeometry();
   const decorRound = new THREE.CylinderGeometry(1, 1, 1, 8);
-  const stoneBatch = [], timberBatch = [], mossBatch = [], roofBatch = [];
   const mossMat = toonMaterial({ map: makeStuccoTex(0xa6be78, 0x72885a) });
-  const slateMat = toonMaterial({ map: makeShingleTex(0x71928e, 0x485d62) });
-  const softLantern = new THREE.MeshBasicMaterial({ color: 0xffcb7c });
-  const lanternBatch = [];
-
-  const sailShape = new THREE.Shape([
-    new THREE.Vector2(-0.09, 1.08), new THREE.Vector2(-0.05, 3.95),
-    new THREE.Vector2(0.92, 3.92), new THREE.Vector2(0.79, 2.42),
-    new THREE.Vector2(0.60, 1.25),
-  ]);
-  const sailGeo = new THREE.ShapeGeometry(sailShape);
-  const sailMat = toonMaterial({ map: makeStuccoTex(0xf2dfbd, 0xceac87), side: THREE.DoubleSide });
-  const sailUv = sailGeo.attributes.uv;
-  for (let i = 0; i < sailUv.count; i++) sailUv.setXY(i, sailUv.getX(i), sailUv.getY(i) / 4);
-  const windmills = [[-38, -22, 0.72], [34, -29, -0.54]].map(([x, z, yaw], i) => {
-    const mill = new THREE.Group();
-    mill.name = 'cloth-windmill-' + (i + 1);
-    mill.position.set(x, terrainH(x, z), z);
-    mill.rotation.y = yaw;
-    const tower = cyl(1.54, 2.05, 5.9, 9, matTokenRock, 0, 2.95);
-    const roof = cone(1.98, 2.5, 10, slateMat, 0, 6.89);
-    const sails = new THREE.Group();
-    sails.position.set(0, 5.5, 1.85);
-    sails.add(instances(decorRound, matTokenWood, [[0, 0, 0.14, 0.36, 0.55, 0.36]]));
-    sails.children[0].rotation.x = Math.PI / 2;
-    const spokes = new THREE.InstancedMesh(decorBox, matTokenWood, 12);
-    const cloth = new THREE.InstancedMesh(sailGeo, sailMat, 4);
-    for (let n = 0; n < 4; n++) {
-      const a = n * Math.PI / 2;
-      instancePose.position.set(0, 0, 0);
-      instancePose.rotation.set(0, 0, a);
-      instancePose.scale.setScalar(1);
-      instancePose.updateMatrix();
-      cloth.setMatrixAt(n, instancePose.matrix);
-      [[0, 2.1, 0.075, 0.15, 4.0], [0.42, 2.40, 0.07, 0.88, 0.065], [0.45, 3.92, 0.075, 0.97, 0.067]]
-        .forEach(([sx, sy, sz, w, h], k) => {
-          instancePose.position.set(sx * Math.cos(a) - sy * Math.sin(a), sx * Math.sin(a) + sy * Math.cos(a), sz);
-          instancePose.scale.set(w, h, 0.092);
-          instancePose.updateMatrix();
-          spokes.setMatrixAt(n * 3 + k, instancePose.matrix);
-        });
-    }
-    sails.add(cloth, spokes);
-    mill.add(tower, roof, sails, cyl(1.95, 1.99, 0.20, 9, matTokenWood, 0, 5.88),
-      box(0.86, 1.5, 0.21, matTokenWood, 0, 0.79, 1.93),
-      box(0.47, 0.63, 0.12, matWindow, -0.69, 3.32, 1.51));
-    groundRealmGroup.add(mill);
-    return sails;
+  const timberBatch = [];
+  const windmills = [[-38, -22, 0.72], [34, -29, -0.54]].map(([x, z, yaw]) => {
+    const mill = buildIsland1AssetGroup('hillWindmill');
+    mill.root.position.set(x, terrainH(x, z), z);
+    mill.root.rotation.y = yaw;
+    groundRealmGroup.add(mill.root);
+    return mill.joints.sails;
   });
 
   // The sagging line pivots on its posts. The cloth and lamps sway independently.
@@ -2499,48 +2287,26 @@ export function createWorld(scene, renderer) {
     return { string, flags, lamps, span, sag };
   });
 
-  // 干垒青苔矮石墙（沿镜湖岸坡与牧场小径自然蜿蜒）
-  for (const [x, z, yaw, count] of [[-29, -34, 0.3, 4], [26, -34, -0.24, 4], [-21.5, 4.5, 1.18, 7], [-14.5, 15.8, 0.52, 5], [22.5, 6.0, -0.85, 5]]) {
-    for (let row = 0; row < 2; row++) {
-      for (let i = -count; i <= count; i++) {
-        const offset = i * 0.84 + row * 0.24;
-        const bend = Math.sin(i * 0.45) * 0.38;
-        const px = x + Math.cos(yaw) * offset + Math.sin(yaw) * bend;
-        const pz = z - Math.sin(yaw) * offset + Math.cos(yaw) * bend;
-        if (lakeSDF(px, pz) < 0.8) continue;
-        const y = terrainH(px, pz) + row * 0.33;
-        stoneBatch.push([px, y + 0.18, pz, 0.80, 0.36, 0.52 - row * 0.08, yaw + (i % 2) * 0.11, i % 2 ? 0xc2c3a7 : 0xa3a68c]);
-        if (row && i % 2 === 0) mossBatch.push([px + 0.15, y + 0.37, pz, 0.46, 0.11, 0.38, yaw]);
-      }
+  const fenceSpots = [];
+  for (const [x, z, yaw, count] of [[-29, -34, 0.3, 3], [26, -34, -0.24, 3], [-21.5, 4.5, 1.18, 5],
+      [-14.5, 15.8, 0.52, 3], [22.5, 6, -0.85, 4]]) {
+    for (let i = 0; i < count; i++) {
+      const offset = (i - (count - 1) / 2) * 2.68;
+      const px = x + Math.cos(yaw) * offset, pz = z - Math.sin(yaw) * offset;
+      if (lakeSDF(px, pz) < 1.3 || TOKENS.some(t => Math.hypot(t.pos[0] - px, t.pos[1] - pz) < 4.1)) continue;
+      fenceSpots.push([px, terrainH(px, pz) - 0.045, pz, 1, 1, 1, yaw]);
     }
   }
+  groundRealmGroup.add(buildIsland1AssetGroup('stoneTimberFence', { spots: fenceSpots }).root);
+  const pier = buildIsland1AssetGroup('lakesidePierBoat');
+  pier.root.position.set(-22, LAKE_LEVEL, 10.95);
+  groundRealmGroup.add(pier.root);
 
   const bridgeX = -28, bridgeZ = -8;
   const blenderBridge = buildIsland1AssetGroup('archBridge');
-  const archY = x => blenderBridge
-    ? 0.22 + Math.cos(Math.max(-1, Math.min(1, x / 3.15)) * Math.PI * 0.5) * 0.98
-    : 0.28 + Math.cos(x / 3 * Math.PI / 2) * 0.93;
-  const plankStep = 0.36, plankWidth = 0.34, plankDepth = 2.85, plankThickness = 0.14;
-  if (blenderBridge) {
-    blenderBridge.root.position.set(bridgeX, 0, bridgeZ);
-    groundRealmGroup.add(blenderBridge.root);
-  } else {
-    for (let i = -8; i <= 8; i++) {
-      const x = plankStep * i;
-      timberBatch.push([bridgeX + x, archY(x), bridgeZ, plankWidth, plankThickness, plankDepth, 0,
-        i % 2 ? 0xd6b48d : 0xb99a77]);
-    }
-    // 桥头两岸青苔石墩（溪水已由前景镜湖水道自然贯通桥底）
-    for (const bx of [bridgeX - 3.15, bridgeX + 3.15]) {
-      stoneBatch.push([bx, terrainH(bx, bridgeZ) + 0.22, bridgeZ, 0.85, 0.52, 3.05, 0, 0xb8b59c]);
-    }
-    for (const side of [-1, 1]) {
-      const z = bridgeZ + side * 1.26;
-      for (let i = -2; i <= 2; i++) timberBatch.push([bridgeX + i * 1.34, archY(i * 1.34) + 0.44, z, 0.11, 0.92, 0.11, 0]);
-      const rail = new THREE.CatmullRomCurve3([-2.95, -1.6, 0, 1.6, 2.95].map(x => new THREE.Vector3(bridgeX + x, archY(x) + 0.89, z)));
-      groundRealmGroup.add(new THREE.Mesh(new THREE.TubeGeometry(rail, 14, 0.085, 5, false), matTokenWood));
-    }
-  }
+  const archY = x => 0.22 + Math.cos(Math.max(-1, Math.min(1, x / 3.15)) * Math.PI * 0.5) * 0.98;
+  blenderBridge.root.position.set(bridgeX, 0, bridgeZ);
+  groundRealmGroup.add(blenderBridge.root);
 
   // 镜湖溪畔 Blender 精细半木石砌水车磨坊（带溪水泡沫微光与烟囱炊烟，缺失时优雅略过）
   const blenderWatermill = buildIsland1AssetGroup('watermill');
@@ -2561,27 +2327,10 @@ export function createWorld(scene, renderer) {
     groundRealmGroup.add(blenderWatermill.root);
   }
 
-  const board = new THREE.Shape([
-    new THREE.Vector2(-0.95, -0.25), new THREE.Vector2(0.65, -0.25), new THREE.Vector2(1.02, 0),
-    new THREE.Vector2(0.66, 0.24), new THREE.Vector2(-0.95, 0.24),
-  ]);
-  const boardGeo = new THREE.ExtrudeGeometry(board, { depth: 0.09, bevelEnabled: false });
-  for (const [x, z, yaw] of [[-28, -13, 0.2], [20, 13, -0.62], [12, -31, 0.37]]) {
-    const sign = new THREE.Group();
-    sign.name = 'wooden-wayfinding-sign';
-    sign.position.set(x, terrainH(x, z), z);
-    sign.rotation.y = yaw;
-    const arrow = new THREE.Mesh(boardGeo, matTokenWood);
-    const second = new THREE.Mesh(boardGeo, matTokenWood);
-    arrow.position.set(0, 1.92, 0.13);
-    second.position.set(0, 1.35, 0.15);
-    second.scale.x = -0.86;
-    second.rotation.z = -0.14;
-    sign.add(box(0.19, 2.3, 0.19, matTokenWood, 0, 1.15), arrow, second,
-      box(0.075, 0.08, 0.035, matSignBrass, -0.24, 1.92, 0.24),
-      box(0.075, 0.08, 0.035, matSignBrass, 0.18, 1.35, 0.25));
-    groundRealmGroup.add(sign);
-  }
+  const directions = [[-28, -13, 0.2], [20, 13, -0.62], [12, -31, 0.37]];
+  groundRealmGroup.add(buildIsland1AssetGroup('wayfindingSign', {
+    spots: directions.map(([x, z, yaw]) => [x, terrainH(x, z), z, 1, 1, 1, yaw]),
+  }).root);
 
   // The missing stretch leaves an open approach between the two relay posts.
   function relayRailPoint(a, gauge = 0, lift = 0.06) {
@@ -2690,12 +2439,11 @@ export function createWorld(scene, renderer) {
     const external = surfaceCollider?.(x, z);
     if (Number.isFinite(external)) return external;
     const dx = x - bridgeX;
-    if (blenderBridge && Math.abs(dx) <= 3.15 && Math.abs(z - bridgeZ) <= 1.38) {
+    if (Math.abs(dx) <= 3.15 && Math.abs(z - bridgeZ) <= 1.38) {
       return archY(dx) + 0.055;
     }
-    const plank = Math.round(dx / plankStep);
-    if (Math.abs(plank) <= 8 && Math.abs(dx - plank * plankStep) <= plankWidth / 2 + 1e-6
-      && Math.abs(z - bridgeZ) <= plankDepth / 2 + 1e-6) return archY(plank * plankStep) + plankThickness / 2;
+    if (Math.abs(x - pier.root.position.x) < 0.84 && z > pier.root.position.z - 0.35 &&
+        z < pier.root.position.z + 5.1) return LAKE_LEVEL + 0.424;
     if (cinemaRelay.visible && Math.abs(x - relayRailX) < 2.2) {
       const index = Math.round((z + 57) / 1.04);
       const board = railSpots[index];
@@ -2719,21 +2467,13 @@ export function createWorld(scene, renderer) {
     wire(cinemaRelay, wetSteel, points, 0.105);
   }
 
-  for (const [x, z] of [[-19, -4], [15, -7], [-5, 11], [23, -4], [10, 13], [-12, -29]]) {
-    const y = terrainH(x, z);
-    stoneBatch.push([x, y + 0.11, z, 0.63, 0.22, 0.63], [x, y + 0.43, z, 0.22, 0.54, 0.22],
-      [x, y + 0.72, z, 0.48, 0.13, 0.48]);
-    for (const dx of [-0.18, 0.18]) {
-      for (const dz of [-0.18, 0.18]) stoneBatch.push([x + dx, y + 0.92, z + dz, 0.095, 0.35, 0.095]);
-    }
-    roofBatch.push([x, y + 1.13, z, 0.44, 0.33, 0.44, Math.PI / 4]);
-    lanternBatch.push([x, y + 0.93, z, 0.30, 0.28, 0.30, Math.PI / 4]);
-  }
+  const pathLights = [[-19, -4], [15, -7], [-5, 11], [23, -4], [10, 13], [-12, -29]];
+  groundRealmGroup.add(buildIsland1AssetGroup('streetLamp', {
+    spots: pathLights.map(([x, z]) => [x, terrainH(x, z), z, 0.51, 0.42, 0.51]),
+  }).root);
   const woodwork = instances(decorBox, matTokenWood, timberBatch);
   woodwork.castShadow = woodwork.receiveShadow = true;
-  groundRealmGroup.add(instances(decorBox, matTokenRock, stoneBatch), woodwork,
-    instances(blossomGeo, mossMat, mossBatch), instances(new THREE.ConeGeometry(1, 1, 4), matTokenRock, roofBatch),
-    instances(decorBox, softLantern, lanternBatch));
+  groundRealmGroup.add(woodwork);
 
   for (const [x, z, w, d] of [[43, -40, 14, 9], [39, -56, 17, 11], [-42, -49, 14, 8]]) {
     const steps = [];
@@ -2977,6 +2717,7 @@ export function createWorld(scene, renderer) {
     updateLakeSwallows(time);
     posePort(time);
     if (watermillSmoke) {
+      blenderWatermill.joints.wheel.rotation.x = time * 0.28;
       const mProg = (time * 0.36 + 0.25) % 1;
       watermillSmoke.position.set(-1.35 + mProg * 0.55, 5.72 + mProg * 1.65, -0.88 - mProg * 0.2);
       watermillSmoke.scale.setScalar(0.68 + mProg * 0.88);
@@ -3213,7 +2954,7 @@ export function createWorld(scene, renderer) {
     lakeShallowTint.value.lerp(mixTmp.set(themeT.lakeShallow), k);
     valleyMistUniforms.uMistColor.value.lerp(mixTmp.set(themeT.mistColor), k);
     valleyMistUniforms.uOpacity.value += (themeT.mistOpacity - valleyMistUniforms.uOpacity.value) * k;
-    matWindow.emissiveIntensity += (themeT.windowGlow - matWindow.emissiveIntensity) * k;
+    for (const mat of villageWindows) mat.emissiveIntensity += (themeT.windowGlow - mat.emissiveIntensity) * k;
     hemi.color.lerp(mixTmp.set(themeT.hemi), k);
     hemi.groundColor.lerp(mixTmp.set(themeT.bounce), k);
     sunLight.color.lerp(mixTmp.set(themeT.light), k);
@@ -3868,6 +3609,10 @@ export function createWorld(scene, renderer) {
     boilerFocusScale += ((0.80 + 0.46 * boilerNear) - boilerFocusScale) * ease;
     boilerSign.material.opacity *= (0.84 + 0.16 * boilerNear);
     limitGroundLabel(boilerSign, camera, focalPixels, boilerGuided || boilerNear > 0.35 ? boilerTargetLimit : boilerLimit, boilerGuided || boilerNear > 0.2, boilerFocusScale);
+    if (boilerSign.scale.y > 0.8) {
+      boilerSign.scale.x *= 0.8 / boilerSign.scale.y;
+      boilerSign.scale.y = 0.8;
+    }
     limitGroundLabel(maskBadge, camera, focalPixels, tokenTargetLimit, true);
 
     tokens.forEach((tk, id) => {
@@ -4186,7 +3931,13 @@ export function createWorld(scene, renderer) {
 
     // 八角黄铜星盘聚能台动画（双层刻度环反向精密旋转 + 温润琥珀晶石呼吸 + 真 3D 动态着色器火苗与星芒）
     boilerSurge = Math.max(0, boilerSurge - dt * 0.85);
-    const surge = boilerSurge;
+    const surge = clamp01(boilerSurge);
+    const breath = Math.sin(time * 2.54);
+    keeper.root.scale.y = 1 + breath * 0.012;
+    keeper.root.rotation.z = 0.014 * Math.sin(time * 1.68);
+    keeper.joints.wave.rotation.z = -0.18 + Math.sin(time * 5.2) * (0.24 + 0.10 * Math.cos(time * 1.4));
+    keeper.joints.wave.rotation.x = 0.08 * breath;
+    keeperLamp.material.opacity = 0.37 + 0.065 * Math.sin(time * 4.9);
     const dialSpeed = 1 + surge * 2.4;
     boilerOuterDial.rotation.y += dt * 0.22 * dialSpeed;
     boilerInnerDial.rotation.y -= dt * 0.36 * dialSpeed;
@@ -4198,7 +3949,7 @@ export function createWorld(scene, renderer) {
     boilerInnerFlameMat.uniforms.uSurge.value = surge;
     boilerFlames.forEach(f => {
       const pulse = (0.92 + 0.08 * Math.sin(time * 7.2 + f.phase) + 0.04 * Math.cos(time * 13.5 + f.phase * 1.7));
-      const sy = Math.min(0.68, f.hy * pulse * (1 + surge * 0.28));
+      const sy = Math.min((1.48 - f.mesh.position.y) / (1.0912 + f.mesh.material.uniforms.uAmp.value), f.hy * pulse * (1 + surge * 0.28));
       const sx = f.rx * (0.96 + 0.06 * Math.cos(time * 6.4 + f.phase)) * (1 + surge * 0.16);
       f.mesh.scale.set(sx, sy, sx);
     });
@@ -4209,7 +3960,7 @@ export function createWorld(scene, renderer) {
       const rad = (0.26 + 0.56 * seed) * (1 - age * 0.36);
       instancePose.position.set(
         Math.cos(ang) * rad,
-        0.80 + age * (0.64 + surge * 0.10),
+        0.80 + age * (0.59 + surge * 0.055),
         Math.sin(ang) * rad
       );
       instancePose.rotation.set(age * 4.2 + i, age * 3.1, seed * 6.28);
@@ -4273,6 +4024,7 @@ export function createWorld(scene, renderer) {
     mp.needsUpdate = true;
 
     if (!inAir) syncIsland1Camera(camera, dt, true);
+    updateVillageDetail(camera);
     updateTeaching(dt, time, groundViewHeight);
     updateGroundLabels(camera, dt);
   }

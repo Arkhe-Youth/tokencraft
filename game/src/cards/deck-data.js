@@ -1,4 +1,4 @@
-// TokenCraft v7.0 spirit card catalog, boss duel intents, and tarot personas.
+// TokenCraft spirit card catalog, boss duel intents, and tarot personas.
 // Cards carry no combat stats. Each card patches real kernel parameters;
 // stars, scores, and boss armor always come from kernel results in card-engine.js.
 

@@ -1,10 +1,9 @@
 import * as THREE from '../vendor/three/three.module.js';
 import { createCastle } from './castle.js';
 import { createCinemaParticles } from './fx.js';
-import * as dioramasMod from './islands/dioramas.js';
-import {
-  addInkOutline, makeGlowSprite, toonMaterial, makeWoodTex, makeCopperTex, makeStuccoTex, makeShingleTex, glowTexture,
-} from './helpers.js';
+import { createBlenderBossGroup, decodePackedBatchGeometry } from './islands/dioramas.js';
+import { cinemaMeshes, cinemaScale } from './assets/cinema-glb.js';
+import { makeGlowSprite, toonMaterial, glowTexture } from './helpers.js';
 
 export const DURATION = 84;
 const ACTS = [0, 22, 44, 68];
@@ -141,53 +140,6 @@ function makePuffGeo(seed = 1) {
 }
 
 // ==================== Rich Procedural Textures for Cabin, Maps, Cards & Shields ====================
-
-function makeHerringboneWalnutTex() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 512;
-  const ctx = c.getContext('2d');
-  ctx.fillStyle = '#3a2216';
-  ctx.fillRect(0, 0, 512, 512);
-  const tones = ['#6a4129', '#5a3520', '#76492f', '#4e2d1b', '#633c25', '#7e5034'];
-  let seed = 10923;
-  const rnd = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
-  const pw = 64, ph = 20;
-  ctx.save();
-  ctx.translate(256, 256);
-  ctx.rotate(Math.PI / 4);
-  ctx.translate(-420, -420);
-  for (let row = 0; row < 44; row++) {
-    for (let col = 0; col < 15; col++) {
-      const horiz = (row + col) % 2 === 0;
-      const x = col * pw + (row % 2) * (pw * 0.5);
-      const y = row * ph;
-      ctx.fillStyle = tones[Math.floor(rnd() * tones.length)];
-      if (horiz) {
-        ctx.fillRect(x + 1, y + 1, pw - 2, ph - 2);
-        ctx.fillStyle = 'rgba(255,212,160,0.09)';
-        ctx.fillRect(x + 2, y + 2, pw - 4, 2);
-      } else {
-        ctx.fillRect(x + 1, y + 1, ph - 2, pw - 2);
-        ctx.fillStyle = 'rgba(255,212,160,0.08)';
-        ctx.fillRect(x + 2, y + 2, 2, pw - 4);
-      }
-      ctx.strokeStyle = 'rgba(26,12,7,0.42)';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(x + 1, y + 1, (horiz ? pw : ph) - 2, (horiz ? ph : pw) - 2);
-    }
-  }
-  ctx.restore();
-  // Subtle wood grain & warm polish sheen
-  for (let i = 0; i < 420; i++) {
-    ctx.fillStyle = i % 3 ? 'rgba(255,204,142,0.04)' : 'rgba(24,10,5,0.09)';
-    ctx.fillRect(rnd() * 512, rnd() * 512, 12 + rnd() * 38, 1.5);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2.4, 2.6);
-  return tex;
-}
 
 function makeNavigatorRugTex() {
   const c = document.createElement('canvas');
@@ -401,454 +353,34 @@ function paperPool(parent, count, texture) {
   return scraps;
 }
 
-function gear(parent, count, outer, root, hole, depth, material) {
-  const shape = new THREE.Shape();
-  for (let i = 0; i < count; i++) {
-    for (const [step, r] of [[0, root], [0.14, outer], [0.58, outer], [0.72, root]]) {
-      const a = (i + step) * TAU / count;
-      if (!i && !step) shape.moveTo(r, 0);
-      else shape.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-    }
-  }
-  shape.closePath();
-  const opening = new THREE.Path();
-  opening.absarc(0, 0, hole, 0, TAU, true);
-  shape.holes.push(opening);
-  const rim = mesh(parent, new THREE.ExtrudeGeometry(shape, {
-    depth, bevelEnabled: true, bevelSize: 0.10, bevelThickness: 0.08, bevelSegments: 1, steps: 1,
-  }), material);
-  addInkOutline(rim, 1.022, INK);
-  return rim;
-}
-
-// ==================== Armored Fissure Night-Sea Five Titans (Unified for Shot 9 & Live Combat) ====================
-
 const BOSS_SCHEMES = [
-  // 0: Legacy Wrench Crab (riveted rusted iron + molten amber fissures)
-  { shell: 0x3b2c32, armor: 0x6b4744, trim: 0x9c6b4d, glow: 0xffa64d, haze: 0xd86b3a },
-  // 1: Overreach Cyclops Judge Golem (obsidian throne + crimson-magenta fissures)
-  { shell: 0x1e192d, armor: 0x4b2a4f, trim: 0x9b5a7c, glow: 0xff4f7b, haze: 0xd43b6a },
-  // 2: Sycophancy Mirage Empress Jellyfish (iridescent violet canopy + gilded rose aura)
-  { shell: 0x4d2d74, armor: 0x8952b8, trim: 0xe6b868, glow: 0xf4a8ff, haze: 0xaa5be0 },
-  // 3: Mist Archive-Eater Leviathan (abyssal slate armor + lantern teal fissures)
-  { shell: 0x1e3545, armor: 0x355c6e, trim: 0x62969c, glow: 0x7ef6df, haze: 0x3ba89d },
-  // 4: Collapse Overload Prism Colossus (charred obsidian obelisk + scarlet overload core)
-  { shell: 0x1d1a2e, armor: 0x3f3659, trim: 0x7a6994, glow: 0xff3b5c, haze: 0xe83b5c },
+  { name: 'wrench-crab', glow: 0xffa64d, haze: 0xd86b3a },
+  { name: 'judge-golem', glow: 0xff4f7b, haze: 0xd43b6a },
+  { name: 'mirage-jelly', glow: 0xf4a8ff, haze: 0xaa5be0 },
+  { name: 'archive-leviathan', glow: 0x7ef6df, haze: 0x3ba89d },
+  { name: 'overload-prism', glow: 0xff3b5c, haze: 0xe83b5c },
 ];
 
-// Boss 0: Legacy Wrench Crab (multi-tiered riveted iron carapace + molten fissure seams + asymmetric giant gear-wrench claw)
-function buildWrenchCrab(root, mats, orb, shard) {
-  const { shell, armor, trim, glow, dark } = mats;
-  const carapace = group(root, 'crab-carapace');
-  // Layered faceted dorsal armor plates
-  const dome = mesh(carapace, new THREE.DodecahedronGeometry(2.55, 1), shell, 0, 0.35, -0.2);
-  dome.scale.set(1.38, 0.78, 1.05);
-  addInkOutline(dome, 1.028, INK);
-  for (let i = 0; i < 4; i++) {
-    const tier = mesh(carapace, new THREE.CylinderGeometry(2.8 - i * 0.48, 3.1 - i * 0.45, 0.56, 8), i % 2 ? armor : shell, 0, 0.3 + i * 0.56, -0.25 - i * 0.14);
-    tier.scale.set(1.18, 1, 0.86);
-    addInkOutline(tier, 1.025, INK);
-    mesh(carapace, makeBeveledRingGeo(2.85 - i * 0.46, 2.68 - i * 0.46, 0.08, 16), glow, 0, 0.06 + i * 0.56, -0.22 - i * 0.14).rotation.x = Math.PI / 2;
-  }
-  // Jagged glowing molten fissure veins etched across front carapace
-  for (const side of [-1, 1]) {
-    ribbon(carapace, [
-      vec(side * 0.35, 1.95, 1.55),
-      vec(side * 1.15, 1.45, 2.05),
-      vec(side * 1.85, 0.95, 1.92),
-      vec(side * 2.55, 0.45, 1.35),
-    ], glow, 0.09, 12);
-    // Fierce angular armored brow plates (V-angled downward toward center) + piercing twin optic slits
-    const brow = mesh(carapace, new THREE.BoxGeometry(1.15, 0.32, 0.55), armor, side * 0.92, 0.96, 2.28);
-    brow.rotation.z = side * 0.28;
-    addInkOutline(brow, 1.03, INK);
-    const optic = mesh(carapace, new THREE.BoxGeometry(0.76, 0.19, 0.22), glow, side * 0.92, 0.72, 2.46);
-    optic.rotation.z = side * 0.24;
-  }
-  // Recessed furnace jaw grille + dorsal exhaust pipes
-  mesh(carapace, new THREE.BoxGeometry(2.3, 0.48, 0.58), dark, 0, -0.04, 2.28);
-  const visor = mesh(carapace, new THREE.BoxGeometry(1.95, 0.20, 0.20), glow, 0, -0.04, 2.54);
-  for (const sx of [-1.45, -0.72, 0.72, 1.45]) {
-    mesh(carapace, new THREE.CylinderGeometry(0.18, 0.26, 1.25, 6), trim, sx * 1.15, 2.25, -0.55).rotation.z = -sx * 0.24;
-  }
-  // Right asymmetric giant toothed gear-wrench claw
-  const rightArm = group(root);
-  rightArm.position.set(2.8, -0.2, 0.4);
-  ribbon(rightArm, [vec(0, 0, 0), vec(1.5, 0.4, 0.7), vec(2.4, 1.5, 1.4)], armor, 0.54, 18);
-  const wrenchWheel = gear(rightArm, 12, 2.05, 1.62, 0.92, 0.46, armor);
-  wrenchWheel.position.set(2.55, 1.85, 1.55);
-  wrenchWheel.rotation.y = -0.35;
-  mesh(rightArm, makeBeveledRingGeo(1.18, 0.94, 0.12, 18), glow, 2.55, 1.85, 1.82).rotation.y = -0.35;
-  const jawTop = mesh(rightArm, new THREE.BoxGeometry(1.75, 0.58, 0.56), trim, 3.25, 2.95, 1.95);
-  jawTop.rotation.z = -0.28;
-  const jawBot = mesh(rightArm, new THREE.BoxGeometry(1.65, 0.52, 0.54), shell, 3.35, 0.85, 2.05);
-  jawBot.rotation.z = 0.26;
-  // Left riveted forked crusher pincer + crab legs
-  const leftArm = group(root);
-  leftArm.position.set(-2.7, -0.35, 0.5);
-  ribbon(leftArm, [vec(0, 0, 0), vec(-1.25, -0.1, 0.85), vec(-1.85, 0.72, 1.65)], shell, 0.44, 16);
-  const leftHub = mesh(leftArm, new THREE.CylinderGeometry(0.55, 0.62, 0.55, 8), armor, -1.95, 0.82, 1.75);
-  leftHub.rotation.x = Math.PI / 2;
-  ribbon(leftArm, [vec(-1.95, 0.95, 1.8), vec(-2.75, 1.55, 2.2), vec(-2.45, 2.15, 2.45)], trim, 0.28, 12);
-  ribbon(leftArm, [vec(-1.95, 0.65, 1.8), vec(-2.85, 0.45, 2.25), vec(-2.55, 1.05, 2.5)], shell, 0.24, 12);
-  mesh(leftArm, orb, glow, -1.95, 0.82, 2.06).scale.setScalar(0.24);
-  const legs = [];
-  for (const side of [-1, 1]) {
-    for (let k = 0; k < 3; k++) {
-      const leg = group(root);
-      leg.position.set(side * (2.6 + k * 0.25), -0.85, -0.8 + k * 0.7);
-      ribbon(leg, [vec(0, 0, 0), vec(side * 1.4, -0.4, 0.2), vec(side * 2.1, -2.2, 0.4)], shell, 0.24, 12);
-      mesh(leg, shard, glow, side * 1.4, -0.4, 0.2).scale.setScalar(0.24);
-      legs.push({ leg, side, k });
-    }
-  }
-  return (time, attack) => {
-    wrenchWheel.rotation.z = -time * (1.25 + attack * 2.4);
-    rightArm.rotation.z = Math.sin(time * 2.1) * 0.12 + attack * 0.32;
-    jawTop.rotation.z = -0.28 - 0.22 * attack - 0.08 * Math.sin(time * 4.2);
-    jawBot.rotation.z = 0.26 + 0.22 * attack + 0.08 * Math.sin(time * 4.2);
-    leftArm.rotation.x = 0.14 * Math.sin(time * 2.6) + attack * 0.45;
-    visor.scale.x = 1 + 0.14 * Math.sin(time * 6.5) + attack * 0.18;
-    legs.forEach(({ leg, side, k }) => {
-      leg.rotation.z = side * (0.14 * Math.sin(time * 3.1 + k * 1.4));
-    });
+function mountBlenderBoss(parent, index, fog) {
+  const node = createBlenderBossGroup(index, { fog });
+  const bounds = new THREE.Box3().setFromObject(node);
+  const size = bounds.getSize(vec());
+  const span = Math.max(size.x, size.y, size.z);
+  const scale = span > 0.05 && (span < 4.4 || span > 9.6)
+    ? THREE.MathUtils.clamp(6.8 / span, 0.38, 2.8) : 1;
+  const pivot = group(parent, 'blender-boss-pivot-' + index);
+  node.scale.multiplyScalar(scale);
+  bounds.getCenter(node.position).multiplyScalar(-scale);
+  node.position.y += 0.55;
+  pivot.add(node);
+  return (time, attack = 0) => {
+    node.pose(time, attack);
+    pivot.position.y = Math.sin(time * 2.1 + index * 1.1) * 0.16 + attack * 0.18;
+    pivot.position.z = attack * 0.52;
+    pivot.rotation.x = attack * 0.14 + Math.sin(time * 1.6 + index) * 0.035;
+    pivot.rotation.y = Math.sin(time * 1.25 + index * 0.8) * 0.08;
+    pivot.scale.setScalar(1 + attack * 0.06);
   };
-}
-
-// Boss 1: Overreach Cyclops Judge Golem (floating obsidian throne + cracked gavel + single burning eye + 4 mechanical arms)
-function buildJudgeGolem(root, mats, orb, shard) {
-  const { shell, armor, trim, glow, dark } = mats;
-  // Floating jagged obsidian throne backdrop
-  const throne = group(root, 'obsidian-throne');
-  const seat = mesh(throne, new THREE.CylinderGeometry(2.6, 1.5, 2.2, 6), shell, 0, -1.65, -0.6);
-  addInkOutline(seat, 1.028, INK);
-  for (let i = -2; i <= 2; i++) {
-    const h = 4.8 - Math.abs(i) * 0.72;
-    const spire = mesh(throne, new THREE.BoxGeometry(0.88, h, 0.64), i % 2 ? armor : shell, i * 0.96, h * 0.42 - 0.6, -1.55 + Math.abs(i) * 0.18);
-    spire.rotation.z = -i * 0.09;
-    addInkOutline(spire, 1.025, INK);
-    mesh(throne, new THREE.BoxGeometry(0.16, h * 0.75, 0.72), glow, i * 0.96, h * 0.42 - 0.6, -1.52 + Math.abs(i) * 0.18).rotation.z = -i * 0.09;
-  }
-  // Faceted iron cyclops helm + burning shutter iris
-  const helm = mesh(root, new THREE.OctahedronGeometry(1.75, 1), armor, 0, 1.25, 0.45);
-  helm.scale.set(1.06, 1.28, 0.96);
-  addInkOutline(helm, 1.03, INK);
-  const iris = group(root);
-  iris.position.set(0, 1.32, 1.98);
-  mesh(iris, makeBeveledRingGeo(0.92, 0.68, 0.16, 18), trim);
-  mesh(iris, new THREE.CircleGeometry(0.68, 24), glow, 0, 0, 0.05);
-  const pupil = mesh(iris, orb, dark, 0, 0, 0.12);
-  pupil.scale.set(0.24, 0.62, 0.15);
-  // Horned crown plates
-  for (const side of [-1, 1]) {
-    ribbon(root, [vec(side * 1.1, 2.2, 0.3), vec(side * 2.2, 3.6, 0.1), vec(side * 1.5, 4.6, 0.5)], trim, 0.26, 14);
-  }
-  // Giant fissure-cracked iron judgment gavel held on right
-  const gavelArm = group(root);
-  gavelArm.position.set(2.55, 0.45, 0.6);
-  ribbon(gavelArm, [vec(0, 0, 0), vec(1.4, 0.9, 0.6), vec(1.85, 2.2, 1.2)], armor, 0.34, 14);
-  const gavel = group(gavelArm);
-  gavel.position.set(1.85, 2.2, 1.2);
-  mesh(gavel, new THREE.CylinderGeometry(0.18, 0.22, 3.8, 8), trim, 0, 0.6, 0);
-  const head = mesh(gavel, new THREE.CylinderGeometry(0.95, 0.95, 2.55, 8), shell, 0, 2.2, 0);
-  head.rotation.z = Math.PI / 2;
-  addInkOutline(head, 1.03, INK);
-  mesh(gavel, makeBeveledRingGeo(1.02, 0.88, 0.14, 16), glow, 0, 2.2, 0).rotation.y = Math.PI / 2;
-  // 3 additional runaway mechanical arms reaching out
-  const extraArms = [[-2.4, 1.2, 0.4, -1], [-2.2, -0.4, 0.8, -1], [2.2, -0.8, 0.9, 1]].map(([ax, ay, az, side], idx) => {
-    const arm = group(root);
-    arm.position.set(ax, ay, az);
-    ribbon(arm, [vec(0, 0, 0), vec(side * 1.5, 0.5 - idx * 0.25, 0.9), vec(side * 2.4, -0.2, 1.85)], shell, 0.26, 14);
-    mesh(arm, shard, glow, side * 2.45, -0.2, 1.95).scale.set(0.32, 0.72, 0.32);
-    return { arm, side, idx };
-  });
-  return (time, attack) => {
-    iris.position.x = Math.sin(time * 1.8) * (1 - attack) * 0.28;
-    pupil.scale.x = 0.24 + attack * 0.26;
-    gavelArm.rotation.x = -0.25 + attack * 1.15 + Math.sin(time * 2.1) * 0.12;
-    gavelArm.rotation.z = -0.18 - attack * 0.35;
-    extraArms.forEach(({ arm, side, idx }) => {
-      arm.rotation.y = side * (0.22 * Math.sin(time * 2.7 + idx) + attack * 0.38);
-      arm.rotation.z = Math.sin(time * 2.2 - idx) * 0.18;
-    });
-  };
-}
-
-// Boss 2: Sycophancy Mirage Empress Jellyfish (translucent violet-gold canopy + crown tentacles + hypnotic mist)
-function buildMirageJelly(root, mats, orb, shard) {
-  const { armor, trim, glow } = mats;
-  const bellMat = new THREE.MeshPhysicalMaterial({
-    color: 0x7b44b5, emissive: 0x58228a, emissiveIntensity: 0.75,
-    roughness: 0.18, metalness: 0.12, transparent: true, opacity: 0.76, side: THREE.DoubleSide,
-  });
-  const canopy = group(root, 'jelly-canopy');
-  const dome = mesh(canopy, new THREE.SphereGeometry(3.15, 22, 14, 0, TAU, 0, Math.PI * 0.62), bellMat, 0, 0.35, 0);
-  dome.scale.set(1.18, 0.92, 1.05);
-  // Gilded filigree meridian ribs over the canopy
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * TAU;
-    const pts = [vec(0, 3.2, 0), vec(Math.cos(a) * 2.4, 2.2, Math.sin(a) * 2.2), vec(Math.cos(a) * 3.55, 0.2, Math.sin(a) * 3.2)];
-    ribbon(canopy, pts, i % 2 ? trim : glow, 0.11, 14);
-  }
-  // Ornate Empress crown atop bell
-  mesh(canopy, makeBeveledRingGeo(1.45, 1.15, 0.18, 20), trim, 0, 3.35, 0).rotation.x = Math.PI / 2;
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * TAU;
-    const sp = mesh(canopy, shard, i % 2 ? glow : trim, Math.cos(a) * 1.3, 4.15, Math.sin(a) * 1.3);
-    sp.scale.set(0.24, 0.85, 0.24);
-  }
-  // Inner hypnotic core + twin crescent eyes
-  const heart = mesh(canopy, shard, glow, 0, 1.35, 0);
-  heart.scale.set(0.95, 1.45, 0.95);
-  for (const sx of [-1.05, 1.05]) {
-    const eye = mesh(canopy, orb, glow, sx, 1.15, 2.85);
-    eye.scale.set(0.46, 0.22, 0.18);
-    eye.rotation.z = sx * -0.22;
-  }
-  // 8 undulating luminescent tentacles
-  const tentacles = [];
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * TAU + 0.2;
-    const r = 1.65 + (i % 2) * 0.95;
-    const tent = group(root);
-    tent.position.set(Math.cos(a) * r, 0.15, Math.sin(a) * r * 0.85);
-    const len = 3.4 + (i % 3) * 0.95;
-    ribbon(tent, [
-      vec(0, 0, 0), vec(Math.cos(a) * 0.55, -len * 0.35, Math.sin(a) * 0.45),
-      vec(-Math.cos(a) * 0.35, -len * 0.7, Math.sin(a) * 0.3), vec(Math.cos(a) * 0.4, -len, -0.2),
-    ], i % 2 ? armor : glow, i % 2 ? 0.18 : 0.12, 18);
-    mesh(tent, orb, glow, Math.cos(a) * 0.4, -len, -0.2).scale.setScalar(0.24);
-    tentacles.push({ tent, i });
-  }
-  // Hypnotic rose-violet mist halos
-  for (let i = 0; i < 3; i++) {
-    const mist = makeGlowSprite(i % 2 ? 0xe89eff : 0xffcf88, 6.2 + i * 1.8, 0.36);
-    mist.position.set((i - 1) * 2.2, -1.6 - i * 0.4, -0.5);
-    root.add(mist);
-  }
-  return (time, attack) => {
-    const pulseBell = 1 + 0.08 * Math.sin(time * 2.6) + attack * 0.14;
-    canopy.scale.set(pulseBell, 1 / Math.sqrt(pulseBell), pulseBell);
-    heart.rotation.y = time * 2.2;
-    tentacles.forEach(({ tent, i }) => {
-      tent.rotation.x = Math.sin(time * 2.8 + i * 0.8) * (0.24 + attack * 0.22);
-      tent.rotation.z = Math.cos(time * 2.3 - i * 0.7) * 0.20;
-    });
-  };
-}
-
-// Boss 3: Mist Archive-Eater Leviathan (armored abyssal jaws + glowing angler lantern + spiraling book-page vortex)
-function buildArchiveLeviathan(root, mats, orb, shard) {
-  const { shell, armor, trim, glow, dark } = mats;
-  const upperJaw = group(root, 'leviathan-upper-jaw');
-  const skull = mesh(upperJaw, new THREE.DodecahedronGeometry(2.35, 1), shell, 0, 0.95, -0.15);
-  skull.scale.set(1.22, 0.78, 1.38);
-  addInkOutline(skull, 1.03, INK);
-  // Sculpted armored snout crest + glowing teal fissure ridges
-  const snout = mesh(upperJaw, new THREE.ConeGeometry(2.05, 2.45, 6), armor, 0, 0.58, 1.78);
-  snout.rotation.x = Math.PI / 2;
-  snout.scale.set(1.18, 1.0, 0.52);
-  addInkOutline(snout, 1.03, INK);
-  for (const side of [-1, 1]) {
-    ribbon(upperJaw, [vec(side * 0.45, 1.75, 0.8), vec(side * 1.35, 1.25, 1.6), vec(side * 1.9, 0.55, 1.9)], glow, 0.09, 12);
-    const finWing = mesh(upperJaw, shard, armor, side * 2.55, 0.65, -0.2);
-    finWing.scale.set(1.25, 0.35, 1.55);
-    finWing.rotation.z = side * -0.45;
-  }
-  // Armored dorsal fin spines
-  for (let i = 0; i < 5; i++) {
-    const fin = mesh(upperJaw, shard, i % 2 ? armor : shell, 0, 2.45 - i * 0.22, -0.5 - i * 0.65);
-    fin.scale.set(0.30, 1.38 - i * 0.12, 0.95);
-    fin.rotation.x = -0.35 - i * 0.12;
-  }
-  // Sharp upper fangs
-  for (const fx of [-1.45, -0.78, 0, 0.78, 1.45]) {
-    const tooth = mesh(upperJaw, new THREE.ConeGeometry(0.22, 1.02, 5), trim, fx, -0.05, 2.45 - Math.abs(fx) * 0.42);
-    tooth.rotation.x = Math.PI;
-  }
-  // Piercing bioluminescent abyssal eyes
-  for (const sx of [-1.35, 1.35]) {
-    mesh(upperJaw, orb, glow, sx, 1.12, 2.15).scale.set(0.52, 0.24, 0.22);
-  }
-  // Dangling bioluminescent deep-sea angler lantern lure
-  const lure = group(upperJaw);
-  ribbon(lure, [vec(0, 2.0, 0.5), vec(0.1, 3.55, 2.0), vec(0, 2.68, 3.45)], armor, 0.12, 14);
-  mesh(lure, orb, glow, 0, 2.48, 3.45).scale.setScalar(0.52);
-  const lureHalo = makeGlowSprite(0x7ef6df, 4.8, 0.68);
-  lureHalo.position.set(0, 2.48, 3.45);
-  lure.add(lureHalo);
-  // Sculpted curved tapered lower mandible (no flat rectangular box!)
-  const lowerJaw = group(root, 'leviathan-lower-jaw');
-  lowerJaw.position.set(0, -0.58, 0.15);
-  const chin = mesh(lowerJaw, new THREE.ConeGeometry(1.85, 2.85, 6), armor, 0, -0.28, 1.32);
-  chin.rotation.x = Math.PI / 2;
-  chin.scale.set(1.12, 1.0, 0.44);
-  addInkOutline(chin, 1.03, INK);
-  for (const side of [-1, 1]) {
-    ribbon(lowerJaw, [vec(side * 1.85, -0.05, 0.2), vec(side * 1.48, -0.24, 1.55), vec(side * 0.45, -0.18, 2.55)], shell, 0.28, 12);
-    ribbon(lowerJaw, [vec(side * 1.55, -0.28, 0.8), vec(side * 0.95, -0.32, 2.0)], glow, 0.08, 10);
-  }
-  for (const fx of [-1.25, -0.52, 0.52, 1.25]) {
-    mesh(lowerJaw, new THREE.ConeGeometry(0.19, 0.92, 5), trim, fx, 0.26, 2.25 - Math.abs(fx) * 0.42);
-  }
-  mesh(root, orb, dark, 0, -0.08, 0.45).scale.set(1.55, 1.05, 1.25);
-  mesh(root, orb, glow, 0, -0.08, 1.15).scale.set(0.92, 0.52, 0.42);
-  // Swirling vortex of torn pages & mist ribbons around the maw
-  const vortex = group(root);
-  for (let i = 0; i < 3; i++) {
-    const pts = Array.from({ length: 24 }, (_, step) => {
-      const u = step / 23;
-      const r = 1.65 + u * 3.1;
-      const a = i * (TAU / 3) + u * 3.2;
-      return vec(Math.cos(a) * r, Math.sin(a) * r * 0.78, 1.8 - u * 3.2);
-    });
-    ribbon(vortex, pts, i === 0 ? glow : trim, 0.11, 24);
-  }
-  return (time, attack) => {
-    lowerJaw.rotation.x = 0.22 + 0.16 * Math.sin(time * 2.5) + attack * 0.48;
-    upperJaw.rotation.x = -0.06 - attack * 0.18;
-    lure.rotation.z = Math.sin(time * 3.1) * 0.16;
-    vortex.rotation.z = time * (1.45 + attack * 1.4);
-  };
-}
-
-// Boss 4: Collapse Overload Prism Colossus (7 dim shattered pylons + blazing central scarlet overload obelisk)
-function buildOverloadPrism(root, mats, orb, shard) {
-  const { shell, armor, trim, glow, dark } = mats;
-  // Blazing central unbalanced obelisk titan
-  const core = group(root, 'overload-obelisk');
-  const mainSpire = mesh(core, new THREE.OctahedronGeometry(2.35, 0), dark, 0, 0.65, 0);
-  mainSpire.scale.set(0.92, 2.35, 0.92);
-  addInkOutline(mainSpire, 1.03, INK);
-  // Glowing scarlet fissure bands wrapping the central obelisk
-  for (const y of [-1.2, 0.15, 1.5, 2.7]) {
-    const band = mesh(core, makeBeveledRingGeo(1.78 - Math.abs(y - 0.6) * 0.28, 1.48 - Math.abs(y - 0.6) * 0.26, 0.15, 8), glow, 0, y, 0);
-    band.rotation.set(Math.PI / 2 + 0.12 * y, 0, y * 0.4);
-  }
-  const heart = mesh(core, shard, glow, 0, 0.85, 1.35);
-  heart.scale.set(0.62, 1.45, 0.45);
-  const coreFlare = makeGlowSprite(0xff4668, 8.2, 0.75);
-  coreFlare.position.set(0, 0.85, 1.2);
-  core.add(coreFlare);
-  // 7 dim, shattered, tilted dormant satellite prism pylons (visualizing MoE 1/8 collapse)
-  const satellites = [];
-  for (let i = 0; i < 7; i++) {
-    const a = (i / 7) * TAU + 0.35;
-    const rad = 3.9 + (i % 2) * 0.75;
-    const pylon = group(root);
-    pylon.position.set(Math.cos(a) * rad, -0.6 + (i % 3) * 0.85, Math.sin(a) * rad * 0.55 - 0.8);
-    pylon.rotation.set(0.25 * Math.sin(i * 2), a, 0.32 * Math.cos(i * 1.7));
-    const lower = mesh(pylon, new THREE.CylinderGeometry(0.32, 0.56, 2.1, 6), shell, 0, -0.65, 0);
-    addInkOutline(lower, 1.03, INK);
-    const crackedTop = mesh(pylon, new THREE.ConeGeometry(0.34, 1.25, 6), armor, 0.18, 1.05, 0.1);
-    crackedTop.rotation.z = -0.34;
-    mesh(pylon, orb, trim, 0, 0.4, 0).scale.setScalar(0.16);
-    satellites.push({ pylon, i });
-  }
-  // Jagged overload lightning crown ribbons
-  const crownArcs = group(core);
-  for (let i = 0; i < 4; i++) {
-    const a = (i / 4) * TAU;
-    ribbon(crownArcs, [
-      vec(Math.cos(a) * 1.1, 3.4, Math.sin(a) * 1.1),
-      vec(Math.cos(a + 0.5) * 2.2, 2.1, Math.sin(a + 0.5) * 2.2),
-      vec(Math.cos(a + 1.1) * 1.5, 0.4, Math.sin(a + 1.1) * 1.5),
-    ], glow, 0.10, 14);
-  }
-  return (time, attack) => {
-    core.rotation.y = time * (0.68 + attack * 1.2);
-    crownArcs.rotation.y = -time * 1.8;
-    heart.scale.y = 1.45 + 0.25 * Math.sin(time * 9.5) + attack * 0.4;
-    coreFlare.scale.setScalar(8.2 + 2.4 * Math.sin(time * 8.2) + attack * 3.5);
-    satellites.forEach(({ pylon, i }) => {
-      pylon.position.y = -0.6 + (i % 3) * 0.85 + Math.sin(time * 1.3 + i) * 0.22;
-    });
-  };
-}
-
-const BOSS_BUILDERS = [
-  ['wrench-crab', buildWrenchCrab],
-  ['judge-golem', buildJudgeGolem],
-  ['mirage-jelly', buildMirageJelly],
-  ['archive-leviathan', buildArchiveLeviathan],
-  ['overload-prism', buildOverloadPrism],
-];
-
-function makeBossMaterials(scheme, { fog = true } = {}) {
-  return {
-    shell: toonMaterial({ color: scheme.shell, emissive: scheme.shell, emissiveIntensity: 0.42, fog }),
-    armor: toonMaterial({ color: scheme.armor, emissive: scheme.armor, emissiveIntensity: 0.52, fog }),
-    trim: toonMaterial({ color: scheme.trim, emissive: scheme.trim, emissiveIntensity: 0.48, fog }),
-    glow: basic(scheme.glow, { fog }),
-    dark: basic(0x120d22, { fog }),
-  };
-}
-
-function mountBlenderBoss(parentForm, bossIdx, { fog = true } = {}) {
-  const factory = dioramasMod?.createBlenderBossGroup;
-  if (typeof factory !== 'function') return null;
-  try {
-    const built = factory(bossIdx);
-    if (!built) return null;
-    const node = built.isObject3D ? built : (built.group?.isObject3D ? built.group : null);
-    if (!node) return null;
-    let meshCount = 0;
-    node.traverse(child => {
-      if (!child.isMesh) return;
-      meshCount += 1;
-      child.castShadow = true;
-      child.receiveShadow = true;
-      if (!fog && child.material) {
-        if (Array.isArray(child.material)) {
-          child.material = child.material.map(m => {
-            if (!m || m.fog === false) return m;
-            const c = m.clone();
-            c.fog = false;
-            return c;
-          });
-        } else if (child.material.fog !== false) {
-          child.material = child.material.clone();
-          child.material.fog = false;
-        }
-      }
-    });
-    if (meshCount === 0) return null;
-    const bounds = new THREE.Box3().setFromObject(node);
-    const size = new THREE.Vector3();
-    const center = new THREE.Vector3();
-    bounds.getSize(size);
-    bounds.getCenter(center);
-    const maxSpan = Math.max(size.x, size.y, size.z);
-    const normScale = maxSpan > 0.05 && (maxSpan < 4.4 || maxSpan > 9.6)
-      ? THREE.MathUtils.clamp(6.8 / maxSpan, 0.38, 2.8)
-      : 1;
-    const pivot = group(parentForm, 'blender-boss-pivot-' + bossIdx);
-    node.scale.multiplyScalar(normScale);
-    node.position.set(
-      -center.x * normScale,
-      -center.y * normScale + 0.55,
-      -center.z * normScale,
-    );
-    pivot.add(node);
-    const extPose = typeof built.pose === 'function'
-      ? built.pose
-      : (typeof built.update === 'function'
-        ? built.update
-        : (typeof node.userData?.pose === 'function'
-          ? node.userData.pose
-          : (typeof node.userData?.update === 'function' ? node.userData.update : null)));
-    return (time, attack = 0) => {
-      if (extPose) extPose(time, attack);
-      const bob = Math.sin(time * 2.1 + bossIdx * 1.1) * 0.16;
-      pivot.position.y = bob + attack * 0.18;
-      pivot.position.z = attack * 0.52;
-      pivot.rotation.x = attack * 0.14 + Math.sin(time * 1.6 + bossIdx) * 0.035;
-      pivot.rotation.y = Math.sin(time * 1.25 + bossIdx * 0.8) * 0.08;
-      pivot.scale.setScalar(1 + attack * 0.06);
-    };
-  } catch (_) {
-    return null;
-  }
 }
 
 // Multi-layer Honeycomb Hexagonal Rune Shield (reusable for Shot 9 & combat ward)
@@ -952,14 +484,9 @@ function createAnomaly(scene, texture, hexTex) {
   const body = group(scene, 'runaway-anomaly');
   body.visible = false;
   const inner = group(body, 'anomaly-form');
-  const orb = new THREE.SphereGeometry(1, 20, 14);
-  const shard = new THREE.OctahedronGeometry(1);
-  const forms = BOSS_BUILDERS.map(([name, build], i) => {
+  const forms = BOSS_SCHEMES.map(({ name }, i) => {
     const form = group(inner, name);
-    const blenderPose = mountBlenderBoss(form, i, { fog: true });
-    if (blenderPose) return { form, pose: blenderPose, isBlender: true };
-    const mats = makeBossMaterials(BOSS_SCHEMES[i], { fog: true });
-    return { form, pose: build(form, mats, orb, shard), isBlender: false };
+    return { form, pose: mountBlenderBoss(form, i, true) };
   });
 
   // Dedicated 3-point dramatic follow lighting rig for Night-Shift Boss clarity (warm-gold rim + sky-cyan key + amber core)
@@ -1102,7 +629,7 @@ function createOverlay() {
 
 const ISLAND_COLORS = [0x72a788, 0xd8875f, 0x55a9bb, 0xb18cd5, 0xdda75e, 0x81b3dc];
 const ISLES = [
-  [-25, 48, 7, 11.5], [4, 51, -5, 13.2], [32, 54, -32, 11.5],
+  [-25, 48, 7, 11.5], [4, 50.72, -9.45, 13.2], [32, 54, -32, 11.5],
   [-36, 61, -31, 9.6], [-11, 67, -57, 12.2], [20, 72, -70, 10.6],
 ];
 const SEAWAY = vec(22, 43, 36);
@@ -1115,14 +642,10 @@ function cluePosition(out, local, played) {
   const rise = played ? 1 : ease(1.2, 5.4, local);
   const move = played ? ease(0.95, 2.1, local) : 0;
   return out.set(
-    -0.55 - move * 0.34,
-    2.25 + 0.52 * rise - move * 0.08 + Math.sin(local * 2.2) * 0.045,
-    -0.25 + move * 0.28,
+    -0.91 + 0.34 * rise - move * 0.18,
+    2.115 + 0.55 * rise - move * 0.075 + Math.sin((local + (played ? 8 : 0)) * 2.2) * 0.035,
+    -0.84 + 0.459 * rise + move * 0.199,
   ).add(CABIN);
-}
-
-function box(parent, mat, x, y, z, width, height, depth) {
-  return mesh(parent, new THREE.BoxGeometry(width, height, depth), mat, x, y, z);
 }
 
 // High-resolution hand-painted calligraphy slips & gold-foil tarot cards
@@ -1274,551 +797,117 @@ function propTexture(kind) {
   return { tex, draw };
 }
 
-// ==================== Multi-Layered Fantasy Floating Islands Builder ====================
-function buildFantasyIslands(layer, tint, materials) {
-  const { walnut, gold, domeRim, linen, amber, copper } = materials;
-  const islands = group(layer, 'letter-wind-islands');
-  const ore = new THREE.IcosahedronGeometry(1, 0);
-  const puff = makePuffGeo(7);
-  const waterMat = basic(0x9cefff, { transparent: true, opacity: 0.72, depthWrite: false });
-  const islandWash = makeStuccoTex(0xece9df, 0x726865);
-  const blades = [];
-  const beacons = [];
-  const astrolabes = [];
-
-  const islandsBuilt = ISLES.map(([x, y, z, radius], i) => {
-    const base = group(islands, 'island-' + (i + 1));
-    base.position.set(x, y, z);
-    const grass = tint(ISLAND_COLORS[i]);
-    grass.map = islandWash;
-    const cliff = tint([0x535e69, 0x69506a, 0x456b77, 0x524c78, 0x7c595d, 0x456284][i]);
-    const deepRock = tint([0x363d47, 0x47344a, 0x2d4854, 0x353152, 0x543a40, 0x2c425c][i]);
-
-    // 1. Multi-tier inverted tapered rock root + faceted cliff strata + grassy hilltop terraces
-    const topDeck = mesh(base, new THREE.CylinderGeometry(radius * 0.99, radius * 0.92, 1.8, 12), grass, 0, -0.4, 0);
-    topDeck.rotation.y = i * 0.85;
-    // Layered gentle hilltop terraces & warm lantern accents so island surface has rich relief
-    const hillA = mesh(base, new THREE.CylinderGeometry(radius * 0.56, radius * 0.70, 0.92, 10), grass, -radius * 0.18, 0.72, -radius * 0.15);
-    hillA.rotation.y = i;
-    mesh(base, new THREE.CylinderGeometry(radius * 0.34, radius * 0.45, 0.65, 8), tint(ISLAND_COLORS[(i + 2) % 6]), radius * 0.26, 0.55, radius * 0.16);
-    for (let ln = 0; ln < 3; ln++) {
-      const la = ln * 2.1 + i;
-      const lx = Math.sin(la) * radius * 0.66, lz = Math.cos(la) * radius * 0.66;
-      mesh(base, new THREE.CylinderGeometry(0.08, 0.11, 1.1, 5), walnut, lx, 0.95, lz);
-      const bulbGlow = makeGlowSprite(0xffd27a, 2.4, 0.58);
-      bulbGlow.position.set(lx, 1.6, lz);
-      base.add(bulbGlow);
-    }
-    const midStrata = mesh(base, new THREE.CylinderGeometry(radius * 0.90, radius * 0.56, 5.4, 10), cliff, 0, -3.9, 0);
-    midStrata.rotation.y = i * 0.85 + 0.25;
-    cliff.map = islandWash;
-    topDeck.receiveShadow = hillA.receiveShadow = true;
-    const rootTip = mesh(base, new THREE.ConeGeometry(radius * 0.54, 8.8, 8), deepRock, 0, -10.8, 0);
-    rootTip.rotation.set(Math.PI, i * 1.1, 0);
-
-    // Jagged overhanging crags & orbiting satellite rocklets below
-    for (let j = 0; j < 10; j++) {
-      const a = (j / 10) * TAU + i * 0.5;
-      const crag = mesh(base, ore, j % 3 ? cliff : deepRock,
-        Math.sin(a) * radius * (0.68 + (j % 3) * 0.08),
-        -2.4 - (j % 4) * 1.35,
-        Math.cos(a) * radius * (0.68 + (j % 2) * 0.08));
-      crag.scale.set(2.2 + (j % 3) * 0.6, 3.6 + (j % 3) * 1.1, 2.1);
-      crag.rotation.set(0.2 * j, a, 0.35 * Math.cos(a));
-    }
-    for (let s = 0; s < 3; s++) {
-      const sa = s * 2.1 + i;
-      const sat = mesh(base, ore, deepRock, Math.sin(sa) * (radius + 3.2), -7.5 - s * 2.1, Math.cos(sa) * (radius + 2.8));
-      sat.scale.set(1.2, 1.9, 1.1);
-    }
-
-    // 2. Cascading waterfall ribbon + white mist plumes on select islands
-    if (i === 0 || i === 2 || i === 5) {
-      const wa = i === 0 ? 0.55 : i === 2 ? -0.9 : 0.2;
-      const wx = Math.sin(wa) * radius * 0.86, wz = Math.cos(wa) * radius * 0.86;
-      ribbon(base, [
-        vec(wx * 0.72, 0.55, wz * 0.72),
-        vec(wx, 0.1, wz),
-        vec(wx * 1.08, -6.5, wz * 1.08),
-        vec(wx * 1.14, -14.5, wz * 1.14),
-      ], waterMat, 0.58, 16);
-      const mist = makeGlowSprite(0xe4f9ff, 7.5, 0.48);
-      mist.position.set(wx * 1.1, -13.2, wz * 1.1);
-      base.add(mist);
-    }
-
-    // 3. Fluffy multi-lobe painterly trees around island perimeter
-    const treeTone = tint([0x4f9468, 0xc97b5d, 0x458e91, 0x896cb8, 0xc79248, 0x5c8dc0][i]);
-    for (let t = 0; t < 5; t++) {
-      const ta = (t / 5) * TAU + i * 0.7 + 0.4;
-      const tr = radius * (0.58 + (t % 2) * 0.14);
-      const tx = Math.sin(ta) * tr, tz = Math.cos(ta) * tr;
-      mesh(base, new THREE.CylinderGeometry(0.18, 0.34, 2.2, 6), walnut, tx, 1.35, tz);
-      for (const [ox, oy, oz, sc] of [[0, 2.8, 0, 1.7], [0.8, 2.4, 0.5, 1.2], [-0.7, 2.5, -0.4, 1.25]]) {
-        const crown = mesh(base, puff, t % 2 ? treeTone : grass, tx + ox, oy, tz + oz);
-        crown.scale.setScalar(sc);
+// The cinema owns these geometries for the same lifetime as the cached movie ship.
+function cinemaAssets() {
+  const materials = {
+    paint: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.79 }),
+    metal: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.52, roughness: 0.35 }),
+    lit: basic(0xffffff, { vertexColors: true }),
+    glass: new THREE.MeshStandardMaterial({
+      vertexColors: true, side: THREE.DoubleSide, transparent: true, opacity: 0.21,
+      roughness: 0.19, depthWrite: false,
+    }),
+  };
+  const shared = new Map();
+  return (parent, name) => {
+    const node = group(parent, name);
+    const { batches, pivot } = cinemaMeshes[name];
+    node.position.fromArray(pivot);
+    for (const [key, pair] of Object.entries(batches)) {
+      if (!shared.has(pair)) {
+        // Unpadded 12-byte records never end in '='. Remove any alignment prefix once.
+        const [v, t] = pair;
+        const clean = v.endsWith('=') ? [btoa(atob(v).slice(v.endsWith('==') ? 1 : 2)), t] : pair;
+        shared.set(pair, decodePackedBatchGeometry(THREE, clean, cinemaScale));
       }
+      const mat = materials[key.replace(/\d+$/, '')];
+      const piece = mesh(node, shared.get(pair), mat);
+      piece.name = name + '-' + key;
+      piece.receiveShadow = mat === materials.paint || mat === materials.metal;
     }
-
-    // 4. Unique Iconic Landmark Silhouette per Island
-    if (i === 0) {
-      // Island 1: Windmill Mail Station + arched stone bridge + red-roof cottages
-      mesh(base, new THREE.CylinderGeometry(1.4, 2.2, 6.2, 8), linen, -1.2, 3.5, -0.5);
-      mesh(base, new THREE.ConeGeometry(1.9, 2.4, 8), tint(0xb8513c), -1.2, 7.6, -0.5);
-      box(base, amber, -1.2, 4.1, 1.15, 0.65, 1.0, 0.2);
-      const rotor = group(base);
-      rotor.position.set(-1.2, 6.1, 1.55);
-      for (let b = 0; b < 4; b++) {
-        const arm = group(rotor);
-        arm.rotation.z = (b / 4) * TAU;
-        box(arm, walnut, 0, 2.3, 0, 0.18, 4.6, 0.14);
-        box(arm, linen, 0.48, 2.7, 0.05, 0.92, 3.2, 0.06);
-      }
-      blades.push(rotor);
-      box(base, linen, 3.6, 1.6, 1.8, 2.6, 2.2, 2.2);
-      mesh(base, new THREE.ConeGeometry(2.3, 1.8, 4), tint(0xc95f44), 3.6, 3.5, 1.8).rotation.y = Math.PI / 4;
-    } else if (i === 1) {
-      // Island 2: Twin-Moon Balance Scales Harbor
-      mesh(base, new THREE.CylinderGeometry(0.65, 1.1, 7.8, 8), gold, 0, 4.3, -1.2);
-      const beam = box(base, gold, 0, 7.8, -1.2, 9.6, 0.36, 0.42);
-      beam.rotation.z = 0.08;
-      for (const side of [-1, 1]) {
-        mesh(base, new THREE.CylinderGeometry(0.08, 0.08, 3.1, 5), gold, side * 4.2, 6.1, -1.2);
-        mesh(base, new THREE.CylinderGeometry(1.75, 1.05, 0.55, 10), side < 0 ? domeRim : amber, side * 4.2, 4.4, -1.2);
-        const l = makeGlowSprite(side < 0 ? 0x9cefff : 0xffcf78, 5.2, 0.58);
-        l.position.set(side * 4.2, 5.1, -1.2);
-        base.add(l);
-      }
-    } else if (i === 2) {
-      // Island 3: Cloud-Sea Crystal Archive Lighthouse
-      mesh(base, new THREE.CylinderGeometry(1.3, 2.4, 9.5, 10), linen, 0, 5.1, 0);
-      mesh(base, new THREE.CylinderGeometry(1.5, 1.5, 1.6, 8), basic(0x9cf7ff), 0, 10.2, 0);
-      mesh(base, new THREE.ConeGeometry(2.0, 2.8, 8), domeRim, 0, 12.2, 0);
-      const beam = group(base);
-      beam.position.set(0, 10.2, 0);
-      const rayGeo = new THREE.ConeGeometry(2.2, 13, 10, 1, true);
-      const rayMat = basic(0x94f5de, { transparent: true, opacity: 0.24, depthWrite: false, side: THREE.DoubleSide });
-      const r1 = mesh(beam, rayGeo, rayMat, 6.5, 0, 0); r1.rotation.z = Math.PI / 2;
-      const r2 = mesh(beam, rayGeo, rayMat, -6.5, 0, 0); r2.rotation.z = -Math.PI / 2;
-      beacons.push(beam);
-      // Floating orbital archive books around lighthouse
-      for (let b = 0; b < 5; b++) {
-        const ba = (b / 5) * TAU;
-        box(base, gold, Math.cos(ba) * 4.2, 5.5 + (b % 2) * 1.4, Math.sin(ba) * 4.2, 0.9, 1.3, 0.28).rotation.y = -ba;
-      }
-    } else if (i === 3) {
-      // Island 4: Astrolabe Clockwork Cliff
-      mesh(base, new THREE.CylinderGeometry(1.8, 2.5, 4.8, 10), tint(0x463d66), 0, 2.8, 0);
-      const astro = group(base);
-      astro.position.set(0, 7.6, 0);
-      mesh(astro, makeBeveledRingGeo(3.9, 3.45, 0.22, 24), gold);
-      mesh(astro, makeBeveledRingGeo(2.8, 2.45, 0.18, 20), domeRim).rotation.y = Math.PI / 3;
-      mesh(astro, new THREE.OctahedronGeometry(0.95), amber);
-      astrolabes.push(astro);
-    } else if (i === 4) {
-      // Island 5: Steam Gantry Shipyard & Twin Cranes
-      box(base, copper, 0, 2.2, -1.5, 7.5, 3.2, 3.8);
-      for (const sx of [-3.4, 3.4]) {
-        box(base, walnut, sx, 5.2, 0.5, 0.65, 6.4, 0.65);
-        const boom = box(base, gold, sx * 0.65, 8.2, 1.8, 0.45, 0.55, 5.6);
-        boom.rotation.x = -0.35;
-      }
-      mesh(base, new THREE.CylinderGeometry(0.45, 0.62, 4.2, 8), copper, 2.1, 5.6, -2.2);
-    } else {
-      // Island 6: Aurora Prism Star Spire (2 bright aurora beams + 6 prism pylons)
-      const spire = mesh(base, new THREE.OctahedronGeometry(2.1, 0), basic(0x98e6ff), 0, 6.2, 0);
-      spire.scale.set(0.85, 2.6, 0.85);
-      for (let p = 0; p < 6; p++) {
-        const pa = (p / 6) * TAU;
-        const lit = p === 0 || p === 3;
-        mesh(base, new THREE.CylinderGeometry(0.32, 0.58, 3.8, 6), lit ? basic(MINT) : tint(0x435170),
-          Math.cos(pa) * 4.4, 2.2, Math.sin(pa) * 4.4);
-        if (lit) {
-          ribbon(base, [vec(Math.cos(pa) * 4.4, 4.1, Math.sin(pa) * 4.4), vec(Math.cos(pa) * 2.2, 11.5, Math.sin(pa) * 2.2), vec(0, 18.5, 0)],
-            basic(p === 0 ? MINT : GOLD, { transparent: true, opacity: 0.55, depthWrite: false }), 0.28, 16);
-        }
-      }
-    }
-    base.traverse(node => {
-      if (node.isMesh && node.position.y > 1 && !node.material.transparent) node.castShadow = true;
-    });
-    return base;
-  });
-
-  function update(t) {
-    blades.forEach(r => { r.rotation.z = -t * 0.92; });
-    beacons.forEach(b => { b.rotation.y = t * 0.68; });
-    astrolabes.forEach(a => { a.rotation.y = t * 0.55; a.rotation.x = 0.25 * Math.sin(t * 0.4); });
-  }
-  return { islands, islandsBuilt, update };
+    return node;
+  };
 }
 
-// ==================== Victorian Walnut & Cast-Iron Glass Navigator's Library Cabin (Shots 6 & 7) ====================
-function buildNavigatorCabin(layer, woodTex, copperTex, clueGeo) {
+function mountVista(layer, mount) {
+  const islands = group(layer, 'letter-wind-islands');
+  const vista = group(islands, 'vistaIslands');
+  const islandsBuilt = ISLES.map((_, i) => mount(vista, 'vistaIslands' + i));
+  const blades = mount(islandsBuilt[0], 'windSails');
+  const balloon = mount(layer, 'vintageBalloon');
+  const update = (t, portrait) => {
+    blades.rotation.z = -t * 0.92;
+    balloon.rotation.set(0.048 * Math.sin(t), t * 0.18, 0.07 * Math.cos(t * 0.92));
+    if (t < 15) balloon.position.set(-11 + t * 0.62, 60 + Math.sin(t * 0.6), 13);
+    else if (t < 68) {
+      const phase = ((t - 60) * 0.75) % 1;
+      const a = Math.floor((t - 60) * 0.75) * TAU / 6 + 0.20 + phase * 0.22;
+      balloon.position.set(1 + 2.8 * (t - 60) - Math.sin(a) * 23 + Math.cos(a) * 11,
+        78 + Math.sin(t * 0.94), 4 + 0.62 * (t - 60) - Math.cos(a) * 23 - Math.sin(a) * 11);
+    } else balloon.position.set((portrait ? 1.46 : 2.5) + (t - 76) * 0.58, 75.7 + Math.sin(t * 0.71), 16);
+  };
+  return { islands, islandsBuilt, balloon, update };
+}
+
+function reliefCard(parent, mount, material) {
+  const card = mount(parent, 'reliefCard');
+  mesh(card, new THREE.PlaneGeometry(0.796, 1.194), material, 0, 0, 0.049);
+  return card;
+}
+
+// The wrist follows a prop in cabin space. Bend toward a fixed outward pole
+// so seeking or replaying does not depend on the preceding frame.
+function navigatorArm(cabin, mount, side) {
+  const upper = mount(cabin, 'coatSleeve');
+  const lower = mount(cabin, side < 0 ? 'cardGlove' : 'dialGlove');
+  const axis = vec(0, 1, 0), direction = vec(), elbow = vec(), pole = vec(), bone = vec();
+  const shoulder = vec(side * 0.51, 2.735, -2.04);
+  const reach = side < 0 ? 1.04 : 0.858;
+  function fit(object, a, b) {
+    object.position.copy(a);
+    bone.subVectors(b, a);
+    object.scale.y = bone.length();
+    object.quaternion.setFromUnitVectors(axis, bone.normalize());
+  }
+  return target => {
+    direction.subVectors(target, shoulder);
+    const half = direction.length() / 2;
+    direction.normalize();
+    pole.set(side * 0.95, -0.87, -0.16);
+    pole.addScaledVector(direction, -pole.dot(direction)).normalize();
+    elbow.copy(shoulder).addScaledVector(direction, half)
+      .addScaledVector(pole, Math.sqrt(Math.max(0, reach * reach - half * half)));
+    fit(upper, shoulder, elbow);
+    fit(lower, elbow, target);
+  };
+}
+
+function mountLibrary(layer, mount) {
   const cabin = group(layer, 'navigator-glass-cabin');
   cabin.position.copy(CABIN);
-
-  const walnutMat = new THREE.MeshStandardMaterial({
-    color: 0x74472f, map: woodTex, roughness: 0.52, metalness: 0.08, emissive: 0x26120a, emissiveIntensity: 0.24,
-  });
-  const darkWalnut = new THREE.MeshStandardMaterial({
-    color: 0x4c2d1f, map: woodTex, roughness: 0.58, metalness: 0.08, emissive: 0x1b0d08, emissiveIntensity: 0.22,
-  });
-  const floorMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff, map: makeHerringboneWalnutTex(), roughness: 0.34, metalness: 0.10, emissive: 0x2b170c, emissiveIntensity: 0.22,
-  });
-  const castIron = new THREE.MeshStandardMaterial({
-    color: 0x355c50, roughness: 0.42, metalness: 0.45, emissive: 0x122620, emissiveIntensity: 0.28,
-  });
-  const brassMat = new THREE.MeshStandardMaterial({
-    color: 0xe6b45c, map: copperTex, roughness: 0.28, metalness: 0.72, emissive: 0x5c3810, emissiveIntensity: 0.22,
-  });
-  const glassPane = new THREE.MeshPhysicalMaterial({
-    color: 0xdff5ee, roughness: 0.10, metalness: 0.05, transparent: true, opacity: 0.14, depthWrite: false, side: THREE.DoubleSide,
-  });
-  const emeraldGlass = new THREE.MeshStandardMaterial({
-    color: 0x1f8e5b, emissive: 0x249e62, emissiveIntensity: 0.85, roughness: 0.18, metalness: 0.12,
-  });
-  const porcelain = new THREE.MeshStandardMaterial({
-    color: 0xfff8ec, roughness: 0.18, metalness: 0.06, emissive: 0x423528, emissiveIntensity: 0.18,
-  });
-  const bulbGlow = basic(0xffd27e);
-
-  // 1. Herringbone walnut parquet floor + ornate woven circular navigator rug
-  const floor = box(cabin, floorMat, 0, -0.22, 0.8, 12.2, 0.44, 13.6);
-  floor.receiveShadow = true;
-  const rug = mesh(cabin, new THREE.CircleGeometry(3.75, 42), new THREE.MeshStandardMaterial({
-    map: makeNavigatorRugTex(), transparent: true, roughness: 0.86, metalness: 0.02, emissive: 0x2a1410, emissiveIntensity: 0.18,
-  }), 0, 0.015, -0.35);
+  mount(cabin, 'navigatorCabin');
+  const navigator = mount(cabin, 'cabinNavigator');
+  navigator.position.z = -2.04;
+  const head = mount(navigator, 'flightCap');
+  const tray = mount(cabin, 'cardTray');
+  tray.position.set(-0.88, 1.95, -1.09);
+  tray.scale.x = 0.56;
+  const wheel = mount(cabin, 'astrolabe');
+  const grip = navigatorArm(cabin, mount, -1);
+  const turn = navigatorArm(cabin, mount, 1);
+  const finger = vec();
+  const chart = mesh(cabin, new THREE.PlaneGeometry(3.35, 1.68),
+    new THREE.MeshStandardMaterial({ map: makeSeaChartTex(), roughness: 0.9 }), 0, 1.717, -0.84);
+  chart.rotation.x = -Math.PI / 2;
+  const rug = mesh(cabin, new THREE.PlaneGeometry(5.42, 5.42),
+    new THREE.MeshStandardMaterial({ map: makeNavigatorRugTex(), alphaTest: 0.45 }), 0, 0.005, -0.38);
   rug.rotation.x = -Math.PI / 2;
-
-  // 2. Half-enclosed architectural shell: wainscot base + vaulted cast-iron botanical ribs + arched mullioned conservatory glass
-  // Back wall wainscot + arched bay window framing
-  box(cabin, darkWalnut, 0, 0.72, -5.25, 11.4, 1.44, 0.34);
-  box(cabin, brassMat, 0, 1.46, -5.06, 11.4, 0.08, 0.12);
-  // Left paneled walnut study wall behind bookcases + ribbed deep-walnut coffered vault arch (no flat pale board above shelves)
-  box(cabin, darkWalnut, -5.62, 2.18, 0.75, 0.32, 4.36, 11.7);
-  box(cabin, walnutMat, -5.42, 4.38, 0.75, 0.28, 0.22, 11.7);
-  box(cabin, brassMat, -5.26, 4.42, 0.75, 0.08, 0.08, 11.7);
-  for (const [vx, vy, vw, rotZ] of [
-    [-4.93, 4.78, 1.32, 0.76],
-    [-3.91, 5.54, 1.36, 0.53],
-    [-2.62, 6.05, 1.50, 0.25],
-  ]) {
-    const plank = box(cabin, darkWalnut, vx, vy, 0.75, vw, 0.12, 11.68);
-    plank.rotation.z = rotZ;
-  }
-  for (const [px, py, rotZ] of [
-    [-4.46, 5.21, 0.64],
-    [-3.34, 5.86, 0.39],
-    [-1.92, 6.22, 0.18],
-  ]) {
-    const purlin = box(cabin, walnutMat, px, py, 0.75, 0.20, 0.20, 11.72);
-    purlin.rotation.z = rotZ;
-    const bead = box(cabin, brassMat, px + 0.05, py - 0.09, 0.75, 0.06, 0.06, 11.72);
-    bead.rotation.z = rotZ;
-  }
-  for (const rz of [-5.06, -3.92, -2.78, -1.60, -0.40, 0.80, 2.00, 3.20, 4.40]) {
-    const ribA = box(cabin, walnutMat, -4.90, 4.74, rz, 1.28, 0.20, 0.18);
-    ribA.rotation.z = 0.76;
-    const ribB = box(cabin, walnutMat, -3.88, 5.50, rz, 1.32, 0.20, 0.18);
-    ribB.rotation.z = 0.53;
-    const ribC = box(cabin, walnutMat, -2.60, 6.01, rz, 1.44, 0.18, 0.18);
-    ribC.rotation.z = 0.25;
-  }
-  // Right sunlit conservatory sill & cast-iron mullioned bay wall
-  box(cabin, walnutMat, 5.55, 0.68, 0.4, 0.56, 1.36, 12.0);
-  box(cabin, brassMat, 5.32, 1.38, 0.4, 0.68, 0.08, 12.0);
-  for (const z of [-5.1, -2.8, -0.4, 2.0, 4.4, 6.6]) {
-    // Vaulted cast-iron conservatory arch ribs
-    const arch = [
-      vec(-5.5, 0, z), vec(-5.5, 3.6, z), vec(-3.8, 5.75, z), vec(0, 6.45, z),
-      vec(3.8, 5.75, z), vec(5.5, 3.6, z), vec(5.5, 0, z),
-    ];
-    ribbon(cabin, arch, castIron, 0.14, 26);
-    // Decorative brass filigree brace near arch crown
-    mesh(cabin, makeBeveledRingGeo(0.38, 0.27, 0.08, 14), brassMat, 4.75, 4.25, z).rotation.y = Math.PI / 2;
-    mesh(cabin, makeBeveledRingGeo(0.38, 0.27, 0.08, 14), brassMat, -4.75, 4.25, z).rotation.y = Math.PI / 2;
-  }
-  // Horizontal cast-iron transoms & vertical window mullions on right & back bay
-  for (const y of [2.55, 3.85]) {
-    ribbon(cabin, [vec(5.5, y, -5.1), vec(5.5, y, 6.6)], castIron, 0.08, 12);
-    ribbon(cabin, [vec(-5.5, y, -5.1), vec(5.5, y, -5.1)], castIron, 0.08, 12);
-  }
-  for (const x of [-2.4, 0, 2.4]) {
-    box(cabin, castIron, x, 3.4, -5.12, 0.14, 4.2, 0.14);
-  }
-  const rightGlass = mesh(cabin, new THREE.PlaneGeometry(11.8, 3.6), glassPane, 5.45, 3.1, 0.7);
-  rightGlass.rotation.y = -Math.PI / 2;
-  mesh(cabin, new THREE.PlaneGeometry(11.0, 4.2), glassPane, 0, 3.4, -5.08);
-  const vaultGlass = mesh(cabin, new THREE.CylinderGeometry(5.45, 5.45, 11.8, 22, 1, true, 0, Math.PI), glassPane, 0, 3.45, 0.7);
-  vaultGlass.rotation.set(Math.PI / 2, 0, Math.PI / 2);
-
-  // 3. Left & Rear Arched Walnut Bookcases packed with 140+ Instanced Colorful Books, Scrolls & Glowing Starlight Vials
-  const bookGeos = new THREE.BoxGeometry(1, 1, 1);
-  const bookMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0.06, emissive: 0x1c120d, emissiveIntensity: 0.18 });
-  const bookSpecs = [];
-  const bookPalette = [0x9e3b34, 0x2f6356, 0x2c4268, 0xc48b3b, 0x6f3e6e, 0x875436, 0xd8bd8a, 0x4b6e4c, 0xa8553a];
-  const vialSpecs = [];
-  const scrollSpecs = [];
-
-  function addBookcase(cx, cz, rotY, width, shelves) {
-    const unitG = group(cabin);
-    unitG.position.set(cx, 0, cz);
-    unitG.rotation.y = rotY;
-    const h = 4.35, d = 0.78;
-    box(unitG, darkWalnut, 0, h * 0.5, -d * 0.44, width, h, 0.12);
-    for (const sx of [-width * 0.5 + 0.09, width * 0.5 - 0.09]) {
-      box(unitG, walnutMat, sx, h * 0.5, 0, 0.18, h, d);
-    }
-    // Crown cornice
-    box(unitG, walnutMat, 0, h + 0.12, 0.06, width + 0.28, 0.24, d + 0.16);
-    box(unitG, brassMat, 0, h - 0.04, d * 0.48, width, 0.06, 0.06);
-    const stepY = (h - 0.5) / shelves;
-    const mat4 = new THREE.Matrix4();
-    const q = new THREE.Quaternion();
-    const eu = new THREE.Euler();
-    const sc = new THREE.Vector3();
-    const pos = new THREE.Vector3();
-    unitG.updateMatrix();
-    for (let s = 0; s < shelves; s++) {
-      const sy = 0.42 + s * stepY;
-      box(unitG, walnutMat, 0, sy, 0, width - 0.18, 0.08, d - 0.06);
-      let cursor = -width * 0.5 + 0.24;
-      let idx = 0;
-      while (cursor < width * 0.5 - 0.26) {
-        const key = (s * 31 + idx * 17 + Math.round(Math.abs(cx * 7 + cz * 3))) % 11;
-        if (s === shelves - 1 && key % 3 === 0) {
-          // Starlight apothecary glass vial on upper shelf
-          pos.set(cursor + 0.12, sy + 0.24, 0.05).applyMatrix4(unitG.matrix);
-          vialSpecs.push({ pos: pos.clone(), col: [0x78f0dc, 0xffcc6e, 0xd48eff, 0xff8a72][idx % 4] });
-          cursor += 0.34;
-        } else if (key === 2) {
-          // Rolled parchment scroll
-          pos.set(cursor + 0.14, sy + 0.11, 0.06).applyMatrix4(unitG.matrix);
-          scrollSpecs.push({ pos: pos.clone(), rotY });
-          cursor += 0.34;
-        } else {
-          const bw = 0.095 + (key % 3) * 0.032;
-          const bh = 0.44 + (key % 4) * 0.085;
-          const bd = 0.44 + (key % 2) * 0.08;
-          const tilt = (key === 9 && cursor < width * 0.5 - 0.42) ? -0.22 : 0;
-          pos.set(cursor + bw * 0.5, sy + 0.04 + bh * 0.5, 0.02).applyMatrix4(unitG.matrix);
-          eu.set(0, rotY, tilt);
-          q.setFromEuler(eu);
-          sc.set(bw, bh, bd);
-          mat4.compose(pos, q, sc);
-          bookSpecs.push({ m: mat4.clone(), col: bookPalette[(idx + s * 3) % bookPalette.length] });
-          cursor += bw + 0.02 + (tilt ? 0.09 : 0);
-        }
-        idx++;
-      }
-    }
-  }
-
-  addBookcase(-4.95, -2.55, Math.PI / 2, 3.1, 5);
-  addBookcase(-4.95, 0.85, Math.PI / 2, 3.1, 5);
-  addBookcase(-3.25, -4.65, 0, 2.75, 5);
-  addBookcase(3.45, -4.65, 0, 2.55, 4);
-
-  const booksInst = new THREE.InstancedMesh(bookGeos, bookMat, Math.max(1, bookSpecs.length));
-  const tmpCol = new THREE.Color();
-  bookSpecs.forEach(({ m, col }, idx) => {
-    booksInst.setMatrixAt(idx, m);
-    booksInst.setColorAt(idx, tmpCol.setHex(col));
-  });
-  booksInst.instanceMatrix.needsUpdate = true;
-  if (booksInst.instanceColor) booksInst.instanceColor.needsUpdate = true;
-  cabin.add(booksInst);
-
-  // Glowing starlight glass vials & rolled scrolls
-  const vialGeo = new THREE.CylinderGeometry(0.08, 0.11, 0.34, 8);
-  const scrollGeo = new THREE.CylinderGeometry(0.065, 0.065, 0.46, 8);
-  const scrollMat = toonMaterial({ color: 0xf4dca4, emissive: 0x5c4324, emissiveIntensity: 0.2 });
-  vialSpecs.forEach(({ pos, col }) => {
-    mesh(cabin, vialGeo, basic(col, { transparent: true, opacity: 0.84 }), pos.x, pos.y, pos.z);
-    mesh(cabin, new THREE.CylinderGeometry(0.05, 0.05, 0.08, 6), walnutMat, pos.x, pos.y + 0.2, pos.z);
-  });
-  scrollSpecs.forEach(({ pos, rotY }) => {
-    const scM = mesh(cabin, scrollGeo, scrollMat, pos.x, pos.y, pos.z);
-    scM.rotation.set(Math.PI / 2, rotY, 0);
-  });
-
-  // Wall-mounted brass astrolabe medallion on rear-left pilaster
-  const wallAstro = group(cabin);
-  wallAstro.position.set(-1.35, 3.25, -4.92);
-  mesh(wallAstro, makeBeveledRingGeo(0.76, 0.64, 0.08, 22), brassMat);
-  mesh(wallAstro, makeBeveledRingGeo(0.54, 0.46, 0.06, 18), castIron);
-  mesh(wallAstro, new THREE.CircleGeometry(0.45, 20), toonMaterial({ color: 0x22384c, emissive: 0x162638, emissiveIntensity: 0.4 }), 0, 0, -0.02);
-  box(wallAstro, brassMat, 0, 0, 0.04, 0.05, 1.15, 0.05).rotation.z = 0.55;
-
-  // 4. Grand Brass-Bound Navigator's Long Desk (z = -1.65)
-  const desk = group(cabin, 'navigator-desk');
-  desk.position.set(0, 0, -1.65);
-  // Desktop slab + brass corner edge trim + dark green inlaid writing blotter
-  box(desk, walnutMat, 0, 1.72, 0, 6.4, 0.16, 2.24);
-  box(desk, brassMat, 0, 1.74, 0, 6.52, 0.09, 2.34);
-  box(desk, castIron, -0.35, 1.805, 0.05, 2.8, 0.02, 1.38);
-  // Pedestal drawers with brass pull handles
-  for (const sx of [-2.45, 2.45]) {
-    box(desk, darkWalnut, sx, 0.84, 0, 1.25, 1.66, 1.92);
-    for (const dy of [0.42, 0.92, 1.38]) {
-      box(desk, walnutMat, sx, dy, 0.97, 1.02, 0.36, 0.06);
-      mesh(desk, makeBeveledRingGeo(0.11, 0.075, 0.03, 12), brassMat, sx, dy, 1.02);
-    }
-  }
-  box(desk, darkWalnut, 0, 1.35, -0.52, 3.65, 0.55, 0.65);
-
-  // Brass & Walnut Ship's Helm Wheel mounted smoothly behind desk
-  const wheel = group(cabin, 'navigator-wheel');
-  wheel.position.set(0.32, 2.28, -2.52);
-  mesh(wheel, makeBeveledRingGeo(0.84, 0.68, 0.14, 28), brassMat);
-  mesh(wheel, new THREE.SphereGeometry(0.24, 14, 10), brassMat);
-  for (let i = 0; i < 8; i++) {
-    const spoke = group(wheel);
-    spoke.rotation.z = (i / 8) * TAU;
-    box(spoke, walnutMat, 0, 0.52, 0, 0.085, 1.04, 0.085);
-    mesh(spoke, new THREE.SphereGeometry(0.09, 10, 8), brassMat, 0, 1.05, 0);
-  }
-
-  // Hero Desk Prop A: Unrolled Archipelago Sea Chart + brass weights
-  const chartMesh = mesh(desk, new THREE.PlaneGeometry(2.15, 1.38), new THREE.MeshStandardMaterial({
-    map: makeSeaChartTex(), roughness: 0.72, metalness: 0.02, emissive: 0x3b2a14, emissiveIntensity: 0.16,
-  }), -0.45, 1.825, 0.08);
-  chartMesh.rotation.set(-Math.PI / 2, 0, 0.06);
-  for (const [wx, wz] of [[-1.42, 0.68], [0.56, -0.52]]) {
-    mesh(desk, new THREE.CylinderGeometry(0.11, 0.14, 0.14, 10), brassMat, wx, 1.89, wz);
-  }
-
-  // Hero Desk Prop B: Dual-Ring Rotating Brass Armillary Sphere
-  const armillary = group(desk, 'brass-armillary');
-  armillary.position.set(2.05, 1.82, -0.15);
-  mesh(armillary, new THREE.CylinderGeometry(0.34, 0.48, 0.16, 14), darkWalnut, 0, 0.08, 0);
-  mesh(armillary, new THREE.CylinderGeometry(0.07, 0.11, 0.46, 10), brassMat, 0, 0.36, 0);
-  const armOuter = mesh(armillary, makeBeveledRingGeo(0.64, 0.56, 0.06, 24), brassMat, 0, 0.96, 0);
-  const armInner = mesh(armillary, makeBeveledRingGeo(0.49, 0.42, 0.05, 20), brassMat, 0, 0.96, 0);
-  armInner.rotation.y = Math.PI / 2;
-  mesh(armillary, new THREE.SphereGeometry(0.15, 14, 10), bulbGlow, 0, 0.96, 0);
-  const armHalo = makeGlowSprite(0xffd27e, 1.8, 0.36);
-  armHalo.position.set(0, 0.96, 0);
-  armillary.add(armHalo);
-
-  // Hero Desk Prop C: White Porcelain Tea Cup & Saucer + Animated Steam Wisps
-  const teaSet = group(desk, 'porcelain-tea-set');
-  teaSet.position.set(1.02, 1.82, 0.42);
-  mesh(teaSet, new THREE.CylinderGeometry(0.28, 0.19, 0.04, 16), porcelain, 0, 0.02, 0);
-  mesh(teaSet, new THREE.CylinderGeometry(0.18, 0.12, 0.22, 14), porcelain, 0, 0.14, 0);
-  mesh(teaSet, new THREE.CircleGeometry(0.15, 14), toonMaterial({ color: 0xb04e1e, emissive: 0x62240c, emissiveIntensity: 0.35 }), 0, 0.23, 0).rotation.x = -Math.PI / 2;
-  mesh(teaSet, makeBeveledRingGeo(0.09, 0.06, 0.03, 12), porcelain, 0.18, 0.14, 0);
-  const teaWisps = Array.from({ length: 4 }, (_, i) => {
-    const sp = makeGlowSprite(0xfff5e4, 0.52, 0.32);
-    sp.position.set((i - 1.5) * 0.04, 0.34 + i * 0.16, 0);
-    teaSet.add(sp);
-    return sp;
-  });
-
-  // Hero Desk Prop D: Green-Glass Brass Banker's Lamp prominently staged on front-left corner
-  const lamp = group(desk, 'bankers-lamp');
-  lamp.position.set(-2.48, 1.82, 0.34);
-  lamp.rotation.y = 0.42;
-  mesh(lamp, new THREE.CylinderGeometry(0.28, 0.42, 0.14, 16), brassMat, 0, 0.07, 0);
-  ribbon(lamp, [vec(0, 0.12, 0), vec(-0.08, 0.62, -0.06), vec(0.14, 1.08, 0.08), vec(0.26, 1.12, 0.22)], brassMat, 0.058, 16);
-  const shade = mesh(lamp, new THREE.CylinderGeometry(0.32, 0.32, 0.78, 16, 1, false, 0, Math.PI), emeraldGlass, 0.30, 1.06, 0.24);
-  shade.rotation.set(0.22, 0.32, Math.PI / 2);
-  mesh(lamp, new THREE.SphereGeometry(0.16, 12, 10), bulbGlow, 0.30, 0.92, 0.26);
-  const lampHalo = makeGlowSprite(0xffc46b, 4.9, 0.66);
-  lampHalo.position.set(0.30, 0.88, 0.26);
-  lamp.add(lampHalo);
-  const tableLamp = new THREE.PointLight(0xffc46b, 34, 16, 1.5);
-  tableLamp.position.set(0.30, 0.82, 0.28);
-  lamp.add(tableLamp);
-  // Secondary soft amber study bounce light
-  const studyFill = new THREE.PointLight(0xffdca0, 14, 18, 1.6);
-  studyFill.position.set(2.2, 4.2, 1.6);
-  cabin.add(studyFill);
-
-  // Stacked desktop books tucked right of lamp
-  box(desk, toonMaterial({ color: 0x8e3a32 }), -2.62, 1.87, -0.42, 0.68, 0.11, 0.48).rotation.y = 0.18;
-  box(desk, toonMaterial({ color: 0x355c52 }), -2.58, 1.98, -0.45, 0.62, 0.10, 0.44).rotation.y = -0.12;
-
-  // 5. Climbing Botanical Ivy Vines, Refined Hanging Flower Baskets & Sunlit Window Planters
-  const leafGeo = new THREE.CircleGeometry(0.105, 7);
-  const leafMat = toonMaterial({ color: 0xffffff, emissive: 0x1d4224, emissiveIntensity: 0.26, side: THREE.DoubleSide });
-  const leafData = [];
-  const vinePaths = [
-    [vec(5.35, 1.45, -2.8), vec(5.28, 2.75, -2.5), vec(4.95, 4.15, -2.75), vec(3.25, 5.55, -2.75), vec(1.1, 6.18, -2.75)],
-    [vec(5.35, 1.45, -0.4), vec(5.22, 2.95, -0.2), vec(4.65, 4.65, -0.4), vec(2.4, 5.95, -0.45)],
-    [vec(-5.25, 1.8, -0.4), vec(-5.1, 3.6, -0.5), vec(-3.8, 5.45, -0.45), vec(-1.8, 6.15, -0.45)],
-  ];
-  const stemMat = toonMaterial({ color: 0x34613b });
-  vinePaths.forEach((pts, vi) => {
-    const curve = new THREE.CatmullRomCurve3(pts);
-    mesh(cabin, new THREE.TubeGeometry(curve, 22, 0.04, 5, false), stemMat);
-    for (let k = 0; k < 56; k++) {
-      const u = k / 55;
-      const p = curve.getPoint(u);
-      leafData.push({
-        x: p.x + Math.sin(k * 2.7 + vi) * 0.22,
-        y: p.y + Math.cos(k * 3.1 + vi) * 0.18,
-        z: p.z + Math.sin(k * 1.9 - vi) * 0.22,
-        rx: Math.sin(k * 1.7) * 0.8, ry: k * 0.9 + vi, rz: Math.cos(k * 2.1) * 0.6,
-        sc: 0.72 + (k % 4) * 0.18,
-        col: [0x4c944c, 0x6db358, 0x387844, 0x8cc962][k % 4],
-      });
-    }
-  });
-  // Delicate hanging brass-chain flower baskets framing upper corners cleanly
-  const terraMat = toonMaterial({ color: 0xb86244, emissive: 0x3b1c12, emissiveIntensity: 0.2 });
-  const petalCols = [0xff8c8e, 0xffb8b0, 0xffe6ba, 0xf26e78];
-  const petalList = [];
-  for (const [bx, by, bz] of [[-3.35, 4.86, 0.25], [3.35, 4.78, -0.55]]) {
-    ribbon(cabin, [vec(bx, by + 1.35, bz), vec(bx, by + 0.08, bz)], brassMat, 0.02, 6);
-    mesh(cabin, new THREE.CylinderGeometry(0.36, 0.20, 0.30, 12), terraMat, bx, by, bz);
-    for (let k = 0; k < 20; k++) {
-      const a = (k / 20) * TAU;
-      leafData.push({ x: bx + Math.cos(a) * 0.34, y: by + 0.10 - (k % 4) * 0.12, z: bz + Math.sin(a) * 0.34, rx: 0.6, ry: a, rz: 0.3, sc: 0.88, col: k % 2 ? 0x5ea850 : 0x7ec25c });
-      if (k % 2 === 0) petalList.push({ x: bx + Math.cos(a) * 0.26, y: by + 0.22 + (k % 3) * 0.05, z: bz + Math.sin(a) * 0.26, col: petalCols[k % petalCols.length] });
-    }
-  }
-  // Right windowsill planters (sunlit botanical sill)
-  for (const wz of [-1.7, 0.7]) {
-    box(cabin, terraMat, 5.12, 1.56, wz, 0.46, 0.34, 1.65);
-    for (let k = 0; k < 14; k++) {
-      const off = (k / 13 - 0.5) * 1.45;
-      leafData.push({ x: 5.08 + Math.sin(k) * 0.16, y: 1.82 + (k % 3) * 0.14, z: wz + off, rx: 0.4, ry: k, rz: 0.4, sc: 1.05, col: k % 2 ? 0x5fa84e : 0x89c45e });
-      if (k % 2 === 0) petalList.push({ x: 5.02 + Math.cos(k) * 0.14, y: 2.1 + (k % 3) * 0.11, z: wz + off, col: petalCols[k % petalCols.length] });
-    }
-  }
-  const leavesInst = new THREE.InstancedMesh(leafGeo, leafMat, leafData.length);
-  const m4 = new THREE.Matrix4();
-  const q4 = new THREE.Quaternion();
-  const e4 = new THREE.Euler();
-  const s4 = new THREE.Vector3();
-  const p4 = new THREE.Vector3();
-  leafData.forEach((lf, idx) => {
-    e4.set(lf.rx, lf.ry, lf.rz);
-    q4.setFromEuler(e4);
-    p4.set(lf.x, lf.y, lf.z);
-    s4.setScalar(lf.sc);
-    m4.compose(p4, q4, s4);
-    leavesInst.setMatrixAt(idx, m4);
-    leavesInst.setColorAt(idx, tmpCol.setHex(lf.col));
-  });
-  leavesInst.instanceMatrix.needsUpdate = true;
-  if (leavesInst.instanceColor) leavesInst.instanceColor.needsUpdate = true;
-  cabin.add(leavesInst);
-
-  const blossomGeo = new THREE.IcosahedronGeometry(0.14, 0);
-  const blossomMat = toonMaterial({ color: 0xffffff, emissive: 0x522626, emissiveIntensity: 0.25 });
-  const blossomsInst = new THREE.InstancedMesh(blossomGeo, blossomMat, Math.max(1, petalList.length));
-  petalList.forEach((pt, idx) => {
-    m4.makeTranslation(pt.x, pt.y, pt.z);
-    blossomsInst.setMatrixAt(idx, m4);
-    blossomsInst.setColorAt(idx, tmpCol.setHex(pt.col));
-  });
-  blossomsInst.instanceMatrix.needsUpdate = true;
-  if (blossomsInst.instanceColor) blossomsInst.instanceColor.needsUpdate = true;
-  cabin.add(blossomsInst);
+  const halo = makeGlowSprite(0xffcc81, 1.46, 0.43);
+  halo.position.set(1.93, 2.61, -0.4);
+  cabin.add(halo);
+  const spark = makeGlowSprite(MINT, 0.82, 0.69);
+  spark.position.y = 0.205;
+  wheel.add(spark);
 
   // 6. Diagonal Tyndall Warm-Gold Volumetric Sunbeam Shafts + Floating Golden Dust Motes
   const beamMat = new THREE.ShaderMaterial({
@@ -1862,7 +951,7 @@ function buildNavigatorCabin(layer, woodTex, copperTex, clueGeo) {
     motePhase[i] = (i * 0.618034) * TAU;
   }
   const moteGeo = new THREE.BufferGeometry();
-  const moteAttr = new THREE.BufferAttribute(motePos, 3).setUsage(THREE.DynamicDrawUsage);
+  const moteAttr = new THREE.BufferAttribute(motePos.slice(), 3).setUsage(THREE.DynamicDrawUsage);
   moteGeo.setAttribute('position', moteAttr);
   const motes = new THREE.Points(moteGeo, new THREE.PointsMaterial({
     map: glowTexture(), color: 0xffe4a0, size: 0.16, transparent: true, opacity: 0.72,
@@ -1870,27 +959,25 @@ function buildNavigatorCabin(layer, woodTex, copperTex, clueGeo) {
   }));
   cabin.add(motes);
 
-  // 7. Neighboring Tarot Hand Cards floating gently in the lamp's warm aura
   const cards = [-2, -1, 1, 2].map((i, j) => {
     const { tex, draw } = propTexture('card');
     draw('', ['◇', '✧', '△', '○'][j]);
-    const card = mesh(cabin, clueGeo, [
-      brassMat, brassMat, brassMat, brassMat,
-      basic(0xffffff, { map: tex }), basic(0x2d1e42),
-    ]);
-    return { card, i };
+    return { card: reliefCard(cabin, mount, basic(0xffffff, { map: tex, alphaTest: 0.45 })), i };
   });
 
-  function update(t) {
+  function update(t, rise, move, clue) {
     beamMat.uniforms.uTime.value = t;
-    armOuter.rotation.y = t * 0.42;
-    armInner.rotation.x = t * 0.58;
-    teaWisps.forEach((sp, i) => {
-      const cycle = ((t * 0.42 + i * 0.25) % 1);
-      sp.position.set(Math.sin(t * 2.1 + i * 1.8) * 0.08, 0.28 + cycle * 0.85, Math.cos(t * 1.6 + i) * 0.05);
-      sp.scale.setScalar(0.32 + cycle * 0.48);
-      sp.material.opacity = Math.sin(cycle * Math.PI) * 0.34;
-    });
+    head.rotation.set(0.189 + 0.094 * move + Math.sin(t * 2.15) * 0.022,
+      0.12 - 0.33 * rise + 0.61 * move, -0.048 + 0.035 * Math.sin(t * 1.26));
+    tray.position.y = 1.917 + rise * 0.088 + 0.025 * Math.sin(t * 2.2);
+    wheel.rotation.y = Math.sin(t * 0.8) * 0.093 - 0.61 * move;
+    turn(finger.set(0.57, 0.185, 0).applyQuaternion(wheel.quaternion).add(wheel.position));
+    spark.material.opacity = 0.45 + move * 0.36;
+    if (clue.visible) {
+      finger.set(-0.411, -0.162, 0.063).multiplyScalar(clue.scale.x)
+        .applyQuaternion(clue.quaternion).add(clue.position).sub(CABIN);
+    } else finger.set(-1.01, 2.116, -0.83);
+    grip(finger);
     for (let i = 0; i < moteCount; i++) {
       const p = motePhase[i];
       moteAttr.setY(i, 0.65 + ((motePos[i * 3 + 1] + t * 0.12 + Math.sin(t * 0.7 + p) * 0.12) % 4.7));
@@ -1898,23 +985,15 @@ function buildNavigatorCabin(layer, woodTex, copperTex, clueGeo) {
     }
     moteAttr.needsUpdate = true;
   }
-
-  return { cabin, wheel, cards, update };
+  return { cabin, cards, update };
 }
 
 function makeProps(scene, texture, hexTex, deckHeight) {
   const layer = group(scene, 'cinema-sets');
   layer.visible = false;
-  const bulb = new THREE.SphereGeometry(1, 16, 11);
+  const mount = cinemaAssets();
   const ore = new THREE.IcosahedronGeometry(1, 0);
   const puffGeo = makePuffGeo(3);
-  const woodTex = makeWoodTex(0x6e4835, 0x3b2219);
-  const copperTex = makeCopperTex(0xc68b4a);
-  const tint = color => new THREE.MeshStandardMaterial({ color, roughness: 0.79, emissive: color, emissiveIntensity: 0.08 });
-  const gold = new THREE.MeshStandardMaterial({ color: 0xe9b562, roughness: 0.33, metalness: 0.72 });
-  const walnut = tint(0x5c3a45), domeRim = tint(0x6da296);
-  const navy = tint(0x263652), amber = basic(0xffc46b), linen = tint(0xeccba1);
-  const copper = new THREE.MeshStandardMaterial({ color: 0xd09252, map: copperTex, roughness: 0.36, metalness: 0.55 });
   const path = (parent, mat, points, width) => ribbon(parent, points.map(point => vec(...point)), mat, width);
   const light = (parent, color, size, opacity, x, y, z) => {
     const lamp = makeGlowSprite(color, size, opacity);
@@ -1922,17 +1001,7 @@ function makeProps(scene, texture, hexTex, deckHeight) {
     parent.add(lamp);
     return lamp;
   };
-  const sphere = (parent, mat, x, y, z, sx, sy, sz) => {
-    const bead = mesh(parent, bulb, mat, x, y, z);
-    bead.scale.set(sx, sy, sz);
-    return bead;
-  };
-  const tube = (parent, mat, x, y, z, top, base, height, facets = 10) =>
-    mesh(parent, new THREE.CylinderGeometry(top, base, height, facets), mat, x, y, z);
-
-  // 1. Multi-layered fantasy floating islands
-  const islesObj = buildFantasyIslands(layer, tint, { walnut, gold, domeRim, linen, amber, copper });
-  const { islands, islandsBuilt } = islesObj;
+  const { islands, islandsBuilt, balloon, update: updateIslands } = mountVista(layer, mount);
 
   // 2. Trade-wind streams, curved gleaming letters & lightning storm
   const wind = group(layer, 'word-bearing-wind');
@@ -1952,78 +1021,55 @@ function makeProps(scene, texture, hexTex, deckHeight) {
   path(bolts, strikeMat, [[-7, 86, 0], [1, 76, 5], [-2, 71, 8], [4, 67, 10], [-1, 61, 11], [1, 56, 12]], 0.27);
   path(bolts, strikeMat, [[-2, 71, 8], [10, 70, 9], [14, 65, 7], [17, 64, 3]], 0.11);
   path(bolts, strikeMat, [[4, 67, 10], [-7, 65, 12], [-9, 60, 12]], 0.13);
-  light(bolts, 0xa184ff, 23, 0.53, 1, 59, 12);
+  path(bolts, strikeMat, [[-1, 61, 11], [1.32, 59.7, 7.2], [0.95, 58.8, 6.7], [3.1, 57.2, 5.538]], 0.15);
+  light(bolts, 0xa184ff, 23, 0.53, 3.1, 57.2, 5.538);
 
-  // Residents on mail pier (Shot 1)
-  const marble = tint(0xac9bbb);
   const pier = group(layer, 'residents-on-mail-pier');
   pier.position.set(3.1, 51.35, 4.4);
-  box(pier, walnut, 0, 0.04, 0.3, 8.6, 0.36, 3.9);
-  for (const x of [-4, -2, 0, 2, 4]) box(pier, marble, x, 0.8, -1.6, 0.18, 1.36, 0.2);
-  box(pier, walnut, 0, 1.42, -1.6, 8.9, 0.18, 0.23);
+  mount(pier, 'stormBridgeProps');
+  const wire = mount(pier, 'liveCopper');
+  const torn = ['tornLeft', 'tornRight'].map(name => {
+    const end = group(pier, name);
+    mount(end, name + '0');
+    mount(end, name + '1');
+    return end;
+  });
   const residents = [-2.4, 0, 2.3].map((x, i) => {
-    const person = group(pier);
-    person.position.set(x, 0.22, i % 2 * 0.5);
-    const cloak = [tint(0xabcddd), tint(0xeaa36e), tint(0x9c92c3)][i];
-    tube(person, cloak, 0, 0.94, 0, 0.34, 0.60, 1.64);
-    sphere(person, linen, 0, 1.91, 0.05, 0.38, 0.44, 0.34);
-    tube(person, navy, 0, 2.14, 0.02, 0.33, 0.51, 0.12);
-    tube(person, cloak, 0, 2.35, 0.02, 0.12, 0.36, 0.40, 8);
-    const hands = group(person);
-    hands.position.set(0, 1.15, 0.38);
-    for (const side of [-1, 1]) {
-      const sleeve = sphere(hands, cloak, side * 0.36, 0, 0.10, 0.15, 0.16, 0.43);
-      sleeve.rotation.y = -side * 0.4;
-      sphere(hands, linen, side * 0.33, 0, 0.47, 0.12, 0.14, 0.12);
-    }
+    const person = mount(pier, 'courier' + i);
+    person.position.set(x, 0.226, i % 2 * 0.5);
+    const hands = mount(person, 'parcel' + i);
+    hands.position.set(0, 1.03, 0.38);
     return { person, hands };
   });
-
-  // 3. Rain-slicked viaduct bridge (Shots 2-5, 7b)
-  const bridgeMats = [
-    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.27, metalness: 0.12, emissive: 0x452a47, emissiveIntensity: 0.26 }),
-    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.38, metalness: 0.09, emissive: 0x452a47, emissiveIntensity: 0.21 }),
-  ];
+  for (const sign of [-1, 1]) light(pier, GOLD, 2.12, 0.49, sign * 3.419, 2.77, 2.142);
   const bridge = group(layer, 'wet-mail-viaduct');
+  bridge.position.set(BRIDGE_X, 0, (BRIDGE_START + BRIDGE_END) / 2);
   const bridgeBoards = [];
-  for (const [k, finish] of bridgeMats.entries()) {
-    const planks = new THREE.InstancedMesh(new THREE.BoxGeometry(8.7, 0.24, 0.49), finish, 24);
-    const matrix = new THREE.Matrix4();
-    for (let i = 0; i < planks.count; i++) {
-      const z = BRIDGE_START + 0.26 + (i * 2 + k) * 0.52;
-      planks.setMatrixAt(i, matrix.makeTranslation(BRIDGE_X, deckHeight(BRIDGE_X, z) - 0.12, z));
+  mount(bridge, 'viaduct').traverse(node => {
+    if (!node.isMesh) return;
+    const { position, color } = node.geometry.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const z = THREE.MathUtils.clamp(bridge.position.z + position.getZ(i), BRIDGE_START, BRIDGE_END);
+      position.setY(i, position.getY(i) + deckHeight(BRIDGE_X, z));
     }
-    planks.receiveShadow = true;
-    bridge.add(planks);
-    bridgeBoards.push({ planks, k });
-  }
-  for (const x of [BRIDGE_X - 4.2, BRIDGE_X + 4.2]) {
-    const points = [];
-    for (let z = BRIDGE_START; z <= BRIDGE_END; z += 5) {
-      const y = deckHeight(BRIDGE_X, z);
-      box(bridge, walnut, x, y - 0.67, z, 0.23, 2.5, 0.28);
-      points.push([x, y + 0.46, z]);
+    node.geometry.computeBoundingSphere();
+    if (node.name.startsWith('viaduct-paint')) {
+      node.material = node.material.clone();
+      node.material.roughness = 0.33;
+      bridgeBoards.push({ position, color, baked: color.array.slice() });
     }
-    path(bridge, walnut, points, 0.12);
-  }
+  });
 
-  // 4. Beveled 3D Tarot Card + Curved Calligraphy Word Slips
-  const cardGeo = new THREE.BoxGeometry(0.86, 1.28, 0.032);
   const curvedSlipGeo = makeCurvedSheetGeo(1.62, 0.80, 0.15, 10, 3);
-  const brassEdgeMat = new THREE.MeshStandardMaterial({ color: 0xf2c268, roughness: 0.28, metalness: 0.72 });
-  const cabinObj = buildNavigatorCabin(layer, woodTex, copperTex, cardGeo);
-  const { cabin, wheel, cards } = cabinObj;
+  const { cabin, cards, update: updateCabin } = mountLibrary(layer, mount);
 
   const strings = ['letter', 'rain', 'umbrella', 'quilts', 'clue', 'poem', 'order'];
   const glyphs = ['', '', '', '', '✦', '', ''];
   const sheets = strings.map((name, i) => {
     const isCard = i === 4;
     const { tex, draw } = propTexture(isCard ? 'card' : 'paper');
-    const faceMat = basic(0xffffff, { map: tex, alphaTest: isCard ? 0 : 0.45, side: THREE.DoubleSide });
-    const mat = isCard
-      ? [brassEdgeMat, brassEdgeMat, brassEdgeMat, brassEdgeMat, faceMat, basic(0x281b3d)]
-      : faceMat;
-    const paper = mesh(layer, isCard ? cardGeo : curvedSlipGeo, mat);
+    const faceMat = basic(0xffffff, { map: tex, alphaTest: 0.45, side: THREE.DoubleSide });
+    const paper = isCard ? reliefCard(layer, mount, faceMat) : mesh(layer, curvedSlipGeo, faceMat);
     paper.visible = false;
     paper.name = 'cinema-' + name;
     return { paper, faceMat, draw, symbol: glyphs[i], label: i };
@@ -2119,21 +1165,14 @@ function makeProps(scene, texture, hexTex, deckHeight) {
   });
   mesh(ocean, new THREE.PlaneGeometry(340, 280), sea, 6, 0, 10).rotation.x = -Math.PI / 2;
 
-  const bossOrb = new THREE.SphereGeometry(1, 18, 12);
-  const bossShard = new THREE.OctahedronGeometry(1);
   const beasts = [-26, -13.5, 0, 13.5, 26].map((x, index) => {
     const beast = group(ocean, 'night-beast-' + (index + 1));
     const sc = BOSS_SCHEMES[index];
     const glow = light(beast, sc.haze, 19, 0.46, 0, 1.8, 3.6);
     glow.material.fog = false;
-    const form = group(beast, BOSS_BUILDERS[index][0]);
-    // Face back toward the ship/camera (negative Z in ocean space)
+    const form = group(beast, sc.name);
     form.rotation.y = Math.PI;
-    let poseFn = mountBlenderBoss(form, index, { fog: false });
-    if (!poseFn) {
-      const mats = makeBossMaterials(sc, { fog: false });
-      poseFn = BOSS_BUILDERS[index][1](form, mats, bossOrb, bossShard);
-    }
+    const poseFn = mountBlenderBoss(form, index, false);
     // Subtle rim halo ring behind titan for crisp silhouette separation
     const rim = mesh(beast, makeBeveledRingGeo(5.2, 4.95, 0.08, 6), basic(sc.glow, {
       transparent: true, opacity: 0.26, depthWrite: false, fog: false,
@@ -2146,71 +1185,17 @@ function makeProps(scene, texture, hexTex, deckHeight) {
   // 6. Morning Maker Port (Shot 10) with layered rocky underside & floating rune altar
   const port = group(layer, 'morning-maker-port');
   port.position.set(14.5, 60.5, 20);
-  const portStone = tint(0x966875), blush = tint(0xbd8976);
-  portStone.map = blush.map = makeStuccoTex(0xf1e6da, 0x635463);
-  tube(port, portStone, 0, -4.1, 0, 19, 9.5, 9.8, 15);
-  mesh(port, new THREE.ConeGeometry(9.2, 11.5, 11), tint(0x6b5263), 0, -14.2, 0).rotation.x = Math.PI;
-  tube(port, blush, 0, 0.48, 0, 19.8, 19.4, 1.24, 15).receiveShadow = true;
-  tube(port, linen, 0, 1.38, 0, 11.6, 12.3, 0.56, 15).receiveShadow = true;
-  tube(port, gold, 0, 1.21, 0, 12.23, 12.42, 0.13, 15);
-  const dockRing = mesh(port, makeBeveledRingGeo(10.8, 10.6, 0.09, 48), gold, 0, 1.67, 0);
-  dockRing.rotation.x = Math.PI / 2;
-  for (let i = 0; i < 6; i++) {
-    const a = i * TAU / 6;
-    const x = Math.sin(a) * 11.8, z = Math.cos(a) * 11.8;
-    tube(port, gold, x, 5.0, z, 0.6, 0.94, 6.4).castShadow = true;
-    tube(port, domeRim, x, 1.64, z, 1.15, 1.38, 0.98, 12);
-    tube(port, copper, x, 2.22, z, 1.11, 1.24, 0.18, 12);
-    tube(port, copper, x, 7.48, z, 0.88, 0.72, 0.33, 12);
-    tube(port, linen, x, 8.0, z, 1.4, 1.6, 0.7);
-    light(port, 0xffd5a3, 5.8, 0.58, x, 8.2, z);
-    path(port, gold, [[x, 7.8, z], [x * 0.79, 10.0, z * 0.79], [x * 0.41, 12.0, z * 0.41]], 0.22);
-  }
-  const crown = mesh(port, makeBeveledRingGeo(4.95, 4.45, 0.26, 32), gold, 0, 11.9, 0);
-  crown.rotation.x = Math.PI / 2;
-  const forgeRoof = tint(0xe0f3ff);
-  forgeRoof.map = makeShingleTex(0x51858d, 0x25364a);
-  for (const [x, z, turn] of [[-13.8, -3.5, 0.42], [8, -4.5, -0.24], [0, -9.1, 0.12]]) {
-    const shop = group(port);
-    shop.position.set(x, 1.5, z);
-    shop.rotation.y = turn;
-    box(shop, portStone, 0, 1.33, 0, 4.8, 2.66, 3.9);
-    box(shop, walnut, 0, 2.60, 0, 5.1, 0.23, 4.15);
-    box(shop, walnut, 0, 0.88, 1.97, 0.98, 1.76, 0.18);
-    for (const x of [-2.28, 2.28]) box(shop, walnut, x, 1.3, 1.94, 0.18, 2.6, 0.19);
-    const roof = tube(shop, forgeRoof, 0, 3.15, 0, 0, 2.60, 2.16, 4);
-    roof.rotation.y = Math.PI / 4;
-    roof.scale.set(1.49, 1, 1.24);
-    roof.castShadow = true;
-    for (const offset of [-1.22, 1.22]) {
-      box(shop, gold, offset, 1.6, 1.99, 0.89, 1.22, 0.13);
-      box(shop, amber, offset, 1.65, 2.06, 0.64, 0.91, 0.18);
-    }
-    tube(shop, gold, 1.48, 3.78, -0.71, 0.31, 0.38, 1.80);
-  }
-  const bench = group(port);
-  bench.position.set(1.4, 1.65, 3.2);
-  tube(bench, gold, 0, 0.87, 0, 1.6, 2.2, 1.75, 12);
-  tube(bench, navy, 0, 2.1, 0, 2.5, 2.26, 0.71, 12);
-  const core = mesh(bench, ore, amber, 0, 3.06, 0);
-  core.scale.set(0.82, 1.08, 0.82);
-  light(bench, 0xffc46b, 6.5, 0.59, 0, 3.0, 0);
-  for (const side of [-1, 1]) {
-    box(port, linen, side * 19, 0.93, 1, 13.2, 0.50, 4.25);
-    box(port, gold, side * 19, 0.74, 3.2, 13.8, 0.27, 0.55);
-    for (const offset of [16.5, 21.3, 25.1]) {
-      tube(port, navy, side * offset, 1.64, 2.9, 0.19, 0.26, 1.4, 6);
-      sphere(port, amber, side * offset, 2.36, 2.9, 0.22, 0.28, 0.22);
-    }
-  }
+  mount(port, 'dawnHarborBeacon');
+  light(port, 0xffd5a3, 10.1, 0.65, 4.448, 14.73, 6.18);
+  light(port, MINT, 6.5, 0.57, 0, 3, 0);
 
   const overcast = group(layer, 'cloud-banks');
   const clouds = Array.from({ length: 15 }, () => light(overcast, 0xd9e8ff, 20, 0.5, 0, 0, 0));
   const particles = createCinemaParticles(layer);
   return {
-    layer, islands, islandsBuilt, updateIslands: islesObj.update, wind, intact, snapped, bolts, strikeMat,
-    letters, pier, residents, streamMaterial, bridge, bridgeBoards, cabin, wheel, cards,
-    updateCabin: cabinObj.update, sheets, letter, rain, umbrella, quilts, clue, poem, order,
+    layer, islands, islandsBuilt, balloon, updateIslands, wind, intact, snapped, bolts, strikeMat,
+    letters, pier, residents, wire, torn, streamMaterial, bridge, bridgeBoards, cabin, cards,
+    updateCabin, sheets, letter, rain, umbrella, quilts, clue, poem, order,
     link, linkOuter, linkInner, linkMats, linkGlow, pistonSteam, pistonPuffs,
     sootCluster, sootPuffs, sootEmbers, charScraps,
     ocean, sea, beasts, cinemaHexShield, port, overcast, clouds, particles,
@@ -2231,7 +1216,6 @@ export function createCinematic({ scene, camera, world, castle, fx, audio, getLa
   const up = vec(0, 1, 0), winds = vec(1, 0.21, 0.16);
   const pose = new THREE.Object3D();
   const color = new THREE.Color();
-  const shadowTint = new THREE.Color(0x514b72);
   const ages = INSTALLS.map(() => -1);
   const dof = { distance: 1, strength: 0 };
   let texture, hexTex, anomaly, movieCastle, props, key, skyUniforms, seaUniforms;
@@ -2491,15 +1475,15 @@ export function createCinematic({ scene, camera, world, castle, fx, audio, getLa
       fov = mix(40, 49, travel);
     } else if (shot === 6) {
       // Sweeping smoothly inside the warm Victorian walnut & cast-iron conservatory library
-      eye.copy(CABIN).add(scratch.set(mix(3.25, 0.85, travel), mix(3.48, 2.86, travel), mix(5.35, 3.65, travel)));
-      look.copy(CABIN).add(scratch.set(mix(-0.65, -0.32, travel), mix(2.38, 2.52, travel), -1.55));
-      focus.copy(CABIN).add(scratch.set(-0.45, 2.35, -1.2));
+      eye.copy(CABIN).add(scratch.set(mix(3.25, 0.85, travel), mix(3.89, 3.49, travel), mix(5.35, 4.16, travel)));
+      look.copy(CABIN).add(scratch.set(mix(-0.65, -0.32, travel), mix(2.67, 2.82, travel), -1.55));
+      focus.copy(CABIN).add(scratch.set(-0.25, 3.1, -1.38));
       blur = 0.22;
       fov = mix(54, 48, travel);
     } else if (shot === 7 && local < 4.82) {
       const aim = ease(0, 4.2, local);
-      eye.copy(CABIN).add(scratch.set(mix(1.05, 0.12, aim), mix(2.85, 2.56, aim), mix(3.75, 2.65, aim)));
-      look.copy(CABIN).add(scratch.set(mix(-0.35, 0.18, aim), 2.50, mix(-0.85, -1.05, aim)));
+      eye.copy(CABIN).add(scratch.set(mix(0.85, 0.12, aim), mix(3.49, 3.91, aim), mix(4.16, 3.61, aim)));
+      look.copy(CABIN).add(scratch.set(mix(-0.32, 0.03, aim), mix(2.82, 2.68, aim), mix(-1.55, -1.05, aim)));
       cluePosition(focus, local, true);
       blur = 0.36 * (1 - ease(2.15, 3.75, local));
       fov = 46;
@@ -2536,7 +1520,8 @@ export function createCinematic({ scene, camera, world, castle, fx, audio, getLa
     const pullBack = shot === 9
       ? (portrait ? 1 : Math.max(1.08, 1.86 / camera.aspect))
       : Math.max(1, (0.90 / Math.max(0.25, camera.aspect)) ** (shot === 7 ? 0.92 : 0.66));
-    eye.lerpVectors(look, eye, pullBack);
+    const margin = portrait && (shot === 1 || shot === 10) ? 1 + 0.42 * narrow : 1;
+    eye.lerpVectors(look, eye, pullBack * margin);
     if (shot === 9) eye.y = Math.max(35.2, eye.y);
     camera.position.copy(eye);
     camera.lookAt(look);
@@ -2581,7 +1566,8 @@ export function createCinematic({ scene, camera, world, castle, fx, audio, getLa
     const orbit = shot === 8;
     p.islands.visible = shot < 2 || orbit;
     p.wind.visible = shot < 2;
-    p.pier.visible = shot === 1;
+    p.pier.visible = shot < 2;
+    p.balloon.visible = shot < 2 || orbit || shot === 10;
     p.cabin.visible = shot === 6 || (shot === 7 && local < 4.82);
     p.ocean.visible = shot === 9;
     p.port.visible = shot === 10;
@@ -2596,8 +1582,8 @@ export function createCinematic({ scene, camera, world, castle, fx, audio, getLa
     });
     p.particles.reset();
 
+    if (p.balloon.visible) p.updateIslands(t, camera.aspect < 0.75);
     if (p.islands.visible) {
-      p.updateIslands(t);
       p.islandsBuilt.forEach((base, i) => {
         const [x, y, z] = ISLES[i];
         const a = i * TAU / 6 + 0.15;
@@ -2619,6 +1605,13 @@ export function createCinematic({ scene, camera, world, castle, fx, audio, getLa
     }
     if (shot < 2) {
       const rupture = Math.max(0, t - CUT);
+      p.wire.visible = t < CUT;
+      p.torn.forEach((wire, i) => {
+        wire.visible = t >= CUT;
+        wire.children.forEach((row, j) => {
+          row.rotation.z = (i ? -1 : 1) * Math.sin(rupture * (6 + j)) * Math.exp(-rupture * 0.92) * 0.34;
+        });
+      });
       p.bolts.visible = shot === 1 && flash > 0.055;
       p.strikeMat.opacity = unit(flash * 1.65);
       p.streamMaterial.opacity = shot === 0 ? 0.39 : 0.39 * (1 - ease(1.34, 3.55, local));
@@ -2643,24 +1636,27 @@ export function createCinematic({ scene, camera, world, castle, fx, audio, getLa
       p.letters.instanceMatrix.needsUpdate = p.letters.instanceColor.needsUpdate = true;
     }
     if (p.bridge.visible) {
-      p.bridgeBoards.forEach(({ planks, k }) => {
-        for (let i = 0; i < planks.count; i++) {
-          const z = BRIDGE_START + (i * 2 + k) * 0.52;
-          const cloud = Math.sin((z - t * 0.6) * 0.78) * Math.sin((z - t * 0.6) * 0.39 + 0.55);
-          planks.setColorAt(i, color.setHex(k ? 0x936b67 : 0x795b66).lerp(shadowTint, 0.57 * ease(-0.2, 0.65, cloud)));
+      p.bridgeBoards.forEach(({ position, color, baked }) => {
+        for (let i = 0; i < position.count; i++) {
+          const phase = (position.getZ(i) - t * 0.6) * 0.78;
+          const shade = 1 - 0.35 * ease(-0.2, 0.65, Math.sin(phase) * Math.sin(phase * 0.5 + 0.55));
+          for (let j = 3 * i; j < 3 * i + 3; j++) color.array[j] = Math.round(baked[j] * shade);
         }
-        planks.instanceColor.needsUpdate = true;
+        color.needsUpdate = true;
+      });
+    }
+    if (shot < 2) {
+      const reaction = shot === 1 ? ease(1.1, 5, local) : 0;
+      p.residents.forEach(({ person, hands }, i) => {
+        person.rotation.z = flash * Math.sin(local * 22 + i) * 0.13;
+        person.rotation.y = (i - 1) * -0.30 + reaction * (i - 1) * 0.35;
+        hands.position.y = 1.03 + (shot === 1 ? ease(2.1, 4.7, local) * 0.38 : 0);
       });
     }
     if (shot === 1) {
-      p.residents.forEach(({ person, hands }, i) => {
-        person.rotation.z = flash * Math.sin(local * 22 + i) * 0.13;
-        person.rotation.y = (i - 1) * -0.30 + ease(1.1, 5.0, local) * (i - 1) * 0.35;
-        hands.position.y = 1.03 + ease(2.1, 4.7, local) * 0.38;
-      });
       p.residents[1].hands.getWorldPosition(origin).add(scratch.set(0, 0.07, 0.51));
       paper(p.letter, origin, 0.58, -0.18);
-      sparks(origin.set(1, 56.0, 12), t - CUT, winds, 0xcfb4ff);
+      sparks(origin.set(3.1, 57.2, 5.538), t - CUT, winds, 0xcfb4ff);
     } else if (shot === 2) {
       const step = Math.floor(local / 1.47) * 1.47;
       origin.copy(ship).add(scratch.set(local % 2.94 > 1.47 ? 2.0 : -2.0, 0.16, 2.0));
@@ -2780,21 +1776,17 @@ export function createCinematic({ scene, camera, world, castle, fx, audio, getLa
       const played = shot === 7;
       const rise = played ? 1 : ease(1.2, 5.4, local);
       const move = played ? ease(0.95, 2.1, local) : 0;
-      p.updateCabin(t);
-      p.wheel.rotation.z = Math.sin(t * 0.8) * 0.16 - 0.58 * move;
       p.cards.forEach(({ card, i }) => {
         card.visible = rise > 0.01;
-        card.position.set(
-          -0.35 + i * 0.72 * rise,
-          2.22 + rise * (0.50 - Math.abs(i) * 0.08) + Math.sin(local * 2.2 + i) * 0.04,
-          -0.46 - Math.abs(i) * 0.10,
-        );
-        card.rotation.set(-0.04, i * -0.17, -0.115 * i);
-        card.scale.setScalar(0.55 + rise * 0.44 - move * 0.34);
+        card.position.set(-0.88 + i * 0.351 * rise,
+          2.075 + rise * (0.34 - Math.abs(i) * 0.061) + Math.sin(t * 2.2 + i) * 0.022,
+          -1.024 - Math.abs(i) * 0.021);
+        card.rotation.set(-0.13, i * -0.17, -0.115 * i);
+        card.scale.setScalar(0.26 + rise * 0.14 - move * 0.12);
       });
       if (rise > 0.01) {
         cluePosition(origin, local, played);
-        paper(p.clue, origin, 0.96 + move * 0.08, move * -0.14);
+        paper(p.clue, origin, 0.27 + rise * 0.62 + move * 0.053, move * -0.14);
         if (played && local >= 2.1) {
           target.copy(CABIN).add(scratch.set(0.84, 2.68, -0.45));
           paper(p.rain, target, 0.76, 0.08);
@@ -2802,6 +1794,7 @@ export function createCinematic({ scene, camera, world, castle, fx, audio, getLa
           sparks(target, local - 2.1, up, GOLD);
         }
       }
+      p.updateCabin(t, rise, move, p.clue);
     } else if (shot === 7) {
       actorPoint(origin, face, 0, -0.22, 0.41);
       sparks(origin, local - 5.35, forward, GOLD);
@@ -2855,9 +1848,9 @@ export function createCinematic({ scene, camera, world, castle, fx, audio, getLa
     } else if (shot === 10) {
       const offer = ease(0.3, 2.07, local);
       if (local < 4.7) {
-        actorPoint(origin, face, -0.88 - offer * 0.24, -0.37 + offer * 0.54, 0.45 + offer * 1.08);
+        actorPoint(origin, face, -1.32 - offer * 0.24, -0.15 + offer * 0.54, 0.97 + offer * 1.08);
         paper(p.poem, origin, 0.55 + offer * 0.17, -0.23);
-        actorPoint(origin, face, 0.82 + offer * 0.32, -0.45 + offer * 0.56, 0.48 + offer * 1.4);
+        actorPoint(origin, face, 1.26 + offer * 0.32, -0.23 + offer * 0.56, 1.0 + offer * 1.4);
         paper(p.order, origin, 0.55 + offer * 0.16, 0.29);
       }
       steam(movieCastle.chimneyTip.getWorldPosition(origin), local - 4.80, up, false, 6.0, 1.23);

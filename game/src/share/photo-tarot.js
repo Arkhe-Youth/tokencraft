@@ -1,4 +1,4 @@
-// TokenCraft v6.0 · Cinema Wallpaper Photo Mode & 1200x1600 Tarot Collector Card Studio
+// TokenCraft · Cinema Wallpaper Photo Mode & 1200x1600 Tarot Collector Card Studio
 // Pure offline Canvas 2D + same-frame WebGL capture, zero external requests, zero preserveDrawingBuffer overhead.
 
 const ASPECT_OPTIONS = [

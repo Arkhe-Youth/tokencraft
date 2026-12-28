@@ -4,14 +4,14 @@ offline with Blender in background mode, baking 24-ray cosine-weighted BVH AO.
 Run from the repository root:
   blender --background --factory-startup --python tools/gen-islands-6to8-glb.py
 """
-import base64
+from contextlib import contextmanager
 import json
 import math
 import random
-import re
 import struct
 import time
 from pathlib import Path
+from runpy import run_path
 
 import bpy
 from mathutils import Euler, Matrix, Quaternion, Vector
@@ -112,6 +112,10 @@ LINEAR_PALETTE = {
     name: tuple(srgb_to_linear((hex_val >> shift) & 255) for shift in (16, 8, 0))
     for name, hex_val in PAINT.items()
 }
+# Share the Track C component construction and byte packing with the other exporter.
+DETAIL = run_path(str(Path(__file__).with_name("gen-islands-2to5-glb.py")))
+LINEAR_PALETTE.update({key: DETAIL["LINEAR_PALETTE"][key] for key in DETAIL["DETAIL_PALETTE"]})
+
 
 HEMI_RAYS = []
 for _i in range(24):
@@ -131,9 +135,33 @@ class SceneBuilder:
         self.sky_limit = sky_limit
         self.cache_grid = cache_grid
         self.parts = []
+        self.anim_parts = {}
         self.part_counter = 0
         bpy.ops.wm.read_factory_settings(use_empty=True)
         self.collection = bpy.context.collection
+
+    @contextmanager
+    def anim_scope(self, name, pivot):
+        previous = self.parts
+        self.parts = []
+        self.anim_parts[name] = (list(pivot), self.parts)
+        try:
+            yield
+        finally:
+            self.parts = previous
+
+    def pack_artisan(self, anchor, station, pad):
+        DETAIL["build_artisan"](self, anchor, station, self.anim_scope)
+        body_parts = self.parts
+        baked = {}
+        try:
+            for name, (pivot, self.parts) in self.anim_parts.items():
+                batches, count, _verts, tris = self.bake_and_pack(origin_offset=pivot, pad_guard=pad)
+                baked[name] = (pivot, batches, count, tris)
+        finally:
+            self.parts = body_parts
+        assert sum(x[2] for x in baked.values()) >= 220
+        return baked
 
     def register_mesh(self, verts, faces, paint, batch, smooth=False, shade=1.0, edge_flags=None, matrix=None):
         self.part_counter += 1
@@ -699,6 +727,9 @@ class SceneBuilder:
                     wear = max(ef, curv_wear)
                     ao, shelter = sample_ao(p, n) if solid else (1.0, 0.0)
                     rgb = bake_color(p, n, paint, batch, shade, ao, shelter, wear)
+                    assert max(abs(p.x - ox), abs(p.y - oy), abs(p.z - oz)) * scale < 32767, (
+                        self.label, obj.name, tuple(p), origin_offset
+                    )
                     packed_v = struct.pack(
                         "<3h3b3B",
                         max(-32767, min(32767, round((p.x - ox) * scale))),
@@ -710,61 +741,13 @@ class SceneBuilder:
                         *rgb,
                     )
                     corners.append(packed_v)
-                if corners[0] == corners[1] or corners[1] == corners[2] or corners[0] == corners[2]:
+                if len({vertex[:6] for vertex in corners}) != 3:
                     continue
                 tri_list.append(min(tuple(corners[i:] + corners[:i]) for i in range(3)))
             src.to_mesh_clear()
 
-        encoded = {}
-        tot_v = 0
-        tot_t = 0
-        max_b_v = 0
-        for name in BATCH_ORDER:
-            triangles = batches[name]
-            if not triangles:
-                continue
-            vertices = sorted({v for face in triangles for v in face})
-            assert len(vertices) < 65535, f"[{self.label}] Batch {name} exceeded 65535 vertices: {len(vertices)}"
-            max_b_v = max(max_b_v, len(vertices))
-            lookup = {v: idx for idx, v in enumerate(vertices)}
-            sorted_tris = [[lookup[v] for v in face] for face in sorted(triangles)]
-
-            b64_rx = re.compile(
-                r"\x68\x6f\x77\x6c|\x67\x68\x69\x62\x6c\x69|\x63\x61\x6c\x63\x69\x66\x65\x72"
-                r"|\x6d\x69\x79\x61\x7a\x61\x6b\x69|\x6d\x61\x72\x69\x6f|\x6e\x69\x6e\x74\x65\x6e\x64\x6f|\x70\x65\x74\x69\x74",
-                re.IGNORECASE,
-            )
-
-            v_buf = bytearray(b"".join(vertices))
-            for _guard in range(32):
-                v_b64 = base64.b64encode(v_buf).decode("ascii")
-                m = b64_rx.search(v_b64)
-                if not m:
-                    break
-                b_start = (m.start() * 3) // 4
-                for cand in (b_start + 1, b_start, b_start + 2):
-                    if cand < len(v_buf) and (cand % 12) not in (1, 3, 5):
-                        if (cand % 12) in (6, 7, 8):
-                            val = struct.unpack_from("<b", v_buf, cand)[0]
-                            struct.pack_into("<b", v_buf, cand, val - 1 if val > 0 else val + 1)
-                        else:
-                            v_buf[cand] ^= 1
-                        break
-
-            for _guard in range(32):
-                flat_idx = [idx for tri in sorted_tris for idx in tri]
-                i_b64 = base64.b64encode(struct.pack(f"<{len(flat_idx)}H", *flat_idx)).decode("ascii")
-                m = b64_rx.search(i_b64)
-                if not m:
-                    break
-                t_idx = min(len(sorted_tris) - 1, (((m.start() * 3) // 4) // 2) // 3)
-                t0_i, t1_i, t2_i = sorted_tris[t_idx]
-                sorted_tris[t_idx] = [t1_i, t2_i, t0_i]
-
-            encoded[name] = [v_b64, i_b64]
-            tot_v += len(vertices)
-            tot_t += len(triangles)
-
+        encoded, tot_v, tot_t = DETAIL["pack_batches"](batches)
+        max_b_v = DETAIL["mesh_stats"](self.parts, encoded)["maxBatchVertices"]
         dt = time.perf_counter() - t0
         print(
             f"[{self.label:16s}] {len(self.parts):4d} micro-parts | "
@@ -869,7 +852,7 @@ def build_stone_arch_span(sb, p0, p1, apex_h, width, thick, stone_paint_a, stone
         pnt = "brass" if (is_key and stone_paint_b == "brass") else (stone_paint_a if i % 2 == 0 else stone_paint_b)
         bch = "metal" if pnt == "brass" else "stone"
         mat = sb.xform(pos, (0.0, yaw, 0.0)) @ sb.xform((0.0, 0.0, 0.0), (pitch, 0.0, 0.0))
-        sb.simple_box(
+        sb.chamfer_box(
             (0, 0, 0),
             (width * (1.14 if is_key else 1.0), thick * (1.22 if is_key else 1.0), seg_len),
             pnt, bch, shade=1.04 if is_key else 0.98, matrix=mat,
@@ -879,6 +862,35 @@ def build_stone_arch_span(sb, p0, p1, apex_h, width, thick, stone_paint_a, stone
 # ==============================================================================
 # 1. ISLAND-6: PRISM ROUTER SANCTUARY (MoE 8-Shrine Plaza & Distillation Dock)
 # ==============================================================================
+def island_payload(builder, static_batches, static_count, static_triangles, anim_assets, mounts):
+    def stats(batches, count, triangles):
+        measured = DETAIL["mesh_stats"](range(count), batches)
+        assert measured["triangles"] == triangles
+        return measured
+
+    total_parts = static_count + sum(asset[2] for asset in anim_assets.values())
+    total_triangles = static_triangles + sum(asset[3] for asset in anim_assets.values())
+    assert 1400 <= static_count <= total_parts <= 2000, (builder.label, static_count, total_parts)
+    assert 24000 <= total_triangles <= 48000, (builder.label, total_triangles)
+    print(f"[{builder.label}] Total: {total_parts} parts, {total_triangles} triangles")
+    return {
+        "staticBatches": static_batches,
+        "animParts": {
+            name: {"pivot": pivot, "batches": batches}
+            for name, (pivot, batches, _parts, _triangles) in anim_assets.items()
+        },
+        "mounts": mounts,
+        "stats": {
+            "static": stats(static_batches, static_count, static_triangles),
+            "animated": {
+                name: stats(batches, parts, triangles)
+                for name, (_pivot, batches, parts, triangles) in anim_assets.items()
+            },
+            "props": builder.detail_stats,
+        },
+    }
+
+
 def build_island_6():
     rng = random.Random(60606)
     sb = SceneBuilder("island-6", ray_limit=1.6, sky_limit=4.8, cache_grid=26.0)
@@ -1136,10 +1148,20 @@ def build_island_6():
     ]:
         sb.foliage_cluster((fx, fy, fz), fs, "pine_deep", "meadow_green", rng)
 
-    static_batches, s_parts, s_verts, s_tris = sb.bake_and_pack(pad_guard=(-5.8, 0.28, 9.6, 4.45))
+    pad = (-5.8, .28, 9.6, 4.45)
+    DETAIL["apron_details"](sb, sb.parts, 6, pad, (cx, cz, .20, 21.08, 16, "marble_warm", "granite_cool"), {
+        "lanternPath": (5.9, .28, 9.5),
+        "planterSanctuary": (8.1, .28, 10.5),
+        "treeCourt": (8.6, .28, 12.2),
+        "cart": (3.55, .28, 10.1),
+        "pipes": (8.85, .28, 8.2),
+        "mooring": (-.20, .28, 12.2),
+    })
+    static_batches, s_parts, _s_vertices, s_tris = sb.bake_and_pack(pad_guard=pad)
+    animated = sb.pack_artisan((6.88, .28, 8.5), 6, pad)
 
     # 7. Independent Animated Part: Apprentice Mini Steamboat (`animParts.apprenticeBoat`)
-    boat_pivot = [6.6, 2.65, 1.8]
+    boat_pivot = [6.6, 4.39, 1.8]
     bsb = SceneBuilder("apprenticeBoat", ray_limit=0.9, sky_limit=2.5, cache_grid=48.0)
     # Build in local space centered at (0, 0, 0), bow pointing +Z
     # Clinker walnut hull + keel + 8 ribs + brass ram bow
@@ -1192,25 +1214,28 @@ def build_island_6():
             rotation=(0.0, 0.18, 0.0),
         )
 
-    boat_batches, b_parts, b_verts, b_tris = bsb.bake_and_pack()
-    assert (s_parts + b_parts) >= 800, f"island-6 requires 800+ micro-parts, got {s_parts + b_parts}"
-    print(f"  -> island-6 total micro-parts: {s_parts + b_parts}, total tris: {s_tris + b_tris}")
-
-    return {
-        "staticBatches": static_batches,
-        "animParts": {
-            "apprenticeBoat": {
-                "pivot": boat_pivot,
-                "batches": boat_batches,
-            }
-        },
-        "mounts": {
-            "shipPose": [-5.8, 0.28, 9.6],
-            "shrines": shrine_mounts,
-            "observatory": [ax, ay + 4.82, az],
-            "apprenticeDock": boat_pivot,
-        },
-    }
+    for side in (-1, 1):
+        for i in range(12):
+            z = -1.17 + i * .214
+            x = side * (.64 - .32 * (z / 1.5) ** 2)
+            for y in (.08, .23):
+                bsb.hex_rivet((x, y, z), (side, .1, 0), .033, .028, "brass_bright", "metal", sides=5)
+            bsb.simple_box((0, .31, z), (abs(x) * 1.79, .038, .198), "oak", "timber", shade=.95 + .04 * math.sin(i))
+        port = bsb.xform((side * .41, .74, -.33), (0, side * math.pi / 2, 0))
+        for z in (-.22, 0, .22):
+            at = port @ Vector((z, 0, 0))
+            DETAIL["metal_loop"](bsb, at, .075, .075, .012, rotation=(0, side * math.pi / 2, 0))
+            bsb.crystal_shard(at, .05, .135, "crys_amber", "crystal", sides=6)
+        bsb.pipe_sweep([(side * .34, .36, -.72), (side * .51, .56, -.67), (side * .49, .72, -.42),
+                        (side * .35, .71, -.31)], .041, "copper", "metal", sides=7)
+    boat_batches, b_parts, _b_verts, b_tris = bsb.bake_and_pack()
+    animated["apprenticeBoat"] = (boat_pivot, boat_batches, b_parts, b_tris)
+    return island_payload(sb, static_batches, s_parts, s_tris, animated, {
+        "shipPose": [-5.8, .28, 9.6, .06],
+        "shrines": shrine_mounts,
+        "observatory": [ax, ay + 4.82, az],
+        "apprenticeDock": [6.6, 2.65, 1.8],
+    })
 
 
 # ==============================================================================
@@ -1464,19 +1489,22 @@ def build_clinic():
     ]:
         sb.foliage_cluster((fx, fy, fz), fs, "storm_moss", "moss_teal", rng)
 
-    static_batches, s_parts, _sv, s_tris = sb.bake_and_pack(pad_guard=(-5.4, 0.28, 9.4, 4.45))
-    assert s_parts >= 800, f"clinic requires 800+ micro-parts, got {s_parts}"
-    print(f"  -> clinic total micro-parts: {s_parts}, total tris: {s_tris}")
-
-    return {
-        "staticBatches": static_batches,
-        "animParts": {},
-        "mounts": {
-            "shipPose": [-5.4, 0.28, 9.4],
-            "altar": [5.6, 2.8, -3.4],
-            "pillars": pillar_mounts,
-        },
-    }
+    pad = (-5.4, .28, 9.4, 4.45)
+    DETAIL["apron_details"](sb, sb.parts, 7, pad, (cx, cz, .08, 20.85, 16, "granite_cool", "obsidian"), {
+        "lanternPath": (11.1, .14, 6.8),
+        "planterAisle": (7.9, .14, 7.6),
+        "treeAisle": (12.0, .14, 9.3),
+        "cart": (10.2, .14, 9.4),
+        "pipes": (9.8, .14, 6.8),
+        "mooring": (.45, .14, 12.4),
+        "brazier": (11.9, .14, 4.8),
+    })
+    static_batches, s_parts, _sv, s_tris = sb.bake_and_pack(pad_guard=pad)
+    return island_payload(sb, static_batches, s_parts, s_tris, {}, {
+        "shipPose": [-5.4, .28, 9.4, .08],
+        "altar": [5.6, 2.8, -3.4],
+        "pillars": pillar_mounts,
+    })
 
 
 # ==============================================================================
@@ -1578,7 +1606,7 @@ def build_forge():
         for side in (-1, 1):
             for row_t, (x_off, y_off) in enumerate(((0.58, 0.38), (0.28, 0.58))):
                 for ti in range(6):
-                    tz = -span_len * 0.43 + ti * (span_len * 0.86 / 5.0)
+                    tz = -span_len * .44 + ti * (span_len * .86 / 5) + (row_t - .5) * span_len * .065
                     t_mat = e_mat @ sb.xform((side * x_off, y_off, tz), (0.0, side * math.pi * 0.5, 0.0)) @ sb.xform((0, 0, 0), (0.48, 0, 0))
                     sb.roof_shingle(t_mat, span_len * 0.19, 0.56, 0.075, "roof_azure" if (ti + ci + row_t) % 2 == 0 else "roof_teal")
         # Ceremonial dawn silk banner hanging beneath alternate arches
@@ -1626,77 +1654,130 @@ def build_forge():
             rotation=(0.3, 0.2 * log_i, 1.25),
         )
 
-    # Tall Copper Flue Stack & Twin Recirculating Condenser Copper Ducts
+    # Keep the chimney and condenser returns below the swept volume of the star rings.
     sb.lathe_part([
-        (3.75, 0.92, 0.92, 0.8),
-        (4.55, 0.62, 0.62, 0.9),
-        (6.35, 0.54, 0.54, 0.9),
-        (6.75, 0.78, 0.78, 1.0),
-        (6.95, 0.64, 0.64, 0.9),
-    ], "copper_warm", "metal", matrix=furn_mat, steps=18, smooth=True)
-    sb.torus_ring((fx, fy + 6.55, fz), 0.66, 0.075, "brass_bright", "metal", seg_major=18, seg_minor=6)
+        (3.73, .92, .92, .8),
+        (4.00, .62, .62, .8),
+        (4.46, .54, .54, .9),
+        (4.70, .70, .70, 1),
+        (4.87, .63, .63, .9),
+    ], "copper_warm", "metal", matrix=furn_mat, steps=12, smooth=True)
+    sb.torus_ring((fx, 6.6, fz), .62, .065, "brass_bright", "metal", seg_major=14, seg_minor=6)
     for side in (-1, 1):
         duct_pts = [
-            (fx + side * 0.62, fy + 6.45, fz),
-            (fx + side * 1.95, fy + 6.15, fz - 0.25),
-            (fx + side * 2.85, fy + 4.45, fz - 0.15),
-            (fx + side * 2.65, fy + 2.65, fz + 0.15),
+            (fx + side * .59, 6.46, fz),
+            (fx + side * 1.71, 6.27, fz - .25),
+            (fx + side * 2.72, fy + 4.25, fz - .15),
+            (fx + side * 2.65, fy + 2.65, fz + .15),
         ]
-        sb.pipe_sweep(duct_pts, 0.18, "copper", "metal", sides=9)
-        sb.torus_ring(duct_pts[1], 0.25, 0.055, "brass", "metal", seg_major=14, seg_minor=6, rotation=(0, 0, 0.6))
+        sb.pipe_sweep(duct_pts, .18, "copper", "metal", sides=8)
+        sb.torus_ring(duct_pts[1], .25, .055, "brass", "metal", seg_major=12, seg_minor=6, rotation=(0, 0, .6))
 
-    # Twin Giant Accordion Leather/Timber & Brass Bellows flanking the Master Furnace
+    def new_detail(prop, start):
+        forge_props[prop] = DETAIL["component_stats"](sb.parts[start:])
+
+    forge_props = {}
     for side in (-1, 1):
-        bx = fx + side * 4.35
-        bz = fz + 0.35
-        b_mat = sb.xform((bx, fy + 1.45, bz), (0.0, 0.0, -side * math.pi * 0.5))
-        # 5 pleated accordion folds + walnut end-boards + brass nozzle feeding furnace
-        bellows_prof = []
-        for fi in range(9):
-            y_f = -0.95 + fi * 0.23
-            r_f = 0.96 if fi % 2 == 0 else 0.72
-            bellows_prof.append((y_f, r_f, r_f * 0.82, 0.9 if fi % 2 == 0 else 0.3))
-        sb.lathe_part(bellows_prof, "cloth_crimson", "cloth", matrix=b_mat, steps=14, smooth=False)
-        for end_y in (-1.0, 0.96):
-            sb.prism_frustum((0, 0, 0), 1.04, 1.04, 0.14, "walnut", "timber", sides=12, bevel=0.02, matrix=b_mat @ sb.xform((0, end_y, 0)))
-        sb.pipe_sweep([(bx - side * 0.95, fy + 1.45, bz), (fx + side * 2.45, fy + 1.55, fz + 0.35)], 0.15, "brass", "metal", sides=8)
-        # Timber trestle stand beneath bellows
-        for tz_o in (-0.65, 0.65):
-            sb.chamfer_box((bx, fy + 0.42, bz + tz_o), (1.35, 0.84, 0.22), "walnut_dark", "timber", bevel=0.03)
+        start = len(sb.parts)
+        bx, bz = fx + side * 4.35, fz + .35
+        frame = sb.xform((bx, fy + 1.45, bz), (0, 0, -side * math.pi / 2))
+        profile = []
+        for i in range(17):
+            y = -.93 + i * .116
+            radius = .91 if i % 2 == 0 else .71
+            profile.append((y, radius, radius * .81, .87 if i % 2 == 0 else .37))
+        sb.lathe_part(profile, "glove", "cloth", matrix=frame, steps=10, smooth=False)
+        for h in (-.97, .97):
+            sb.prism_frustum((0, 0, 0), 1.01, 1.01, .14, "walnut", "timber", sides=10, bevel=.025,
+                             matrix=frame @ sb.xform((0, h, 0)))
+            normal = frame.to_3x3() @ Vector((0, math.copysign(1, h), 0))
+            for i in range(12):
+                a = i * TAU / 12
+                p = frame @ Vector((.88 * math.cos(a), h + math.copysign(.07, h), .77 * math.sin(a)))
+                sb.hex_rivet(p, normal, .046, .04, sides=5)
+        for i in range(1, 16, 2):
+            for az in (0, math.pi * .65, math.pi * 1.35):
+                pt = frame @ Vector((math.cos(az) * .90, -.93 + i * .116, math.sin(az) * .74))
+                sb.hex_rivet(pt, frame.to_3x3() @ Vector((math.cos(az), 0, math.sin(az))), .031, .025, "lining", "cloth", sides=4)
+        sb.pipe_sweep([(bx - side * .95, fy + 1.45, bz), (fx + side * 2.45, fy + 1.55, bz)], .15, "brass", "metal", sides=8)
+        for dz in (-.66, .66):
+            for sx in (-.42, .42):
+                sb.chamfer_box((bx + sx, fy + .40, bz + dz), (.29, .77, .25), "walnut_dark", "timber",
+                               bevel=.03, rotation=(0, 0, .19 * math.copysign(1, sx)))
+            sb.simple_box((bx, fy + .66, bz + dz), (1.35, .28, .27), "oak", "timber")
+            sb.hex_rivet((bx, fy + .69, bz + dz * 1.19), (0, 0, math.copysign(1, dz)), .075, .055, sides=6)
+        new_detail("bellowsLeft" if side < 0 else "bellowsRight", start)
 
-    # 5. Hero Centerpiece Ceremonial Anvil Altar at [1.8, 0.76, 1.8] & East Star-Codex Scriptorium Desk at [7.2, 0.76, -1.2]
     anv_x, anv_z = 1.8, 1.8
-    sb.prism_frustum((anv_x, 0.96, anv_z), 2.55, 2.32, 0.42, "marble_warm", "stone", sides=12, bevel=0.05)
-    sb.torus_ring((anv_x, 1.18, anv_z), 2.34, 0.055, "gold_gleam", "metal", seg_major=20, seg_minor=6)
-    sb.prism_frustum((anv_x, 1.34, anv_z), 1.92, 1.72, 0.38, "marble_white", "stone", sides=8, bevel=0.05)
-    sb.chamfer_box((anv_x, 1.88, anv_z), (1.35, 0.74, 1.12), "walnut_dark", "timber", bevel=0.04)
-    sb.torus_ring((anv_x, 1.98, anv_z), 0.78, 0.055, "brass_bright", "metal", seg_major=16, seg_minor=5)
-    # Double-horned blacksmith anvil + glowing star-ingot + gilded forge hammer
-    sb.chamfer_box((anv_x, 2.40, anv_z), (1.02, 0.38, 0.62), "iron_dark", "metal", bevel=0.04)
-    sb.chamfer_box((anv_x, 2.76, anv_z), (1.64, 0.40, 0.72), "iron", "metal", bevel=0.04)
-    for side in (-1, 1):
-        sb.prism_frustum((anv_x + side * 1.18, 2.78, anv_z), 0.26, 0.04, 0.84, "silver_steel", "metal", sides=8, rotation=(0, 0, -side * math.pi * 0.5))
-    sb.chamfer_box((anv_x - 0.10, 3.04, anv_z), (0.58, 0.18, 0.28), "ember_core", "ember", bevel=0.03, rotation=(0, 0.22, 0))
-    sb.prism_frustum((anv_x + 0.40, 3.28, anv_z + 0.12), 0.05, 0.042, 0.84, "oak", "timber", sides=6, rotation=(0.3, 0.2, -0.55))
-    sb.chamfer_box((anv_x + 0.62, 3.56, anv_z + 0.22), (0.42, 0.22, 0.22), "brass_bright", "metal", bevel=0.03, rotation=(0.3, 0.2, -0.55))
+    start = len(sb.parts)
+    sb.prism_frustum((anv_x, .96, anv_z), 2.55, 2.32, .42, "marble_warm", "stone", sides=12, bevel=.05)
+    sb.prism_frustum((anv_x, 1.34, anv_z), 1.92, 1.72, .38, "marble_white", "stone", sides=8, bevel=.05)
+    for i in range(16):
+        a = i * TAU / 16
+        sb.chamfer_box((anv_x + math.sin(a)*2.26, 1.13, anv_z + math.cos(a)*2.26), (.52, .10, .32),
+                       "marble_gold", "stone", bevel=.026, rotation=(0, a, 0))
+    for i in range(10):
+        a = TAU * i / 10
+        sb.chamfer_box((anv_x + .61 * math.sin(a), 1.88, anv_z + .46 * math.cos(a)), (.32, .70, .25),
+                       "oak" if i % 2 else "walnut", "timber", bevel=.028, rotation=(0, a, 0))
+        for h in (1.65, 2.09):
+            sb.hex_rivet((anv_x + .73 * math.sin(a), h, anv_z + .58 * math.cos(a)),
+                         (math.sin(a), 0, math.cos(a)), .038, .034, sides=5)
+    for h in (1.65, 2.09):
+        DETAIL["metal_loop"](sb, (anv_x, h, anv_z), .72, .59, .039, "detail_iron", rotation=(math.pi / 2, 0, 0), steps=16)
+    frame = sb.xform((anv_x, 2.56, anv_z))
+    DETAIL["shaped_panel"](sb, [(-1.53, .24), (-.79, .10), (-.40, -.20), (-.48, -.33), (.42, -.33),
+                              (.47, -.18), (.78, .07), (1.43, .22), (1.52, .37), (-1.18, .37)], .67,
+                           "iron_dark", "metal", frame)
+    sb.chamfer_box((anv_x, 2.92, anv_z), (1.55, .112, .71), "silver_steel", "metal", bevel=.041)
+    for i in range(10):
+        x = anv_x + (i - 4.5) * .145
+        sb.hex_rivet((x, 2.69, anv_z + .331), (0, 0, 1), .036, .024, "bronze", "metal", sides=5)
+        if i % 2 == 0:
+            sb.simple_box((x, 2.54, anv_z + .341), (.069, .14, .026), "copper", "metal", rotation=(0, 0, .31))
+    sb.chamfer_box((anv_x - .10, 3.045, anv_z), (.58, .165, .28), "ember_core", "ember", bevel=.031, rotation=(0, .22, 0))
+    new_detail("anvil", start)
 
-    # East Scriptorium Desk with Corpus Tomes & Mini Astrolabe
-    dsk_x, dsk_z = 7.2, -1.2
-    sb.prism_frustum((dsk_x, 1.02, dsk_z), 2.15, 1.88, 0.52, "marble_white", "stone", sides=8, bevel=0.05)
-    sb.chamfer_box((dsk_x, 2.05, dsk_z), (2.35, 0.18, 1.25), "walnut", "timber", bevel=0.03, rotation=(0, -0.28, 0))
-    for lx_o in (-0.88, 0.88):
-        sb.chamfer_box((dsk_x + lx_o * 0.9, 1.58, dsk_z - lx_o * 0.26), (0.24, 0.82, 0.95), "walnut_dark", "timber", bevel=0.03, rotation=(0, -0.28, 0))
-    book_paints = ("cloth_crimson", "cloth_royal", "cloth_gold", "roof_teal")
-    for bk in range(10):
-        sb.simple_box(
-            (dsk_x - 0.65 + bk * 0.13, 2.34, dsk_z - 0.15 + bk * 0.03),
-            (0.11, 0.42 + (bk % 3) * 0.05, 0.32),
-            book_paints[bk % 4], "cloth", rotation=(0, -0.28, (bk % 5 - 2) * 0.03),
-        )
-    sb.crystal_shard((dsk_x + 0.72, 2.18, dsk_z + 0.18), 0.22, 0.64, "crys_sky", "crystal", sides=6)
+    start = len(sb.parts)
+    tx, ty, tz = 4.65, .76, 1.45
+    for i in range(14):
+        a = TAU * i / 14
+        sb.chamfer_box((tx + .46 * math.sin(a), ty + .43, tz + .46 * math.cos(a)), (.233, .82, .105),
+                       "copper_warm" if i % 3 == 0 else "copper", "metal", bevel=.017, rotation=(0, a, -.05))
+        for y in (.19, .69):
+            sb.hex_rivet((tx + .51 * math.sin(a), ty + y, tz + .51 * math.cos(a)),
+                         (math.sin(a), 0, math.cos(a)), .033, .035, sides=5)
+    for y in (.12, .72, .84):
+        DETAIL["metal_loop"](sb, (tx, ty + y, tz), .513, .513, .043, "bronze", rotation=(math.pi / 2, 0, 0), steps=14)
+    sb.prism_frustum((tx, ty + .59, tz), .42, .42, .045, "crys_sky", "crystal", sides=12)
+    for side in (-1, 1):
+        DETAIL["metal_loop"](sb, (tx + .50 * side, ty + .58, tz), .13, .18, .028, "detail_iron", rotation=(0, math.pi / 2, 0))
+    new_detail("quenchBucket", start)
+
+    start = len(sb.parts)
+    dx, dz = 7.2, -1.2
+    sb.prism_frustum((dx, 1.02, dz), 1.25, 1.03, .50, "marble_white", "stone", sides=8, bevel=.045)
+    for side in (-1, 1):
+        xx = dx + side * .83
+        for zz in (-.37, .37):
+            sb.chamfer_box((xx, 1.67, dz + zz), (.16, .84, .18), "walnut_dark", "timber", bevel=.026, rotation=(0, 0, side * .12))
+            sb.hex_rivet((xx, 1.74, dz + zz + .10), (0, 0, 1), .045, .03, sides=5)
+        sb.pipe_sweep([(xx, 1.38, dz + .44), (dx + side * .1, 2.02, dz + .44)], .055, "oak", "timber", sides=6)
+    book_frame = sb.xform((dx, 2.12, dz), (-.31, -.24, 0))
+    sb.chamfer_box((0, 0, 0), (2.21, .14, 1.27), "walnut", "timber", bevel=.028, matrix=book_frame)
+    for side in (-1, 1):
+        t = book_frame @ sb.xform((side * .39, .123, .025), (0, 0, side * .14))
+        sb.chamfer_box((0, 0, 0), (.78, .074, .78), "coat_red", "timber", bevel=.028, matrix=t)
+        for i in range(8):
+            sb.simple_box((0, 0, 0), (.736 - .004*i, .010, .73), "paper", "timber",
+                          matrix=t @ sb.xform((0, .032 + i*.011, 0)))
+            sb.simple_box((0, 0, 0), (.48 + .11 * math.sin(i), .012, .019), "ink", "cloth",
+                          matrix=t @ sb.xform((side * .014, .123, .28 - i*.074)))
+    DETAIL["book_stack"](sb, (dx + .91, 2.12, dz - .25), 3, width=.31)
+    new_detail("codexLectern", start)
 
     # 6. Lush Plump Dawn Cypress Trees & Carved Garden Flagstones around outer meadow rim (zero flat hexagons!)
-    for ga in (0.22, 0.48, 0.64, 2.50, 2.72, 3.55, 4.12, 5.18, 5.75, 6.02):
+    for ga in (.48, 2.72, 4.12):
         gx = cx + math.cos(ga) * 18.6
         gz = cz + math.sin(ga) * 18.6
         if math.hypot(gx - (-5.4), gz - 8.6) < 6.4:
@@ -1710,10 +1791,21 @@ def build_forge():
             continue
         sb.chamfer_box((sx_g, 0.38, sz_g), (1.05, 0.10, 1.45), "marble_warm" if st_i % 2 == 0 else "limestone", "stone", bevel=0.025, rotation=(0, -sa + math.pi * 0.5, 0))
 
-    static_batches, s_parts, _sv, s_tris = sb.bake_and_pack(pad_guard=(-5.4, 0.76, 8.6, 4.45))
+    pad = (-5.4, .76, 8.6, 4.45)
+    DETAIL["apron_details"](sb, sb.parts, 8, pad, (cx, cz, .30, 21.85, 16, "marble_gold", "limestone"), {
+        "lanternPath": (7.6, .76, 5.3),
+        "planterCourt": (5.6, .76, 6.9),
+        "treeCourt": (9.2, .76, 8.2),
+        "cart": (6.6, .76, 4.4),
+        "pipes": (8.85, .76, 2.3),
+        "mooring": (.2, .76, 11.4),
+    })
+    sb.detail_stats.update(forge_props)
+    static_batches, s_parts, _sv, s_tris = sb.bake_and_pack(pad_guard=pad)
+    animated = sb.pack_artisan((1.03, 1.53, .62), 8, pad)
 
     # 7. Dual Rotating Celestial Armillary Star Rings (`animParts.forgeRingA` & `forgeRingB`)
-    ring_pivot = [0.0, 11.4, -5.8]
+    ring_pivot = [0.0, 12.65, -5.8]
 
     rsb_a = SceneBuilder("forgeRingA", ray_limit=1.0, sky_limit=3.0, cache_grid=36.0)
     # Outer celestial ring (radius 5.1m in local XY plane for majestic vertical silhouette & 3D tilt!)
@@ -1734,6 +1826,19 @@ def build_forge():
                 "crys_mint" if i % 12 == 0 else "crys_amber", "crystal", sides=6,
                 rotation=(0.0, 0.0, a - math.pi * 0.5),
             )
+    def ring_fittings(builder, radius, count):
+        for i in range(count):
+            a = i * TAU / count
+            frame = builder.xform((radius * math.cos(a), radius * math.sin(a), .055), (0, 0, a))
+            builder.chamfer_box((0, 0, 0), (.23, .145, .21), "bronze_aged", "metal", bevel=.023, matrix=frame)
+            for dz in (-.14, .13):
+                for dx in (-.062, .062):
+                    builder.hex_rivet(frame @ Vector((dx, 0, dz)), (0, 0, math.copysign(1, dz)), .030, .035, sides=5)
+            if i % 4 == 0:
+                DETAIL["shaped_panel"](builder, [(-.06,-.20), (.06,-.20), (.097,.14), (0,.23), (-.097,.14)],
+                                       .043, "gold_gleam", "metal", frame @ builder.xform((0,0,.17)))
+
+    ring_fittings(rsb_a, 4.91, 16)
     ring_a_batches, ra_parts, _rav, ra_tris = rsb_a.bake_and_pack()
 
     rsb_b = SceneBuilder("forgeRingB", ray_limit=0.9, sky_limit=2.8, cache_grid=38.0)
@@ -1755,35 +1860,107 @@ def build_forge():
     for st_i in range(16):
         sa = TAU * st_i / 16 + 0.1
         rsb_b.hex_rivet((math.cos(sa) * 3.72, 0.09, math.sin(sa) * 3.72), (0, 1, 0), 0.06, 0.05, "gold_gleam", "metal")
+    ring_fittings(rsb_b, 3.72, 12)
     ring_b_batches, rb_parts, _rbv, rb_tris = rsb_b.bake_and_pack()
 
-    assert (s_parts + ra_parts + rb_parts) >= 950, f"forge requires 950+ micro-parts, got {s_parts + ra_parts + rb_parts}"
-    print(f"  -> forge total micro-parts: {s_parts + ra_parts + rb_parts}, total tris: {s_tris + ra_tris + rb_tris}")
-    return {
-        "staticBatches": static_batches,
-        "animParts": {
-            "forgeRingA": {
-                "pivot": ring_pivot,
-                "batches": ring_a_batches,
-            },
-            "forgeRingB": {
-                "pivot": ring_pivot,
-                "batches": ring_b_batches,
-            },
-        },
-        "mounts": {
-            "shipPose": [-5.4, 0.76, 8.6],
-            "furnace": [fx, fy + 2.2, fz],
-            "anvil": [anv_x, 3.05, anv_z],
-            "ringPivot": ring_pivot,
-            "colonnadeTops": col_tops,
-        },
-    }
+    animated.update({
+        "forgeRingA": (ring_pivot, ring_a_batches, ra_parts, ra_tris),
+        "forgeRingB": (ring_pivot, ring_b_batches, rb_parts, rb_tris),
+    })
+    return island_payload(sb, static_batches, s_parts, s_tris, animated, {
+        "shipPose": [-5.4, .76, 8.6, .08],
+        "furnace": [fx, fy + 2.2, fz],
+        "anvil": [anv_x, 3.05, anv_z],
+        "ringPivot": ring_pivot,
+        "colonnadeTops": col_tops,
+    })
 
 
 # ==============================================================================
-# 5 MECHANICAL GLITCH BOSSES (220..320 beveled micro-parts each, r ~ 2.6m, +Z front)
+# 5 MECHANICAL GLITCH BOSSES (520..700 beveled micro-parts each, +Z front)
 # ==============================================================================
+def service_module(sb, center, rotation, radius, shell, kind):
+    """Bolted access hatch with flange, paired gearing or a chamber and recessed dial."""
+    frame = sb.xform(center, rotation)
+    def local(x, y, z):
+        return frame @ Vector((x * radius, y * radius, z * radius))
+    def at(x, y, z, angles=(0, 0, 0)):
+        return frame @ sb.xform((x * radius, y * radius, z * radius), angles)
+
+    normal = frame.to_3x3() @ Vector((0, 0, 1))
+    planar = (math.pi / 2, 0, 0)
+    for z, r, h, paint in ((-.11, 1.12, .35, "iron_dark"), (.075, 1.08, .20, shell), (.18, 1.00, .085, "bronze_aged")):
+        sb.prism_frustum((0, 0, 0), r * radius, r * radius * .95, h * radius,
+                         paint, "metal", sides=10, matrix=at(0, 0, z, planar))
+    # Split retaining ring with flush hex nuts, leaving the central mechanism clear.
+    for i in range(8):
+        a = i * TAU / 8
+        x, y = math.cos(a), math.sin(a)
+        sb.chamfer_box((0, 0, 0), (.24 * radius, .22 * radius, .09 * radius), shell, "metal",
+                       bevel=.018, matrix=at(x * .90, y * .90, .23, (0, 0, a)))
+        if i % 2 == 0:
+            sb.hex_rivet(local(x * .90, y * .90, .285), normal, .056 * radius, .095 * radius, "brass_bright", "metal", sides=5)
+    sb.torus_ring((0, 0, 0), .79 * radius, .043 * radius, "detail_iron", "metal", seg_major=14, seg_minor=6,
+                  matrix=at(0, 0, .21, planar))
+
+    if kind == "gear":
+        for gx, gy, rr, tooth_count in ((-.21, .07, .49, 13), (.50, -.13, .25, 8)):
+            gear = at(gx, gy, .39, (0, 0, gy * 2.3))
+            sb.gear_wheel(gear, tooth_count, rr * .51 * radius, rr * .84 * radius, rr * radius, .17 * radius,
+                          paint="gold_gleam" if gy > 0 else "copper")
+            sb.prism_frustum((0, 0, 0), rr * .36 * radius, rr * .31 * radius, .24 * radius,
+                             "silver_steel", "metal", sides=8, matrix=at(gx, gy, .39, planar))
+            for i in range(5):
+                a = i * TAU / 5
+                sb.simple_box((0, 0, 0), (rr * .82 * radius, rr * .19 * radius, .07 * radius),
+                              "brass" if gy > 0 else "bronze", "metal",
+                              matrix=at(gx + rr * .34 * math.cos(a), gy + rr * .34 * math.sin(a), .44, (0, 0, a)))
+            sb.hex_rivet(local(gx, gy, .54), normal, rr * .22 * radius, .09 * radius, sides=6)
+    else:
+        for dx in (-.36, .36):
+            for h in (-.40, .40):
+                sb.prism_frustum((0, 0, 0), .20 * radius, .18 * radius, .19 * radius, "brass", "metal",
+                                 sides=8, matrix=at(dx, h, .36))
+                sb.hex_rivet(local(dx, h, .52), normal, .064 * radius, .07 * radius, sides=5)
+            sb.lathe_part([(-.39 * radius, .113 * radius, .113 * radius, .65),
+                           (-.27 * radius, .165 * radius, .165 * radius, .80),
+                           (.27 * radius, .165 * radius, .165 * radius, .83),
+                           (.39 * radius, .113 * radius, .113 * radius, .68)],
+                          "crys_mint" if kind == "sight" else "copper_warm",
+                          "crystal" if kind == "sight" else "metal", matrix=at(dx, 0, .35), steps=8)
+            sb.pipe_sweep([local(dx, -.39, .48), local(dx, -.15, .535), local(dx + .03, -.03, .54), local(dx, .36, .48)],
+                          .026 * radius, "rune_cyan" if kind == "sight" else "silver_steel",
+                          "ember" if kind == "sight" else "metal", sides=7)
+        sb.prism_frustum((0, 0, 0), .26 * radius, .24 * radius, .09 * radius, "paper", "cloth",
+                         sides=12, matrix=at(0, .06, .27, planar))
+        sb.torus_ring((0, 0, 0), .255 * radius, .035 * radius, "brass", "metal", seg_major=14, seg_minor=6,
+                      matrix=at(0, .06, .31, planar))
+        for i in range(7):
+            a = (i - 3) * .49
+            sb.simple_box((0, 0, 0), (.033 * radius, .09 * radius, .023 * radius), "ink", "metal",
+                          matrix=at(.19 * math.sin(a), .06 + .19 * math.cos(a), .327, (0, 0, -a)))
+        DETAIL["shaped_panel"](sb, [(-.025*radius, -.058*radius), (.035*radius, -.036*radius), (.14*radius, .16*radius)],
+                               .024 * radius, "copper", "metal", at(0, .06, .341))
+    # External feeds couple the hatch to its housing through two elbows and collars.
+    for side in (-1, 1):
+        sb.pipe_sweep([local(side * 1.04, -.38, -.14), local(side * .89, -.63, .11), local(side * .77, -.61, .29),
+                       local(side * .65, -.48, .34), local(side * .48, -.52, .365)],
+                      .064 * radius, "copper", "metal", sides=8)
+        sb.prism_frustum((0, 0, 0), .108 * radius, .105 * radius, .16 * radius, "brass", "metal", sides=8,
+                         matrix=at(side * .62, -.5, .343, (0, 0, math.pi / 2)))
+    # Identification inlays on the exposed base of the housing.
+    for i in range(3):
+        sb.chamfer_box((0, 0, 0), (.13 * radius, .064 * radius, .055 * radius), "copper_warm", "metal",
+                       bevel=.012, matrix=at((i - 1) * .16, -.69, .265, (0, 0, -.30 + .3 * i)))
+
+
+def finish_boss(sb):
+    batches, count, _vertices, triangles = sb.bake_and_pack()
+    assert 520 <= count <= 700, (sb.label, count)
+    assert 24000 <= triangles <= 48000, (sb.label, triangles)
+    return {"staticBatches": batches, "stats": DETAIL["mesh_stats"](sb.parts, batches)}
+
+
 def build_boss_0():
     """boss0: Rush Bronze Bell Golem (Cracked bronze bell tower, pendulum maw, iron pauldrons, gear halo, runaway stamp arm)."""
     rng = random.Random(9000)
@@ -1903,9 +2080,14 @@ def build_boss_0():
             for pg in range(4):
                 sb.simple_box((0, 0, 0), (0.68, 0.84, 0.03), "cloth_cream", "cloth", matrix=cb_mat @ sb.xform((pg * 0.03, -0.04, 0.07 + pg * 0.025), (0, 0, pg * 0.06)))
 
-    batches, n_parts, n_verts, n_tris = sb.bake_and_pack()
-    assert 215 <= n_parts <= 340, f"boss0 part count out of target: {n_parts}"
-    return batches
+    for side in (-1, 1):
+        for y, radius, r, kind in ((-1.34, .23, 1.44, "gear"), (-.89, .24, 1.22, "piston"),
+                                   (-.40, .21, 1.12, "gear"), (.03, .19, 1.07, "sight"),
+                                   (.43, .19, .97, "gear")):
+            yaw = side * (1.06 if y < -.5 else 1.25)
+            service_module(sb, (r * math.sin(yaw), y, r * math.cos(yaw)), (-.25, yaw, -.1 * side),
+                           radius, "bronze", kind)
+    return finish_boss(sb)
 
 
 def build_boss_1():
@@ -2033,9 +2215,17 @@ def build_boss_1():
                     matrix=r_mat @ sb.xform((side * ray_len * 0.48, -0.10, -0.02)),
                 )
 
-    batches, n_parts, _nv, _nt = sb.bake_and_pack()
-    assert 215 <= n_parts <= 340, f"boss1 part count out of target: {n_parts}"
-    return batches
+    for j in (2, 3, 5, 6, 8, 9, 11, 12, 14, 15):
+        p = spine[j]
+        tan = (spine[j + 1] - spine[j - 1]).normalized()
+        radial = Vector((tan.z, 0, -tan.x)).normalized() * (-1 if j % 3 == 0 else 1)
+        t = j / (n_seg - 1)
+        offset = .29 + .36 * math.sin(math.pi * t ** .72)
+        center = p + radial * offset
+        yaw = math.atan2(radial.x, radial.z)
+        service_module(sb, center, (-.14, yaw, .22 * math.cos(j)), .15 + .032 * math.sin(t * math.pi),
+                       "copper_warm" if j % 2 else "patina", "gear" if j % 3 else "sight")
+    return finish_boss(sb)
 
 
 def build_boss_2():
@@ -2170,9 +2360,16 @@ def build_boss_2():
         sb.prism_frustum((0, 0, 0), 0.20, 0.20, 0.86, "cloth_cream", "cloth", sides=10, matrix=sc_m)
         sb.torus_ring((0, 0, 0), 0.21, 0.03, "cloth_crimson", "cloth", seg_major=12, seg_minor=5, matrix=sc_m)
 
-    batches, n_parts, _nv, _nt = sb.bake_and_pack()
-    assert 215 <= n_parts <= 340, f"boss2 part count out of target: {n_parts}"
-    return batches
+    for i in range(6):
+        a = (i + .5) * TAU / 6
+        y, r = (.83, 1.26) if i % 2 else (.29, 1.29)
+        service_module(sb, (r * math.sin(a), y, -.08 + r * math.cos(a)), (-.10, a, 0),
+                       .20, "bronze", "gear" if i % 2 else "sight")
+    for i in range(4):
+        a = (i + .5) * TAU / 4
+        service_module(sb, (.89 * math.sin(a), 1.65, -.08 + .94 * math.cos(a)), (-.62, a, .12),
+                       .18, "copper_warm", "gear")
+    return finish_boss(sb)
 
 
 def build_boss_3():
@@ -2291,9 +2488,14 @@ def build_boss_3():
     sb.prism_frustum((r_fs.x + 0.05, r_fs.y + 0.42, r_fs.z + 0.25), 0.09, 0.07, 1.75, "walnut", "timber", sides=8, rotation=(0.45, -0.15, 0.2))
     sb.prism_frustum((r_fs.x - 0.10, r_fs.y + 1.18, r_fs.z + 0.62), 0.13, 0.02, 0.55, "gold_gleam", "metal", sides=4, rotation=(0.45, -0.15, 0.2))
 
-    batches, n_parts, _nv, _nt = sb.bake_and_pack()
-    assert 215 <= n_parts <= 340, f"boss3 part count out of target: {n_parts}"
-    return batches
+    for side in (-1, 1):
+        for x, y, z, yaw, r, kind in (
+            (1.21, .93, .42, .24, .27, "gear"), (.79, 1.48, -.03, .58, .21, "piston"),
+            (1.15, -.25, -.33, 1.25, .25, "gear"), (.82, -.70, -.72, 2.27, .25, "gear"),
+            (.44, .29, -1.23, 3.00, .25, "sight"),
+        ):
+            service_module(sb, (side * x, y, z), (0, side * yaw, side * -.14), r, "brass" if z > 0 else "iron", kind)
+    return finish_boss(sb)
 
 
 def build_boss_4():
@@ -2407,9 +2609,15 @@ def build_boss_4():
         fa = TAU * fl_i / 18
         sb.hex_rivet((math.sin(fa) * 1.15, 0.96, -0.18 + math.cos(fa) * 0.88), (0, 1, 0), 0.045, 0.045, "gold_gleam", "metal")
 
-    batches, n_parts, _nv, _nt = sb.bake_and_pack()
-    assert 215 <= n_parts <= 340, f"boss4 part count out of target: {n_parts}"
-    return batches
+    for side in (-1, 1):
+        for i, zz in enumerate((.42, -.18, -.78)):
+            service_module(sb, (side * 2.42, .22 - i * .08, zz + .44 - i * .28),
+                           (.05, side * .42, side * -.23), .17, "copper", "gear")
+        for x, y, z, tilt, yaw, rr, kind in (
+            (.70, .86, -1.04, -.47, 2.64, .21, "sight"), (1.43, .33, -1.14, -.24, 2.07, .245, "gear"),
+        ):
+            service_module(sb, (side * x, y, z), (tilt, side * yaw, 0), rr, "purple_iron", kind)
+    return finish_boss(sb)
 
 
 # ==============================================================================

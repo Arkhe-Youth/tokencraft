@@ -1,4 +1,4 @@
-// 双语字典与本地化工具（zh-CN / en） · 《词灵号：玩懂大模型》 TokenCraft v7.0
+// 双语字典与本地化工具（zh-CN / en） · 《词灵号：玩懂大模型》 TokenCraft 1.01
 // 规范：清晰直白的大白话与准确技术锚定，零第三方影视 IP，零破折号（U+2014），零原生 Unicode Emoji
 
 import { CHAPTERS, getChapter, softmaxProbs, softmaxPercents } from './data.js';
@@ -197,7 +197,7 @@ export function detectInitialLang() {
 export const I18N = {
   'zh-CN': {
     htmlLang: 'zh-CN',
-    docTitle: '词灵号：玩懂大模型 · TokenCraft',
+    docTitle: '词灵号：玩懂大模型 · TokenCraft 1.01',
     stageAria: '3D 蒸汽巡回船与群岛画面',
     wishAria: '第 1 岛残信续写台',
     finaleAria: '残信结算与因果回放',
@@ -584,7 +584,7 @@ export const I18N = {
       ringMiss: () => '擦肩没进环，已回到云海起点。',
     },
     intro: {
-      kicker: 'TokenCraft v7.0 · 3D 透明蒸汽语言飞船',
+      kicker: 'TokenCraft 1.01 · 3D 透明蒸汽语言飞船',
       t1: '词灵号',
       t2: '玩懂大模型',
       taglineHtml: '驾驶透明的蒸汽语言飞船，和炉火精灵一起亲手拆解、排障并拼装现代大模型',
@@ -1345,7 +1345,7 @@ export const I18N = {
 
   en: {
     htmlLang: 'en',
-    docTitle: 'TokenCraft: Voyage of the Word-Ship',
+    docTitle: 'TokenCraft 1.01: Voyage of the Word-Ship',
     stageAria: '3D Steam Rail-Ship and Archipelago Viewport',
     wishAria: 'Island 1 Letter Continuation Deck',
     finaleAria: 'Letter Result and Causal Replay',
@@ -1732,7 +1732,7 @@ export const I18N = {
       ringMiss: () => 'Missed rings; reset to Cloud start.',
     },
     intro: {
-      kicker: 'TokenCraft v7.0 · 3D Transparent Steam Language Ship',
+      kicker: 'TokenCraft 1.01 · 3D Transparent Steam Language Ship',
       t1: 'TokenCraft',
       t2: 'Voyage of the Word-Ship',
       taglineHtml: 'Pilot a transparent steam language ship, team up with hearth spirit Gudu, and build modern AI step by step.',
