@@ -1,5 +1,5 @@
 // 《词灵号：玩懂大模型》 TokenCraft 1.01
-// 主程序：84 秒 11 镜六问叙事大片、多通道手绘水彩渲染管线、7 座独立微缩浮空箱庭、18 张零假伤害灵枢卡牌×真计算核、五大夜班 Boss 回合对决、P 键纯净壁纸拍照模式与 1200x1600 命定词灵塔罗收藏卡
+// 主程序：84 秒 11 镜开场叙事短片、多通道手绘水彩渲染管线、8 座微缩浮空箱庭、23 张参数调律灵枢卡牌与计算核、五场夜班 Boss 盲测对决、纯净壁纸拍照模式与 1200x1600 命定词灵塔罗收藏卡
 
 import * as THREE from '../vendor/three/three.module.js';
 import {
@@ -952,8 +952,10 @@ function renderIsland1DetailBody(tabKey, container) {
     const tipBox = document.createElement('div');
     tipBox.className = 'tc-panel';
     tipBox.style.cssText = 'margin-bottom:10px;border-color:rgba(255,216,120,.5);background:rgba(255,205,110,.11);font-size:13.5px;line-height:1.55;color:#fff4d8';
-    tipBox.textContent = V.tiers.t1.detectivePrefix + ' ' + I1.t1Prompt(topRing.char, topRing.pct);
+    const tip = state.tier === 't1' ? I1.t1Tip : (I1.t2Tip || I1.t1Tip);
+    tipBox.textContent = V.tiers[state.tier].detectivePrefix + ' ' + I1.topPredText(topRing.char, topRing.pct, causal?.isTargetTop) + ' · ' + tip;
     container.appendChild(tipBox);
+    pedagogy.renderNotes(container);
 
     const weightsPanel = document.createElement('div');
     weightsPanel.className = 'tc-panel';
@@ -1670,6 +1672,8 @@ codex = createCodex({
 });
 
 pedagogy = createPedagogy({
+  getTier: () => state.tier,
+  onTierChange: () => npcTutor?.refreshLanguage(),
   els: {
     lessonToast: $('lessonToast'),
     lessonTag: $('lessonTag'),
@@ -1852,6 +1856,7 @@ photoStudio = createPhotoAndTarotStudio({
 });
 
 npcTutor = createNpcTutor({
+  getTier: () => state.tier,
   container: document.body,
   getLang: () => state.lang,
   audio,

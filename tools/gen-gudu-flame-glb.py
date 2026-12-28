@@ -36,19 +36,7 @@ PAINT = {
     "hearth_copper": 0x9F5435,
     "hearth_stone": 0x78615A,
     "hearth_grout": 0x31282A,
-    # Flame spirit layers
-    "core_white": 0xFFFBE4,
-    "core_gold": 0xFFE278,
-    "mantle_gold": 0xFFC145,
-    "mantle_amber": 0xFF7B1C,
-    "mantle_vermilion": 0xE83D12,
-    "crown_tip": 0xFF5614,
-    # Facial obsidian & amber gem iris
-    "obsidian_deep": 0x1D0B13,
-    "obsidian_rim": 0x4C1A20,
-    "amber_deep": 0xD95E08,
-    "amber_bright": 0xFFA71E,
-    "citrine_gleam": 0xFFF099,
+    "flame": 0xFFFFFF,
     # Cloud puffs (neutral bright base storing rich 24-ray BVH crevice AO in vertex colors!)
     "cloud_pure": 0xFFFFFF,
 }
@@ -234,10 +222,10 @@ def build_hearth_bed():
 
     # 2. Four Split & Charred Oak Logs with Glowing Ember Fissure Grooves
     log_specs = [
-        ((-0.52, 0.04, -0.22), (0.54, 0.06, -0.14), 0.105, 0.4),
-        ((-0.48, 0.06, 0.14), (0.50, 0.04, 0.08), 0.100, 1.9),
-        ((-0.36, 0.14, 0.04), (0.28, 0.16, -0.24), 0.088, 3.3),
-        ((0.12, 0.13, 0.18), (0.56, 0.08, -0.06), 0.082, 4.7),
+        ((-0.62, 0.06, -0.26), (0.61, 0.06, -0.11), 0.105, 0.4),
+        ((-0.66, 0.08, 0.29), (0.62, 0.075, 0.22), 0.097, 1.9),
+        ((-0.58, 0.137, 0.28), (0.47, 0.119, -0.31), 0.091, 3.3),
+        ((-0.35, 0.116, -0.26), (0.62, 0.155, 0.31), 0.091, 4.7),
     ]
     c_bark = LINEAR_PALETTE["charred_bark"]
     c_fissure = LINEAR_PALETTE["charred_fissure"]
@@ -256,18 +244,11 @@ def build_hearth_bed():
             center = v0.lerp(v1, u) + Vector((0, math.sin(u * math.pi) * 0.025, 0))
             for iseg in range(segs):
                 a = TAU * iseg / segs
-                # Bark ridges + deep glowing ember cracks on underside/sides
-                crack_wave = math.sin(a * 5.0 + u * 8.5 + phase) * math.cos(u * 11.0 - a * 2.0)
-                fissure = max(0.0, crack_wave - 0.36) / 0.64
-                r_here = rad * (1.0 + 0.07 * math.sin(a * 7.0 + phase) - 0.16 * fissure) * (0.92 + 0.10 * math.sin(u * 3.1))
-                pt = center + (n_ax * math.cos(a) + b_ax * math.sin(a)) * r_here
-                verts.append(pt)
-                under_heat = max(0.0, -math.sin(a) * 0.5 + 0.35) * (1.0 - abs(u - 0.5) * 1.1)
-                glow_t = min(1.0, fissure * 1.15 + under_heat * 0.35)
-                col = lerp_rgb(c_bark, c_fissure, min(1.0, glow_t * 1.25))
-                if fissure > 0.45:
-                    col = lerp_rgb(col, c_gold, (fissure - 0.45) * 1.1)
-                v_cols.append(col)
+                # Close, nearly parallel ridges leave a narrow charred grain along the split.
+                ridge = math.sin(7 * a + phase + 0.6 * math.sin(5.1 * u + phase))
+                radius = rad * (0.95 + 0.052 * ridge + 0.039 * math.sin(u * math.pi))
+                verts.append(center + (n_ax * math.cos(a) + b_ax * math.sin(a)) * radius)
+                v_cols.append(tuple(c * (0.86 + 0.33 * ridge) for c in c_bark))
 
         faces = []
         for ir in range(rings):
@@ -288,17 +269,37 @@ def build_hearth_bed():
             faces.append((c0_idx, jseg, iseg))
             faces.append((c1_idx, last + iseg, last + jseg))
         register_mesh(verts, faces, "charred_bark", mode="hearth_log", smooth=True, v_colors=v_cols)
-        # Split bark scales run the grain of each log, exposing hot seams between layers.
-        for row in range(0, 7, 2 if COMPACT else 1):
-            a = row * TAU / 7 + phase
-            outward = n_ax * math.cos(a) + b_ax * math.sin(a)
-            for i in range(0, 7, 2 if COMPACT else 1):
-                u = (i + 0.48 + 0.17 * (row % 2)) / 7
-                p = v0.lerp(v1, u) + outward * rad * 0.98
-                p.y += math.sin(u * math.pi) * 0.025
-                paint = "charred_fissure" if (i + 2 * row) % 8 == 0 else "charred_bark"
-                facet(p, (0.074, 0.023, 0.024), paint, "hearth_log",
-                      shade=rng.uniform(0.73, 1.24), rotation=(a, 0.08, rng.uniform(-0.15, 0.15)))
+        # Separate tapered slivers glow through cracks without lighting the entire log.
+        for iseg in range(segs // 4, segs, 2):
+            for start in range(0, rings - 1, 4):
+                ridge, faces, colors = [], [], []
+                for i in range(start, min(start + 5, rings + 1)):
+                    a = verts[i * segs + iseg]
+                    b = verts[i * segs + iseg + 1]
+                    width = .024 if i == start or i == start + 4 else rng.uniform(.048, .14)
+                    mid = rng.uniform(.14, .75)
+                    normal = (a - v0.lerp(v1, i / rings)).normalized()
+                    for side in (-1, 1):
+                        ridge.append(a.lerp(b, mid + side * width) + normal * .002)
+                        colors.append(lerp_rgb(c_fissure, c_gold, rng.random() ** 3 * .24))
+                    if i > start:
+                        k = len(ridge)
+                        faces.append((k-4, k-3, k-1, k-2))
+                register_mesh(ridge, faces, "charred_fissure", "hearth_coal", v_colors=colors)
+
+    # Narrow, turned growth rings around the cut faces of the front split logs.
+    if not COMPACT:
+        for p0, p1, rad, phase in log_specs[2:]:
+            a, b = Vector(p0), Vector(p1)
+            p, q = (a, b) if a.z > b.z else (b, a)
+            tangent = (p - q).normalized()
+            u = tangent.cross(Vector((0, 1, 0))).normalized()
+            v = tangent.cross(u)
+            for k in range(3):
+                angles = [TAU * j / 18 for j in range(18)]
+                line = [p + tangent * .002 + (u * math.cos(t) + v * math.sin(t))
+                        * rad * (.25 + .22 * k + .06 * math.sin(3*t + phase)) for t in angles]
+                pipe_sweep(line, .003, "hearth_copper", "hearth_log", sides=5, closed=True, shade=.42)
 
     # 3. 28 Faceted Incandescent Glowing Fire Coals (20-tri organic boulders with crevice ember glow)
     phi = (1.0 + math.sqrt(5.0)) * 0.5
@@ -451,428 +452,195 @@ def build_hearth_arch():
 
 
 # ==============================================================================
-# 2. ORGANIC FLAME TORSO, CORE & THREE-TONGUED FLAME CROWN
+# 2. Continuous fire surfaces. All dimensions below are in the ship's Y-up frame.
 # ==============================================================================
-def build_swirling_flame_shell(mesh_name, rx, ry, rz, flutes, twist, rings, segs, c_low, c_mid, c_high):
-    """High-subdivision smooth organic flame spirit body with upward-tapering swirling flame flutes."""
+def finish_flame(name, verts, faces, size, bottom, twist=0.0):
+    """Fit the sculpt after smoothing; encode height, spiral ridge and thickness in RGB."""
+    def fit(points):
+        bounds = [(min(axis), max(axis)) for axis in zip(*points)]
+        return [tuple((p[k] - a) * size[k] / (b - a) + (bottom if k == 1 else -size[k] / 2)
+                      for k, (a, b) in enumerate(bounds)) for p in points]
+
+    fitted, ridges = [], []
+    for x, y, z in fit(verts):
+        h = (y - bottom) / size[1]
+        a = math.atan2(z / size[2], x / size[0])
+        ridge = math.sin(7 * (a + twist * h) + 0.48 * math.sin(11 * h + a)) if twist else 0
+        bulge = 1 + (0.008 + 0.027 * h) * ridge * math.sin(math.pi * h)
+        fitted.append((x * bulge, y, z * bulge))
+        ridges.append(0.5 + 0.5 * ridge)
+    fitted = fit(fitted)
+    colors = [((y - bottom) / size[1], ridge, min(1.0, abs(z) * 2 / size[2]))
+              for (x, y, z), ridge in zip(fitted, ridges)]
+    obj = register_mesh(fitted, faces, "flame", mode="flame", v_colors=colors)
+    obj.data.shade_smooth()
+    obj.data.set_sharp_from_angle(angle=math.radians(52))
+    assert len(obj.data.vertices) - len(obj.data.edges) + len(obj.data.polygons) == 2, name
+    return bake_single_mesh(name, use_ao=False)
+
+
+def fuse_drop(name, blobs, resolution, target, size, bottom, side=1):
     reset_scene()
-    if COMPACT:
-        rings, segs = round(rings * 0.59), round(segs * 0.60)
-    verts = []
-    v_cols = []
-    col_lo = LINEAR_PALETTE[c_low]
-    col_md = LINEAR_PALETTE[c_mid]
-    col_hi = LINEAR_PALETTE[c_high]
-
-    # Bottom pole
-    verts.append((0.0, -ry * 0.54, 0.0))
-    v_cols.append(col_lo)
-
-    for ir in range(1, rings):
-        v = ir / rings  # 0 (hearth base) -> 1 (tapered crown tip)
-        phi = (v - 0.5) * math.pi
-        # Plump hearth-seated belly tapering into a sleek upward-licking teardrop flame peak
-        plump = math.sin(math.pi * pow(v, 0.72))
-        belly_swell = 1.0 + 0.22 * math.exp(-((v - 0.30) / 0.22) ** 2)
-        base_r = plump * belly_swell
-
-        # Vertical coordinate with upward-drawn flame tongue elongation
-        y_base = -ry * 0.54 + ry * (1.30 * pow(v, 0.88))
-        sway_z = -0.05 * pow(v, 1.8) + 0.04 * math.sin(v * math.pi)
-
-        for iseg in range(segs):
-            th = TAU * iseg / segs
-            swirl_th = th + twist * pow(v, 1.45)
-            # Smooth fluted flame ridges rising along the spirit's torso
-            flute_wave = 0.5 + 0.5 * math.cos(flutes * swirl_th)
-            secondary = 0.5 + 0.5 * math.sin((flutes - 2) * th - twist * v * 0.7)
-            ridge_amp = (0.07 + 0.11 * smoothstep_py(0.25, 0.88, v)) * (1.0 - smoothstep_py(0.86, 1.0, v))
-            r_mod = base_r * (1.0 + ridge_amp * (flute_wave - 0.45) + 0.04 * (secondary - 0.5))
-
-            # Subtle twin cheek fullness in front (+Z) & crown lick lift
-            frontness = max(0.0, math.cos(th))
-            cheek = 1.0 + 0.07 * frontness * math.exp(-((v - 0.38) / 0.18) ** 2)
-            crown_lift = 0.09 * ry * smoothstep_py(0.55, 0.96, v) * flute_wave
-
-            px = rx * r_mod * cheek * math.sin(th)
-            pz = rz * r_mod * cheek * math.cos(th) + sway_z
-            py = y_base + crown_lift
-            verts.append((px, py, pz))
-
-            t_col = min(1.0, v * 0.85 + flute_wave * 0.18)
-            if t_col < 0.5:
-                col = lerp_rgb(col_lo, col_md, t_col * 2.0)
-            else:
-                col = lerp_rgb(col_md, col_hi, (t_col - 0.5) * 2.0)
-            v_cols.append(col)
-
-    # Top tapered flame apex
-    verts.append((0.0, ry * 0.84, -0.04))
-    v_cols.append(col_hi)
-    top_pole = len(verts) - 1
-
-    faces = []
-    # Bottom cap fan
-    for iseg in range(segs):
-        jseg = (iseg + 1) % segs
-        faces.append((0, 1 + iseg, 1 + jseg))
-    # Smooth quad strips
-    for ir in range(rings - 2):
-        r0 = 1 + ir * segs
-        r1 = 1 + (ir + 1) * segs
-        for iseg in range(segs):
-            jseg = (iseg + 1) % segs
-            faces.append((r0 + iseg, r1 + iseg, r1 + jseg, r0 + jseg))
-    # Top cap fan
-    last_ring = 1 + (rings - 2) * segs
-    for iseg in range(segs):
-        jseg = (iseg + 1) % segs
-        faces.append((top_pole, last_ring + jseg, last_ring + iseg))
-
-    register_mesh(verts, faces, c_mid, mode="flame", smooth=True, v_colors=v_cols)
-    return bake_single_mesh(mesh_name)
-
-
-def smoothstep_py(e0, e1, x):
-    t = max(0.0, min(1.0, (x - e0) / max(1e-6, e1 - e0)))
-    return t * t * (3.0 - 2.0 * t)
-
-
-def add_flame_horn_tongue(spine_pts, radii_xz, c_base, c_tip, segs=18):
-    """Sculpt a sleek S-curved tapered flame horn/tongue with soft dorsal crest ridge."""
-    if COMPACT:
-        segs = max(5, (segs + 1) // 2)
-        if len(spine_pts) > 10:
-            take = [*range(0, len(spine_pts) - 1, 2), len(spine_pts) - 1]
-            spine_pts = [spine_pts[i] for i in take]
-            radii_xz = [radii_xz[i] for i in take]
-    pts = [Vector(p) for p in spine_pts]
-    n_pts = len(pts)
-    col_b = LINEAR_PALETTE[c_base]
-    col_t = LINEAR_PALETTE[c_tip]
-
-    tangents = []
-    for i in range(n_pts):
-        if i == 0:
-            d = pts[1] - pts[0]
-        elif i == n_pts - 1:
-            d = pts[-1] - pts[-2]
-        else:
-            d = pts[i + 1] - pts[i - 1]
-        tangents.append(d.normalized())
-
-    t0 = tangents[0]
-    ref = Vector((0, 0, 1)) if abs(t0.z) < 0.9 else Vector((1, 0, 0))
-    normal = ref.cross(t0).normalized()
-
-    verts = [pts[0] - t0 * (radii_xz[0][0] * 0.35)]
-    v_cols = [col_b]
-
-    for i in range(n_pts - 1):
-        pt, tan = pts[i], tangents[i]
-        if i > 0:
-            prev_t = tangents[i - 1]
-            axis = prev_t.cross(tan)
-            if axis.length > 1e-6:
-                angle = math.acos(max(-1.0, min(1.0, prev_t.dot(tan))))
-                normal = Quaternion(axis.normalized(), angle) @ normal
-            normal = (normal - tan * normal.dot(tan)).normalized()
-        binorm = tan.cross(normal).normalized()
-        rx, rz = radii_xz[i]
-        u = i / max(1, n_pts - 1)
-        for j in range(segs):
-            a = TAU * j / segs
-            # Teardrop flame cross-section (slightly sharper crest ridge along +binorm)
-            crest = 1.0 + 0.20 * max(0.0, math.sin(a)) * (1.0 - u * 0.5)
-            v_pos = pt + normal * (rx * math.cos(a)) + binorm * (rz * math.sin(a) * crest)
-            verts.append(v_pos)
-            v_cols.append(lerp_rgb(col_b, col_t, pow(u, 0.85)))
-
-    verts.append(pts[-1])
-    v_cols.append(col_t)
-    tip_idx = len(verts) - 1
-
-    faces = []
-    for j in range(segs):
-        k = (j + 1) % segs
-        faces.append((0, 1 + k, 1 + j))
-    for i in range(n_pts - 2):
-        r0 = 1 + i * segs
-        r1 = 1 + (i + 1) * segs
-        for j in range(segs):
-            k = (j + 1) % segs
-            faces.append((r0 + j, r0 + k, r1 + k, r1 + j))
-    last_r = 1 + (n_pts - 2) * segs
-    for j in range(segs):
-        k = (j + 1) % segs
-        faces.append((tip_idx, last_r + j, last_r + k))
-
-    register_mesh(verts, faces, c_base, mode="flame", smooth=True, v_colors=v_cols)
-
-
-def build_flame_crown():
-    """Three dynamic S-curved flame crown horns/plumes perched atop Gudu's head."""
-    reset_scene()
-    # Center sovereign flame crest
-    n_steps = 15
-    c_pts = []
-    c_rad = []
-    for i in range(n_steps):
-        u = i / (n_steps - 1)
-        x = 0.03 * math.sin(u * math.pi * 1.5)
-        y = -0.06 + u * 0.54
-        z = 0.05 * math.sin(u * math.pi) - 0.07 * pow(u, 2.2)
-        r = 0.21 * pow(1.0 - u, 0.78) * (1.0 + 0.16 * math.sin(u * math.pi))
-        c_pts.append((x, y, z))
-        c_rad.append((r, r * 0.78))
-    add_flame_horn_tongue(c_pts, c_rad, "mantle_gold", "crown_tip", segs=20)
-
-    # Twin flanking outward-flicking spirit flame horns + cute secondary ear wisps
-    for side in (-1, 1):
-        s_pts = []
-        s_rad = []
-        for i in range(n_steps):
-            u = i / (n_steps - 1)
-            x = side * (0.20 + 0.24 * pow(u, 0.85) - 0.05 * pow(u, 2.4))
-            y = -0.10 + u * 0.44
-            z = 0.03 * math.sin(u * math.pi) - 0.04 * u * u
-            r = 0.165 * pow(1.0 - u, 0.80) * (1.0 + 0.14 * math.sin(u * math.pi))
-            s_pts.append((x, y, z))
-            s_rad.append((r, r * 0.76))
-        add_flame_horn_tongue(s_pts, s_rad, "mantle_amber", "crown_tip", segs=16)
-
-        w_pts = []
-        w_rad = []
-        for i in range(10):
-            u = i / 9.0
-            x = side * (0.35 + 0.16 * pow(u, 0.9))
-            y = -0.16 + u * 0.25
-            z = -0.02 - 0.03 * u
-            r = 0.105 * pow(1.0 - u, 0.82)
-            w_pts.append((x, y, z))
-            w_rad.append((r, r * 0.75))
-        add_flame_horn_tongue(w_pts, w_rad, "mantle_vermilion", "crown_tip", segs=12)
-
-        # Swept flame feathers feather out from the two main horns in staggered tiers.
-        for tier in range(1 if COMPACT else 3):
-            for i in range(0, 5, 2 if COMPACT else 1):
-                u = i * 0.13
-                x = side * (0.13 + u * 0.31)
-                y = -0.10 + u * 0.34 - tier * 0.035
-                z = 0.10 - tier * 0.095
-                l = 0.27 - i * 0.021 - tier * 0.025
-                points = [(x + side * l * math.sin(t * 1.06) * 0.61,
-                           y + l * t, z - l * 0.23 * t * t) for t in (0, 0.26, 0.54, 0.78, 1)]
-                radii = [(r * (1 - 0.13 * tier), r * 0.54) for r in (0.047, 0.039, 0.027, 0.016, 0)]
-                add_flame_horn_tongue(points, radii, "mantle_vermilion", "mantle_gold", segs=7)
-
-    return bake_single_mesh("flameCrown")
-
-
-# ==============================================================================
-# 3. OBSIDIAN EYE FRAME + BROW RIDGE & ROSE-CUT AMBER CRYSTAL IRIS
-# ==============================================================================
-def build_eye_frame():
-    """Sculpted obsidian eye socket torus + arched flame-brow ridge (canonical +X right-eye orientation)."""
-    reset_scene()
-    rings = 28
-    tube_segs = 12
-    rx, ry = 0.118, 0.144
-    verts = []
-    v_cols = []
-    c_deep = LINEAR_PALETTE["obsidian_deep"]
-    c_rim = LINEAR_PALETTE["obsidian_rim"]
-
-    for ir in range(rings):
-        th = TAU * ir / rings
-        cx = rx * math.cos(th)
-        cy = ry * math.sin(th)
-        cz = -0.012 * (cx * cx * 18.0)
-        # Outward radial & tangent vectors on ellipse
-        tx, ty = -rx * math.sin(th), ry * math.cos(th)
-        t_len = max(1e-6, math.hypot(tx, ty))
-        tan = Vector((tx / t_len, ty / t_len, 0.0))
-        out_n = Vector((math.cos(th), math.sin(th), 0.18)).normalized()
-        fwd_n = tan.cross(out_n).normalized()
-        if fwd_n.z < 0:
-            fwd_n.negate()
-
-        # Slightly thicker upper eyelid arch for expressive cartoon warmth
-        lid_thick = 0.030 * (1.0 + 0.28 * max(0.0, math.sin(th)))
-        for it in range(tube_segs):
-            a = TAU * it / tube_segs
-            pt = Vector((cx, cy, cz)) + out_n * (math.cos(a) * lid_thick) + fwd_n * (math.sin(a) * lid_thick * 1.25)
-            verts.append(pt)
-            rim_k = max(0.0, math.sin(a) * 0.5 + 0.5) * max(0.0, math.sin(th) * 0.4 + 0.6)
-            v_cols.append(lerp_rgb(c_deep, c_rim, rim_k * 0.65))
-
-    faces = []
-    for ir in range(rings):
-        jr = (ir + 1) % rings
-        r0, r1 = ir * tube_segs, jr * tube_segs
-        for it in range(tube_segs):
-            jt = (it + 1) % tube_segs
-            faces.append((r0 + it, r1 + it, r1 + jt, r0 + jt))
-
-    # Recessed dark obsidian backplate behind the crystal iris so no flame bleed leaks through socket
-    back_start = len(verts)
-    verts.append((0.0, 0.0, -0.022))
-    v_cols.append(c_deep)
-    for ir in range(rings):
-        th = TAU * ir / rings
-        verts.append((rx * 0.92 * math.cos(th), ry * 0.92 * math.sin(th), -0.020))
-        v_cols.append(c_deep)
-    for ir in range(rings):
-        jr = (ir + 1) % rings
-        faces.append((back_start, back_start + 1 + ir, back_start + 1 + jr))
-
-    register_mesh(verts, faces, "obsidian_deep", mode="obsidian", smooth=True, v_colors=v_cols)
-
-    # Expressive arched flame-brow ridge floating gracefully above the obsidian socket
-    brow_pts = []
-    brow_r = []
-    for ib in range(11):
-        u = ib / 10.0
-        bx = -0.13 + u * 0.28
-        by = 0.195 + 0.048 * math.sin(u * math.pi) - 0.015 * u
-        bz = 0.026 + 0.014 * math.sin(u * math.pi)
-        r = 0.032 * math.sin(math.pi * (0.12 + 0.76 * u))
-        brow_pts.append((bx, by, bz))
-        brow_r.append((r, r * 0.72))
-    add_flame_horn_tongue(brow_pts, brow_r, "obsidian_rim", "mantle_vermilion", segs=10)
-
-    return bake_single_mesh("eyeFrame")
-
-
-def build_crystal_iris():
-    """Multi-faceted brilliant rose-cut amber gemstone iris (crisp flat gem facets)."""
-    reset_scene()
-    n_seg = 16
-    rx, ry = 0.092, 0.118
-    c_deep = LINEAR_PALETTE["amber_deep"]
-    c_bright = LINEAR_PALETTE["amber_bright"]
-    c_gleam = LINEAR_PALETTE["citrine_gleam"]
-
-    verts = []
-    v_cols = []
-    # Ring 0: outer girdle (z = 0.0)
-    for i in range(n_seg):
-        a = TAU * i / n_seg
-        verts.append((rx * math.cos(a), ry * math.sin(a), 0.0))
-        v_cols.append(c_deep)
-    # Ring 1: mid star-facet crown shoulder (8 vertices, z = 0.028)
-    for i in range(8):
-        a = TAU * (i + 0.5) / 8
-        verts.append((rx * 0.62 * math.cos(a), ry * 0.62 * math.sin(a), 0.028))
-        v_cols.append(c_bright)
-    # Ring 2: inner octagon table rim (8 vertices, z = 0.046)
-    for i in range(8):
-        a = TAU * i / 8
-        verts.append((rx * 0.30 * math.cos(a), ry * 0.32 * math.sin(a), 0.046))
-        v_cols.append(c_gleam)
-    # Crown apex & rear pavilion apex
-    crown_c = len(verts)
-    verts.append((0.0, 0.0, 0.052))
-    v_cols.append(c_gleam)
-    pav_c = len(verts)
-    verts.append((0.0, 0.0, -0.028))
-    v_cols.append(c_deep)
-
-    faces = []
-    for i in range(8):
-        g0 = (2 * i) % n_seg
-        g1 = (2 * i + 1) % n_seg
-        g2 = (2 * i + 2) % n_seg
-        s0 = n_seg + i
-        s_prev = n_seg + ((i - 1) % 8)
-        t0 = n_seg + 8 + i
-        t1 = n_seg + 8 + ((i + 1) % 8)
-
-        # Upper girdle & star facets
-        faces.append((g0, g1, s0))
-        faces.append((g1, g2, s0))
-        faces.append((g0, s0, t0))
-        faces.append((g0, t0, s_prev))
-        faces.append((s0, t1, t0))
-        faces.append((crown_c, t0, t1))
-
-    for i in range(n_seg):
-        j = (i + 1) % n_seg
-        faces.append((pav_c, j, i))
-
-    faces = orient_convex_faces(verts, faces)
-    register_mesh(verts, faces, "amber_bright", mode="crystal", smooth=False, v_colors=v_cols)
-    return bake_single_mesh("crystalIris")
-
-
-# ==============================================================================
-# 4. PAIR OF EXPRESSIVE TEARDROP FLAME HANDS (leftHand & rightHand)
-# ==============================================================================
-def build_flame_hand(mesh_name, side):
-    """Organic palm and five separately tapered fingers around the wrist pivot."""
-    reset_scene()
-    mball = bpy.data.metaballs.new(f"HandMeta_{mesh_name}")
-    mball.resolution = 0.043 if COMPACT else 0.028
-    mball.threshold = 0.6
-
-    elements = [
-        (0.0, 0.02, 0.0, 0.078),
-        (0.0, 0.11, 0.015, 0.105),
-        (side * 0.012, 0.164, 0.022, 0.079),
-    ]
-    for ex, ey, ez, er in elements:
-        el = mball.elements.new(type="BALL")
-        el.co = (ex, ey, ez)
-        el.radius = er
-        el.stiffness = 2.1
-
-    mobj = bpy.data.objects.new(f"HandObj_{mesh_name}", mball)
-    COLLECTION.objects.link(mobj)
+    field = bpy.data.metaballs.new(name)
+    field.resolution = resolution
+    field.threshold = 0.62
+    for x, y, z, rx, ry, rz, tilt in blobs:
+        ball = field.elements.new(type='ELLIPSOID')
+        ball.co = (side * x, y, z)
+        ball.radius = 1
+        ball.stiffness = 2.05
+        ball.size_x, ball.size_y, ball.size_z = rx * 1.76, ry * 1.76, rz * 1.76
+        ball.rotation = Quaternion((0, 0, 1), side * tilt)
+    implicit = bpy.data.objects.new(name, field)
+    COLLECTION.objects.link(implicit)
     deps = bpy.context.evaluated_depsgraph_get()
-    eval_obj = mobj.evaluated_get(deps)
-    raw_mesh = bpy.data.meshes.new_from_object(eval_obj)
+    cage = bpy.data.meshes.new_from_object(implicit.evaluated_get(deps))
+    obj = bpy.data.objects.new(name + "_skin", cage)
+    COLLECTION.objects.link(obj)
+    # Relax the isosurface and preserve its thin inter-finger valleys before subdivision.
+    relax = obj.modifiers.new("Relax", "SMOOTH")
+    relax.factor, relax.iterations = 0.55, 4
+    cage.calc_loop_triangles()
+    obj.modifiers.new("Cage", "DECIMATE").ratio = min(1.0, target * 0.36 / len(cage.loop_triangles))
+    sub = obj.modifiers.new("Sculpt", "SUBSURF")
+    sub.subdivision_type = "CATMULL_CLARK"
+    sub.levels = sub.render_levels = 2
+    deps.update()
+    smooth = obj.evaluated_get(deps).data
+    smooth.calc_loop_triangles()
+    budget = round(target * 0.32) if COMPACT else target
+    obj.modifiers.new("Silhouette", "DECIMATE").ratio = min(1.0, budget / len(smooth.loop_triangles))
+    deps.update()
+    skin = obj.evaluated_get(deps).data
+    pts = [v.co.copy() for v in skin.vertices]
+    faces = [tuple(f.vertices) for f in skin.polygons]
+    if name == "flameMantle":
+        for p in pts:
+            # Stretch the four side tongues and split the centreline into a wind-swept S.
+            h = max(0, (p.y - 0.22) / 0.59)
+            p.x += 0.052 * h * math.sin(8.7 * h)
+            p.y += 0.125 * h ** 3
+    return finish_flame(name, pts, faces, size, bottom, 1.18 if name == "flameMantle" else 0)
 
-    c_low = LINEAR_PALETTE["mantle_vermilion"]
-    c_mid = LINEAR_PALETTE["mantle_amber"]
-    c_hi = LINEAR_PALETTE["core_gold"]
 
-    verts = []
-    v_cols = []
-    for v in raw_mesh.vertices:
-        p = v.co.copy()
-        # Flatten palm slightly in Z and draw upper finger tips into graceful tapered flame licks
-        h = max(0.0, min(1.0, (p.y + 0.04) / 0.38))
-        p.z *= 0.72
-        if h > 0.52:
-            tip_k = (h - 0.52) / 0.48
-            p.y += 0.055 * (tip_k ** 1.5)
-            p.z -= 0.025 * (tip_k ** 1.8)
-            p.x *= (1.0 - 0.22 * (tip_k ** 1.6))
-        verts.append((p.x, p.y, p.z))
-        col = lerp_rgb(c_low, c_mid, min(1.0, h * 1.4))
-        if h > 0.45:
-            col = lerp_rgb(col, c_hi, (h - 0.45) / 0.55)
-        v_cols.append(col)
+def build_mantle():
+    # Belly and shoulders, bent central plume, four offset tips, two low ear flicks.
+    blobs = [
+        (0, -0.035, 0, .437, .332, .375, 0),
+        (-.015, .110, .01, .385, .305, .326, -.04),
+        (-.225, .053, -.015, .194, .195, .235, -.10),
+        (.228, .026, .012, .194, .212, .207, .18),
+        (.017, .242, -.024, .305, .249, .247, .13),
+        (-.025, .401, -.020, .174, .214, .169, .14),
+        (-.025, .553, -.014, .102, .147, .098, -.31),
+        (.022, .662, -.008, .053, .101, .064, -.23),
+        (.020, .749, .002, .025, .062, .026, .37),
+        (-.258, .284, .032, .109, .208, .139, -.13),
+        (-.250, .473, .025, .056, .147, .074, .12),
+        (-.291, .591, .032, .026, .089, .035, .37),
+        (.249, .273, .012, .107, .184, .119, .01),
+        (.275, .416, .021, .064, .127, .064, -.39),
+        (.317, .527, .028, .024, .077, .035, .10),
+        (-.084, .337, -.181, .079, .163, .061, -.25),
+        (.110, .330, .188, .077, .151, .058, -.32),
+        (-.395, .203, -.024, .043, .176, .066, .28),
+        (.404, .182, -.009, .045, .141, .070, -.36),
+    ]
+    return fuse_drop("flameMantle", blobs, .022, 4860, (.92, 1.16, .76), -.36)
 
-    faces = [tuple(poly.vertices) for poly in raw_mesh.polygons]
-    COLLECTION.objects.unlink(mobj)
-    bpy.data.objects.remove(mobj)
-    bpy.data.metaballs.remove(mball)
-    bpy.data.meshes.remove(raw_mesh)
 
-    register_mesh(verts, faces, "mantle_amber", mode="flame", smooth=True, v_colors=v_cols)
-    for root_x, root_y, tip_x, tip_y in (
-        (-0.059, 0.117, -0.150, 0.212),
-        (-0.052, 0.174, -0.077, 0.320),
-        (-0.016, 0.188, -0.020, 0.353),
-        (0.024, 0.177, 0.051, 0.326),
-        (0.055, 0.153, 0.112, 0.270),
-    ):
-        pts = [(side * (root_x + (tip_x - root_x) * u), root_y + (tip_y - root_y) * u,
-                0.016 + 0.032 * math.sin(u * math.pi * 0.5)) for u in (0, 0.22, 0.52, 0.78, 1)]
-        add_flame_horn_tongue(pts, [(r, r * 0.77) for r in (0.032, 0.026, 0.020, 0.013, 0)],
-                              "mantle_amber", "core_gold", segs=8)
-    return bake_single_mesh(mesh_name)
+def build_hand(name, side):
+    # Work at 2x scale to resolve the small valleys between three curled tips and thumb.
+    blobs = [
+        (0, -.092, 0, .091, .105, .078, 0),
+        (0, .007, 0, .120, .104, .088, .04),
+        (-.116, .025, .040, .047, .084, .044, .68),
+    ]
+    for x, h, lean in [(-.078, .207, .19), (.002, .242, -.05), (.082, .186, -.28)]:
+        blobs.append((x, .090, 0, .041, .089, .052, lean))
+        blobs.append((x - .062 * lean, h - .059, .019, .032, .070, .035, lean * 0.8))
+        blobs.append((x - .100 * lean, h - .012, .044, .024, .041, .024, -.12))
+    return fuse_drop(name, blobs, .020, 710, (.15, .24, .099), -.098, side)
+
+
+def build_inner(name, rows, segments, size, bottom):
+    reset_scene()
+    if COMPACT:
+        rows, segments = round(rows * .55), round(segments * .55)
+    pts, faces = [], []
+    for i in range(rows + 2):
+        t = i * math.pi / (rows + 1)
+        h = (1 - math.cos(t)) / 2
+        for j in range(1 if i in (0, rows + 1) else segments):
+            a = TAU * j / segments
+            x, z = math.sin(t) * math.cos(a), math.sin(t) * math.sin(a)
+            if name == "flameHeart":
+                notch = .21 * h ** 3 * math.exp(-((x / .28) ** 2))
+                pt = (x * (.50 + h), h - notch, z * (.62 + .5 * h))
+            else:
+                r = 1.25 - 1.05 * h
+                split = (0.86 * x * x * h ** 3 if name == "flameCore" else 0)
+                pt = (r * x + (.11 if name == 'flameCore' else .24) * h * math.sin(7 * h), h + split, z * r)
+            pts.append(pt)
+    for j in range(segments):
+        a, b = 1 + j, 1 + (j + 1) % segments
+        faces.append((0, a, b))
+        for _ in range(rows - 1):
+            faces.append((a, a + segments, b + segments, b))
+            a, b = a + segments, b + segments
+        faces.append((a, len(pts) - 1, b))
+    return finish_flame(name, pts, faces, size, bottom, -1.05 if name == "flameCore" else 0)
+
+
+def build_eye(name):
+    reset_scene()
+    if name in ("eyeLiner", "happyEyeArc"):
+        loop = name == "eyeLiner"
+        # A convex ink stroke. Only the visible half is needed against the flame.
+        steps = 36 if loop else 20
+        pts, faces = [], []
+        for i in range(steps if loop else steps + 1):
+            t = i / steps
+            a = (TAU if loop else math.pi) * t
+            width = .007 if loop else .014 * (.12 + .88 * math.sin(a) ** .42)
+            for k in (-1, 0, 1):
+                w = k * width
+                if loop:
+                    pts.append(((.134 + w) * math.cos(a), (.148 + w) * math.sin(a), .004 + .002 * (1-k*k)))
+                else:
+                    pts.append(((.102 + w) * math.cos(a), (.060 + w) * math.sin(a) - .020, .028 + .004 * (1-k*k)))
+        for i in range(steps):
+            for k in range(2):
+                j, q = i * 3 + k, ((i + 1) * 3 + k) % len(pts)
+                faces.append((j, j + 1, q + 1, q))
+        register_mesh(pts, faces, "flame", "flame")
+    else:
+        # Front hemisphere. Keep the lid spherical in hinge space; the parent fits it to the eye.
+        lid = name == "upperEyelid"
+        rows, steps = (16, 8) if lid else (28, 10)
+        pts = [(1., 0., 0.)]
+        faces = []
+        for i in range(1, rows):
+            t = math.pi * i / rows
+            for j in range(steps + 1):
+                a = math.pi * (j / steps - .5)
+                pts.append((math.cos(t), math.sin(t) * math.sin(a), math.sin(t) * math.cos(a)))
+        pts.append((-1., 0., 0.))
+        for j in range(steps):
+            a, b = 1 + j, 2 + j
+            faces.append((0, b, a))
+            for _ in range(rows - 2):
+                c, d = a + steps + 1, b + steps + 1
+                faces.append((a, b, d, c))
+                a, b = c, d
+            faces.append((a, b, len(pts) - 1))
+        if not lid:
+            pts = [(x * .132, y * .146, z * .042) for x, y, z in pts]
+        register_mesh(pts, faces, "flame", "flame")
+    for obj, *_ in parts:
+        obj.data.shade_smooth()
+        obj.data.set_sharp_from_angle(angle=math.radians(52))
+    return bake_single_mesh(name, use_ao=False)
 
 
 # ==============================================================================
@@ -969,7 +737,7 @@ def build_cloud_puff_b():
 # BVH AO BAKING & <3h3b3B BINARY PACKING (POSITION_SCALE = 2048)
 # ==============================================================================
 FORBIDDEN = re.compile("|".join((
-    r"AK" + r"IA[0-9A-Z]{16}", r"s" + r"k-[A-Za-z0-9]{20,}", "gh" + "p_",
+    "AK" + "IA", "AI" + "za", "s" + "k-", "gh" + "p_", "github" + "_pat_", "/Use" + "rs/",
     "ho" + "wl", "ghi" + "bli", "calci" + "fer", "miya" + "zaki", "ma" + "rio", "ninten" + "do",
 )), re.IGNORECASE)
 
@@ -1068,6 +836,7 @@ def bake_single_mesh(mesh_name, use_ao=True, ray_limit=0.55):
         curvature = [min(1.0, max(0.0, 1.0 - n.length / max(1, count)) * 2.4)
                      for n, count in zip(normals, counts)]
 
+        smooth_colors = {}
         for tri in mesh.loop_triangles:
             corners = []
             for loop_idx in tri.loops:
@@ -1076,7 +845,13 @@ def bake_single_mesh(mesh_name, use_ao=True, ray_limit=0.55):
                 cn = mesh.corner_normals[loop_idx].vector
                 n = (n_mat @ cn).normalized()
                 r, g, b = v_colors[vi] if (v_colors is not None and vi < len(v_colors)) else base_rgb
-                ao = sample_ao(p, n) if use_ao else 1.0
+                if mode == "portrait":
+                    if vi not in smooth_colors:
+                        vn = (n_mat @ mesh.vertices[vi].normal).normalized()
+                        smooth_colors[vi] = max(0.58, sample_ao(p, vn))
+                    ao = smooth_colors[vi]
+                else:
+                    ao = sample_ao(p, n) if use_ao and mode != "catchlight" else 1.0
                 wear = curvature[vi] * (0.32 + 0.68 * ao)
                 grain = math.sin(p.x * 77 + p.z * 53) * math.cos(p.y * 59 + p.x * 22)
                 streak = (1 - abs(n.y)) * max(0.0, math.sin(p.x * 44 + p.z * 51))
@@ -1098,11 +873,14 @@ def bake_single_mesh(mesh_name, use_ao=True, ray_limit=0.55):
                 if mode == "hearth_coal":
                     # Preserve incandescent coal glow in crevices while keeping subtle facet contrast
                     factor = (0.67 + 0.30 * (1.0 - ao) + wear * 0.14 + grain * 0.065) * shade
+                elif mode == "hearth_log":
+                    # Corona from a few bright cracks, dark wood grain across the exposed face.
+                    factor = shade * (0.67 + 0.26 * grain + 0.07 * wear) * ao
                 elif mode == "cloud":
                     # Store soft crevice AO in RGB so castle.js cloud shader has deep pillowy folds!
                     factor = (0.48 + 0.52 * ao) * shade
-                elif mode in ("flame", "obsidian", "crystal"):
-                    factor = min(1.0, ao + wear * 0.085) * shade
+                elif mode in ("flame", "catchlight"):
+                    factor = 1.0
                 elif mode == "hearth_iron":
                     # Subtle warm under-glow reflection from coals onto iron grate
                     ember_bounce = max(0.0, 1.0 - abs(p.x) * 1.1) * max(0.0, 0.5 - n.y * 0.5) * 0.22
@@ -1133,7 +911,7 @@ def bake_single_mesh(mesh_name, use_ao=True, ray_limit=0.55):
         src.to_mesh_clear()
 
     vertices = sorted({vertex for face in triangles for vertex in face})
-    assert len(vertices) < 62000, f"{mesh_name} exceeded batch vertex limit: {len(vertices)}"
+    assert len(vertices) <= 60000, f"{mesh_name} exceeded batch vertex limit: {len(vertices)}"
     lookup = {vertex: idx for idx, vertex in enumerate(vertices)}
     indices = [lookup[vertex] for face in sorted(triangles) for vertex in face]
     raw_vertices = b"".join(vertices)
@@ -1144,6 +922,9 @@ def bake_single_mesh(mesh_name, use_ao=True, ray_limit=0.55):
     assert len(recovered) == len(raw_vertices)
     assert all(a == b or (i % 12 == 11 and abs(a - b) == 1) for i, (a, b) in enumerate(zip(recovered, raw_vertices)))
     assert checked_payload(i_b64) == raw_indices
+    if mesh_name.startswith(("navigator", "flame", "eye", "upperEyelid", "happyEyeArc", "leftHand", "rightHand")):
+        positions = {v[:6] for v in vertices}
+        assert len(vertices) < 1.15 * len(positions), mesh_name
     print(f"{mesh_name:18s}: {len(parts):4d} parts | {len(vertices):5d} verts | {len(triangles):5d} tris | "
           f"{len(ao_cache):5d} AO samples ({time.perf_counter() - t_s:.2f}s)", flush=True)
     return (v_b64, i_b64), len(vertices), len(triangles), len(parts)
@@ -1187,25 +968,13 @@ def main():
     jobs = [
         ("hearthBed", build_hearth_bed),
         ("hearthArch", build_hearth_arch),
-        (
-            "flameCore",
-            lambda: build_swirling_flame_shell(
-                "flameCore", rx=0.43, ry=0.56, rz=0.32, flutes=5, twist=-1.05, rings=22, segs=32,
-                c_low="mantle_gold", c_mid="core_gold", c_high="core_white",
-            ),
-        ),
-        (
-            "flameMantle",
-            lambda: build_swirling_flame_shell(
-                "flameMantle", rx=0.76, ry=0.86, rz=0.54, flutes=7, twist=1.18, rings=28, segs=42,
-                c_low="mantle_vermilion", c_mid="mantle_amber", c_high="mantle_gold",
-            ),
-        ),
-        ("flameCrown", build_flame_crown),
-        ("eyeFrame", build_eye_frame),
-        ("crystalIris", build_crystal_iris),
-        ("leftHand", lambda: build_flame_hand("leftHand", side=-1)),
-        ("rightHand", lambda: build_flame_hand("rightHand", side=1)),
+        ("flameMantle", build_mantle),
+        ("flameCore", lambda: build_inner("flameCore", 36, 48, (.68, .86, .56), -.32)),
+        ("flameHeart", lambda: build_inner("flameHeart", 24, 36, (.42, .48, .36), -.30)),
+        ("flameWisp", lambda: build_inner("flameWisp", 14, 16, (.075, .22, .066), 0)),
+        ("leftHand", lambda: build_hand("leftHand", -1)),
+        ("rightHand", lambda: build_hand("rightHand", 1)),
+        *((key, lambda key=key: build_eye(key)) for key in ("eyeSclera", "eyeLiner", "upperEyelid", "happyEyeArc")),
         ("cloudPuffA", build_cloud_puff_a),
         ("cloudPuffB", build_cloud_puff_b),
     ]
@@ -1219,13 +988,14 @@ def main():
             COMPACT = False
 
     compact = [(key + "Compact", lambda fn=fn: compact_bake(fn)) for key, fn in jobs
-               if key not in ("eyeFrame", "crystalIris", "cloudPuffA", "cloudPuffB")]
+               if key.startswith(("hearth", "flame")) or key.endswith("Hand")]
     stats = export_assets(jobs + compact, "gudu-flame-glb.js", "guduMeshes", "gen-gudu-flame-glb.py", {
         "Hearth and Gudu": [key for key, _ in jobs if not key.startswith("cloud")],
         "Steam prototypes": ["cloudPuffA", "cloudPuffB"],
         "Compact hearth and Gudu": [key for key, _ in compact],
     })
-    assert sum(stats[key][2] for key, _ in jobs if not key.startswith("cloud")) >= 650
+    assert 4600 <= stats["flameMantle"][1] <= 5100
+    assert all(stats[k][2] == 1 for k, _ in jobs if not k.startswith(("cloud", "hearth")))
     assert all(0 < stats[key][1] < stats[key.removesuffix("Compact")][1] for key, _ in compact)
 
 

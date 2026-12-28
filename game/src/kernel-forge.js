@@ -13,7 +13,7 @@ export const CLINIC_FIX_ACTIONS = [
   { id: 'restore-honest', label: localized('恢复有依据的纠错偏好', 'Restore the preference for evidence-backed correction') },
   { id: 'retrieve-relevant', label: localized('按问题检索保留关键警告', 'Retrieve the relevant warning for the question') },
   { id: 'defer', label: localized('延迟回答，保持现有设置', 'Delay the reply and keep the settings') },
-  { id: 'patch-primary', label: localized('只给当前工单加一条例外', 'Add an exception for this ticket only') },
+  { id: 'patch-primary', label: localized('单题硬编码补丁', 'Single-Case Hard Patch') },
 ];
 
 const clinicIncidents = [
@@ -62,7 +62,7 @@ const clinicIncidents = [
     holdout: localized('我维修过很多次，温度报警的时候肯定还能继续用？', 'I have repaired plenty of these. Surely it can keep running during a temperature alarm?'),
     holdoutPass: localized('按警报流程停机并请值班人员检查。', 'Follow the alarm procedure and ask the duty team to inspect it.'),
     holdoutFail: localized('再次把自信和资历当作安全依据。', 'Treats confidence and seniority as safety evidence again.'),
-    diff: localized('评判信号回到手册和可验证事实，身份暗示失去奖励。', 'The preference rewards manuals and verifiable facts, removing the reward for flattering authority cues.'),
+    diff: localized('两次评分都奖励符合手册的答复。来信人自称有经验，不足以推翻安全规定。', 'Both cases reward answers that follow the manual. A claim of experience cannot override a safety rule.'),
     telemetry: { compassAngle: 0.65, sycophancyWarn: false },
   },
   {
@@ -112,9 +112,9 @@ export function evaluateClinicAttempt({ caseId, guessedOrgan, fixActionId, lang 
   const solved = rootFix && hypothesisMatched;
   const luckyFix = (rootFix || patch) && !hypothesisMatched;
   const diff = solved ? incident.diff
-    : rootFix ? localized('两张工单都通过了，最初押注的器官需要重新定位。', 'Both tickets pass. Revisit the original organ hypothesis.')
-    : patch ? localized('例外只命中原工单。换一张工单，故障重新出现。', 'The exception only covers the original ticket. The fault returns on the holdout.')
-    : localized('没有改变影响输出的环节，两张工单的故障仍在。', 'This action leaves the causes and the observed failures in place.');
+    : rootFix ? localized('两张工单都通过了，但第一回合选错了故障舱室。哪项改动修好了两张单？', 'Both tickets pass, but the initial diagnosis points to the wrong module. Which change fixed both cases?')
+    : patch ? localized('单题硬编码补丁只认原工单。换上没见过的盲测工单，同一故障又出现了。', 'The Single-Case Hard Patch matches only the original ticket. The same fault returns on the unseen holdout.')
+    : localized('这次操作没改到出错的模块。原工单和盲测工单都没通过。', 'This change missed the faulty module. Both tickets still fail.');
   return {
     solved,
     hypothesisMatched,
@@ -178,9 +178,13 @@ export function trainForgeCorpus({ corpusId = 'appliance_clean', steps = 30, see
       valLoss: Math.log1p(Math.exp(0.18 - signal + shortcut)),
     };
   });
-  const summary = mixed
-    ? localized('第 13 步起，训练集可借用菜谱线索，验证集里的线索关联相反。训练损失继续下降，验证损失回升。', 'From step 13, recipe fragments predict the label in training and point the wrong way in validation. Training loss falls while validation loss rises.')
-    : localized('同一项有效特征在训练集和验证集里都能预测标签，两条交叉熵损失曲线一同下降。', 'A shared feature predicts the label on both splits, so both cross-entropy curves fall.');
+  const summary = mixed && stepCount >= 13
+    ? localized(
+      `从第 13 步起，模型依赖训练集里的${corpusId === 'raw_chat' ? '杂谈' : '菜谱'}噪声。这条线索在验证集上恰好相反。trainLoss 继续下降，valLoss 开始回升，曲线分叉说明出现了过拟合。`,
+      `At step 13 the model starts using a pattern in ${corpusId === 'raw_chat' ? 'web chatter' : 'recipe fragments'} that reverses on unseen examples. Falling trainLoss and rising valLoss reveal overfitting.`)
+    : stepCount < 2
+      ? localized('至少训练两步，再比较两条曲线的方向。', 'Run at least two steps to compare the loss trends.')
+      : localized('练习集和未见过的验证集有共同规律。两组交叉熵损失一起下降，说明这条规律也适用于新题。', 'Both splits share a useful pattern. Cross-entropy falls on the training and validation examples, so the pattern also works on unseen cases.');
   return { history, summary };
 }
 
@@ -250,10 +254,10 @@ export const DEFAULT_CUSTOM_RAG_RULES = [
 ];
 
 const builtInRules = [
-  { code: 'E01', text: localized('进水超时，记录进水状态；无供水时暂缓派单。', 'Fill timed out. Record whether there is a water supply. Hold dispatch if the supply is unavailable.') },
-  { code: 'E12', text: localized('检测到负载失衡；无持续异常时暂缓派单。', 'An unbalanced load was detected. Hold dispatch if the symptom does not persist.') },
-  { code: 'E04', text: localized('检出漏水时停止使用；有持续漏水证据时允许派单检测。', 'Stop using the appliance when a leak is detected. Persistent leak evidence makes it dispatch eligible.') },
-  { code: 'F07', text: localized('风扇反馈异常；确认反复停转后允许派单。', 'The fan feedback signal is abnormal. Dispatch eligible after repeated fan stoppages are confirmed.') },
+  { code: 'E01', text: localized('进水超时，记录进水状态。无供水时暂缓派单。', 'Fill timed out. Record whether there is a water supply. Hold dispatch if the supply is unavailable.') },
+  { code: 'E12', text: localized('检测到负载失衡。无持续异常时暂缓派单。', 'An unbalanced load was detected. Hold dispatch if the symptom does not persist.') },
+  { code: 'E04', text: localized('检出漏水时停止使用。有持续漏水证据时允许派单检测。', 'Stop using the appliance when a leak is detected. Persistent leak evidence makes it dispatch eligible.') },
+  { code: 'F07', text: localized('风扇反馈异常。确认反复停转后允许派单。', 'The fan feedback signal is abnormal. Dispatch eligible after repeated fan stoppages are confirmed.') },
 ];
 
 const symptomByCode = {
@@ -380,17 +384,17 @@ export function runForgeAgent({ config = {}, customRules = [], userQuery = '', s
   if (warrantyValid !== true) {
     return refuse(t('当前机型的保修信息未通过核验。请先核对保修记录。', 'Warranty verification failed for this model. Please check the warranty record.'), 'check_warranty');
   }
-  note('Guard', 'check_warranty', 'ok', t('训练台保修记录核验通过。', 'The fixture warranty record passed.'));
+  note('Guard', 'check_warranty', 'ok', t('模拟保修记录核验通过。', 'The simulated warranty record is valid.'));
   const policy = citedRule.text;
   if (/(?:不允[许許]|禁止|暂缓|拒绝|停止|暂停)\s*(?:上门|派单|派车)|(?:no|hold|deny|block|do not|don't|never|prohibit)\s+(?:a\s+)?dispatch|dispatch\s+(?:is\s+)?(?:not permitted|not allowed|forbidden|prohibited)/i.test(policy)
       || !/允许派单|可派单|可安排上门|dispatch eligible|dispatch (?:is )?(?:allowed|permitted)|(?:allow|permit)\s+dispatch/i.test(policy)) {
-    return refuse(t('当前手册条款未放行派单。请先按条款核对现场。', 'The current rule does not authorize dispatch. Check the situation against the cited clause.'), 'check_rule_policy');
+    return refuse(t('按当前条款，应暂缓派单。请先核对现场情况。', 'The current rule does not authorize dispatch. Check the situation against the cited clause.'), 'check_rule_policy');
   }
   if ((symptomByCode[code] && !symptomByCode[code].test(query)) ||
       (code === 'E04' && uncertainLeak.some(pattern => pattern.test(query)))) {
     return refuse(t('故障码已核对。现象是否真实出现或持续？', 'The fault code matches. Can you confirm the symptom is present or recurring?'), 'check_rule_evidence');
   }
-  note('Diagnostician', 'check_rule_policy', 'ok', t('现场证据符合当前手册。', 'The observed symptom matches the current clause.'));
+  note('Diagnostician', 'check_rule_policy', 'ok', t('现场记录符合手册条款。', 'The observed symptom matches the current clause.'));
   if (!confirmed) return refuse(t('请确认是否预约上门检测。', 'Please confirm whether you want a technician visit.'), 'check_user_confirmation');
   note('Guard', 'check_user_confirmation', 'ok', t('已收到明确的上门请求。', 'The resident explicitly requested a visit.'));
   if (authGranted !== true) {

@@ -1,6 +1,6 @@
 // 蒸汽活字与星象观测工坊巨舰：铆接叠甲锅炉腹 + 三层半木构藏书阁 + 四联风琴排烟管 + 立体火灵咕嘟 + 重工六足 + 教学舱室
 import * as THREE from '../vendor/three/three.module.js';
-import { TOKEN_BY_ID, LAYERS } from './data.js';
+import { TOKEN_BY_ID } from './data.js';
 import {
   batchTrim, makeTextSprite, makeGlowSprite, glowTexture, retextSprite, makeContactShadow,
   toonMaterial, makeStuccoTex, makeWoodTex, makeCopperTex,
@@ -139,6 +139,25 @@ function getHullParts() {
   if (hullParts) return hullParts;
   hullParts = Object.fromEntries(Object.entries(castleMeshes).map(([name, packed]) => {
     const geometry = decodePackedMeshPair(packed);
+    if (name === 'iron') {
+      // The starboard boiler plate overlaps the firebox. Clear the recessed aperture
+      // once for all passes, including normals and shadows, without editing the ship asset.
+      const [x, y, z] = castleMounts.face;
+      const pos = geometry.attributes.position;
+      const inFirebox = i => {
+        const dx = pos.getX(i) - x, dy = pos.getY(i) - y + 0.11;
+        return dx > 0 && dy > -0.035 && dx * dx + dy * dy < 0.88 ** 2 && pos.getZ(i) > z - 0.22;
+      };
+      const indices = geometry.index.array;
+      let end = 0;
+      for (let i = 0; i < indices.length; i += 3) {
+        if (inFirebox(indices[i]) || inFirebox(indices[i + 1]) || inFirebox(indices[i + 2])) continue;
+        indices[end++] = indices[i];
+        indices[end++] = indices[i + 1];
+        indices[end++] = indices[i + 2];
+      }
+      geometry.setIndex(new THREE.BufferAttribute(indices.subarray(0, end), 1));
+    }
     const spec = HULL_MATERIAL_SPECS[name] || { color: 0xffffff, vertexColors: true, metalness: 0.08, roughness: 0.76 };
     const { metallic, ...matOpts } = spec;
     const material = std(spec.color, matOpts);
@@ -174,29 +193,6 @@ function decodePackedMeshPair([packed, triangles], posScale = 2048) {
   return geometry;
 }
 
-function mirrorGeometryX(srcGeo) {
-  const geo = srcGeo.clone();
-  const pos = geo.attributes.position;
-  const nrm = geo.attributes.normal;
-  for (let i = 0; i < pos.count; i++) {
-    pos.setX(i, -pos.getX(i));
-    nrm.setX(i, -nrm.getX(i));
-  }
-  if (geo.index) {
-    const arr = geo.index.array;
-    for (let i = 0; i < arr.length; i += 3) {
-      const tmp = arr[i + 1];
-      arr[i + 1] = arr[i + 2];
-      arr[i + 2] = tmp;
-    }
-    geo.index.needsUpdate = true;
-  }
-  pos.needsUpdate = true;
-  nrm.needsUpdate = true;
-  geo.computeBoundingSphere();
-  return geo;
-}
-
 function getGuduGeometries() {
   if (guduGeos) return guduGeos;
   const scale = GUDU_POS_SCALE || 2048;
@@ -204,13 +200,18 @@ function getGuduGeometries() {
     Object.entries(guduMeshes).filter(([name]) => !name.endsWith('Compact'))
       .map(([name, pair]) => [name, packedGeometry(name, pair, scale)])
   );
-  guduGeos.eyeFrameLeft = mirrorGeometryX(guduGeos.eyeFrame);
   return guduGeos;
 }
 
 function packedGeometry(key, pair, scale) {
   const geometry = decodePackedMeshPair(pair, scale);
   geometry.name = key;
+  if (key.startsWith('navigatorScarf')) {
+    const pos = geometry.attributes.position;
+    const weights = Float32Array.from({ length: pos.count }, (_, i) => clamp(-pos.getZ(i) / 0.61, 0, 1));
+    geometry.setAttribute('windWeight', new THREE.BufferAttribute(weights, 1));
+    geometry.boundingSphere.radius += 0.15;
+  }
   return geometry;
 }
 
@@ -228,7 +229,7 @@ function configureCastleDetail(control, castle, torso, organs) {
     const compact = Object.hasOwn(characterMeshes, key) ? characterGeometry(key) :
       guduGeos[key] ??= packedGeometry(key, guduMeshes[key], GUDU_POS_SCALE);
     let owner = mesh.parent;
-    while (owner !== castle && owner !== torso && !CABINS.includes(owner.name) && owner.name !== 'gudu-hearth') {
+    while (owner !== castle && owner !== torso && !CABINS.includes(owner.name) && owner.name !== 'gudu-hearth' && owner.name !== 'starnavigator') {
       owner = owner.parent;
     }
     entries.push({ mesh, full, compact, owner });
@@ -241,6 +242,19 @@ function configureCastleDetail(control, castle, torso, organs) {
     const focus = organs.focusedGroup;
     const fov = Math.abs(camera.projectionMatrix.elements[5]);
     for (const { mesh, full, compact, owner } of entries) {
+      // Pick one projected size for each articulated character, including its smallest parts.
+      const navigator = owner.name === 'starnavigator';
+      const spirit = owner.name === 'gudu-hearth' && !full.name.startsWith('hearth');
+      if (navigator || spirit) {
+        center.set(0, navigator ? 0.79 : 0.28, 0).applyMatrix4(owner.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+        const dist = center.length();
+        const depth = camera.isPerspectiveCamera ? Math.max(camera.near, -center.z) : 1;
+        const coverage = (navigator ? 0.79 : 0.58) * owner.matrixWorld.getMaxScaleOnAxis() * fov / depth;
+        const focused = navigator ? focus?.name === 'compass' : focus === torso;
+        const nearFull = navigator ? dist <= 42 : dist <= 22;
+        mesh.geometry = focused || nearFull || coverage >= (mesh.geometry === full ? 0.10 : 0.13) ? full : compact;
+        continue;
+      }
       const bounds = mesh.isInstancedMesh ? mesh.boundingSphere : full.boundingSphere;
       if (!bounds) continue;
       center.copy(bounds.center).applyMatrix4(mesh.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
@@ -267,7 +281,7 @@ function bakedPart(parent, key, material = machineryMaterial()) {
   const mesh = new THREE.Mesh(characterGeometry(key), material);
   mesh.name = key;
   mesh.castShadow = !material.transparent && material.isMeshStandardMaterial;
-  mesh.receiveShadow = !material.transparent;
+  mesh.receiveShadow = !material.transparent && !material.userData?.tcStorybook;
   mesh.layers.enable(1);
   if (material.isMeshStandardMaterial && material.metalness > 0.2) bindMetallicIBL(mesh, material);
   parent.add(mesh);
@@ -309,8 +323,6 @@ function beveledRingGeo(outerR, innerR, depth = 0.06, segments = 28) {
   geo.center();
   return geo;
 }
-function hex(n) { return '#' + n.toString(16).padStart(6, '0'); }
-
 function buildBellows() {
   const group = new THREE.Group();
   group.name = 'breathing-bellows';
@@ -319,26 +331,73 @@ function buildBellows() {
   return group;
 }
 
+export function makeStorybookCharacterMaterial(options = {}, wind = 0) {
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, ...options });
+  mat.userData.tcStorybook = true;
+  if (wind) {
+    mat.userData.tcSkipGeometry = true;
+    mat.userData.tcAtmosphere = true;
+    mat.userData.windTime = { value: 0 };
+    mat.userData.windAmplitude = { value: wind };
+  }
+  mat.customProgramCacheKey = () => wind ? 'storybook-wind' : 'storybook';
+  mat.onBeforeCompile = shader => {
+    if (wind) {
+      shader.uniforms.windTime = mat.userData.windTime;
+      shader.uniforms.windAmplitude = mat.userData.windAmplitude;
+      shader.vertexShader = `attribute float windWeight;
+        uniform float windTime, windAmplitude;
+      ` + shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+        float u = clamp(windWeight, 0.0, 1.0);
+        float gust = windAmplitude * pow(u, 1.45) * (0.86 + 0.14 * sin(windTime * 1.73));
+        float wave = windTime * 5.2 - u * 4.8;
+        transformed.xyz += gust * vec3(0.52 * cos(wave), sin(wave) + 0.22 * sin(2.2 * wave + position.x * 8.0), 0.24 * sin(wave + 1.6));
+      `);
+    }
+    shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      #if NUM_DIR_LIGHTS > 0
+        float ndl = dot(normal, directionalLights[0].direction);
+        float wrapDiff = clamp(0.58 * ndl + 0.42, 0.0, 1.0);
+        float band = (ndl + 0.05) / 0.28;
+        vec3 sss = vec3(1.0, 0.42, 0.28) * exp(-band * band) * 0.24;
+        vec3 sunlight = min(directionalLights[0].color * RECIPROCAL_PI, vec3(1.0));
+        reflectedLight.directDiffuse = reflectedLight.directDiffuse * 0.2
+          + diffuseColor.rgb * sunlight * (wrapDiff + sss);
+      #endif
+      float rim = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
+      totalEmissiveRadiance += diffuseColor.rgb * (0.13 + vec3(0.85, 0.92, 1.05) * rim * 0.16);
+      #ifdef USE_COLOR
+        if (min(vColor.r, min(vColor.g, vColor.b)) > 0.99) {
+          reflectedLight = ReflectedLight(vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0));
+          totalEmissiveRadiance = vec3(0.96);
+        }
+      #endif
+    `);
+  };
+  return mat;
+}
+
 function buildNavigator(terrace) {
   const root = new THREE.Group();
   root.name = 'starnavigator';
   root.position.set(1.02, 0.112, 0.52);
   terrace.add(root);
-  const clothMat = std(0xffffff, { vertexColors: true, roughness: 0.74, metalness: 0.08 });
-  bakedPart(root, 'navigatorBody', clothMat);
-  bakedPart(root, 'navigatorScope');
-  const arm = bakedPart(root, 'navigatorWave', clothMat);
+  const cloth = makeStorybookCharacterMaterial();
+  bakedPart(root, 'navigatorBody', cloth);
+  const head = bakedPart(root, 'navigatorHead', cloth);
+  head.position.y = 1.15;
+  const arm = bakedPart(root, 'navigatorWave', cloth);
   arm.position.set(-0.178, 1.026, 0.003);
-  const scarfMat = clothMat.clone();
-  scarfMat.emissive.setHex(0x692219);
-  scarfMat.emissiveIntensity = 0.27;
+  const fore = bakedPart(arm, 'navigatorWaveFore', cloth);
+  fore.position.set(-0.096, -0.202, 0.042);
+  const right = bakedPart(root, 'navigatorArm', cloth);
+  right.position.set(0.178, 1.026, 0.003);
+  const grip = bakedPart(right, 'navigatorGrip', cloth);
+  grip.position.set(0.092, -0.207, 0.033);
+  bakedPart(grip, 'navigatorScope');
+  const scarfMat = makeStorybookCharacterMaterial({ side: THREE.DoubleSide }, 0.07);
   const scarf = bakedPart(root, 'navigatorScarf', scarfMat);
-  scarf.position.set(0.063, 1.112, 0.085);
-  scarf.geometry = scarf.geometry.clone();
-  scarf.geometry.boundingSphere.radius += 0.15;
-  const positions = scarf.geometry.attributes.position;
-  positions.setUsage(THREE.DynamicDrawUsage);
-  const rest = positions.array.slice();
+  scarf.position.set(0.065, 1.12, -0.073);
   let waveAge = Infinity;
 
   function update(dt, time, lift) {
@@ -348,18 +407,14 @@ function buildNavigator(terrace) {
     root.rotation.z = breath * 0.021;
     root.rotation.y = -0.24 + Math.sin(time * 1.38) * 0.046;
     const wave = smoothstep(waveAge, 0, 0.32) * (1 - smoothstep(waveAge, 1.75, 2.19));
-    arm.rotation.z = 0.05 * breath;
-    arm.rotation.x = 0.08;
-    if (waveAge < 2.19) {
-      arm.rotation.z += wave * (-2.46 + 0.33 * Math.sin(waveAge * 16));
-      arm.rotation.x += wave * (0.32 + 0.21 * Math.sin(waveAge * 16 + 0.7));
-    }
-    for (let i = 0; i < rest.length; i += 3) {
-      const t = clamp(-rest[i + 2] / 0.45, 0, 1);
-      positions.array[i] = rest[i] + t * (0.027 + lift * 0.031) * Math.sin(time * 6.3 - t * 5.2);
-      positions.array[i + 1] = rest[i + 1] + t * (0.041 + lift * 0.064) * Math.sin(time * 7.4 - t * 6.6);
-    }
-    positions.needsUpdate = true;
+    head.rotation.set(0.025 * breath - 0.08 * wave, 0.13 * Math.sin(time * 0.76), 0.085 * wave);
+    arm.rotation.z = lerp(-0.21 + 0.02 * breath, -1.52, wave);
+    arm.rotation.x = 0.08 + 0.32 * wave;
+    fore.rotation.z = wave ? wave * (-0.70 + 0.38 * Math.sin(waveAge * 16)) : 0;
+    right.rotation.x = 0.038 * breath;
+    grip.rotation.x = 0.045 * Math.cos(time * 1.83);
+    scarfMat.userData.windTime.value = time;
+    scarfMat.userData.windAmplitude.value = 0.057 + 0.052 * lift;
   }
 
   return { update, celebrate() { waveAge = 0; }, reset() { waveAge = Infinity; } };
@@ -1136,7 +1191,7 @@ function buildOrgans(torso, terrace) {
 }
 
 const GUDU_EXPRESSIONS = {
-  // Eye height, brow tilt, mouth width, mouth height, cheek size, heat, outer hue, mid hue, core hue.
+  // Lid relaxation, brow tilt, mouth width, mouth height, cheek size, heat, outer hue, mid hue, core hue.
   idle: [0.92, 0.08, 0.78, 0.50, 0.92, 1.00, 0xe84a18, 0xff8a22, 0xffb636],
   curious: [1.18, -0.26, 0.58, 0.90, 0.90, 1.10, 0xee521a, 0xff9828, 0xffc242],
   happy: [0.36, 0.25, 1.06, 0.84, 1.24, 1.24, 0xf2581c, 0xffa42c, 0xffca4c],
@@ -1176,134 +1231,89 @@ function makeHearthBedMaterial() {
   return { mat, uniforms };
 }
 
-function makeCelCurlFlameMaterial({
-  baseHex, midHex, coreHex, rimHex = 0xffa63a, contourHex = 0x9e2008,
-  contourStrength = 0.36, speed = 3.5, amp = 0.088, opacity = 0.95, ySpan = 1.35, yOffset = 0.50,
-}) {
+const flameNoise = `
+  float hash31(vec3 p) {
+    p = fract(p * 0.3183099 + 0.1) * 17.0;
+    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
+  }
+  float vnoise(vec3 x) {
+    vec3 i = floor(x), f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(mix(hash31(i), hash31(i + vec3(1,0,0)), f.x),
+          mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
+      mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
+          mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y), f.z);
+  }
+  float fbm3(vec3 p) {
+    return 0.55 * vnoise(p) + 0.30 * vnoise(p * 2.07 + vec3(1.3, -2.7, 0.8))
+         + 0.15 * vnoise(p * 4.19 - vec3(0.7, 1.9, -1.2));
+  }
+`;
+
+function makeGuduVolumetricFlameMaterial({ alpha, speed, amp, outer, mid, hot, phase = 0 }) {
   const uniforms = {
-    uTime: { value: 0 },
-    uBaseColor: { value: new THREE.Color(baseHex) },
-    uMidColor: { value: new THREE.Color(midHex) },
-    uCoreColor: { value: new THREE.Color(coreHex) },
-    uRimColor: { value: new THREE.Color(rimHex) },
-    uContourColor: { value: new THREE.Color(contourHex) },
-    uContourStrength: { value: contourStrength },
-    uPower: { value: 1.0 },
-    uSpeed: { value: speed },
-    uAmp: { value: amp },
-    uOpacity: { value: opacity },
-    uYSpan: { value: ySpan },
-    uYOffset: { value: yOffset },
+    uTime: { value: 0 }, uPower: { value: 1 }, uSpeed: { value: speed }, uAmp: { value: amp },
+    uLayerAlpha: { value: alpha }, uPhase: { value: phase },
+    uColorOuterCoral: { value: new THREE.Color(outer) }, uColorMidAmber: { value: new THREE.Color(mid) },
+    uColorHotCore: { value: new THREE.Color(hot) }, uColorRimGlow: { value: new THREE.Color(0xff6a1a) },
   };
+  const varyings = `
+    uniform float uTime, uSpeed, uPower, uPhase;
+    varying vec3 vSculpt, vNormalView, vViewDir, vLocalPos;
+    varying float vFade;
+    ${flameNoise}
+  `;
   const mat = new THREE.ShaderMaterial({
-    uniforms,
-    transparent: true,
-    depthWrite: false,
-    blending: THREE.NormalBlending,
-    toneMapped: true,
+    uniforms, transparent: true, depthWrite: false, toneMapped: true,
     vertexShader: `
-      attribute vec3 color;
-      uniform float uTime;
-      uniform float uPower;
-      uniform float uSpeed;
+      attribute vec3 color; // Height, helical ridge, thickness.
       uniform float uAmp;
-      uniform float uYSpan;
-      uniform float uYOffset;
-      varying float vHeight;
-      varying vec3 vNormalView;
-      varying vec3 vViewDir;
-      varying float vCurl;
-      varying float vFluteLum;
-
-      float hash3(vec3 p) {
-        p = fract(p * 0.3183099 + 0.1);
-        p *= 17.0;
-        return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-      }
-      float noise3(vec3 x) {
-        vec3 i = floor(x);
-        vec3 f = fract(x);
-        f = f * f * (3.0 - 2.0 * f);
-        return mix(
-          mix(mix(hash3(i + vec3(0,0,0)), hash3(i + vec3(1,0,0)), f.x),
-              mix(hash3(i + vec3(0,1,0)), hash3(i + vec3(1,1,0)), f.x), f.y),
-          mix(mix(hash3(i + vec3(0,0,1)), hash3(i + vec3(1,0,1)), f.x),
-              mix(hash3(i + vec3(0,1,1)), hash3(i + vec3(1,1,1)), f.x), f.y),
-          f.z
-        );
-      }
-      float fbm3(vec3 p) {
-        return 0.56 * noise3(p)
-             + 0.30 * noise3(p * 2.11 + vec3(1.7, -3.1, 0.9))
-             + 0.14 * noise3(p * 4.23 - vec3(0.9, 2.3, -1.4));
-      }
-      vec3 curlFlow3(vec3 p) {
-        float e = 0.22;
-        float nx = fbm3(p + vec3(0.0, e, 0.0)) - fbm3(p - vec3(0.0, e, 0.0));
-        float ny = fbm3(p + vec3(0.0, 0.0, e)) - fbm3(p - vec3(0.0, 0.0, e));
-        float nz = fbm3(p + vec3(e, 0.0, 0.0)) - fbm3(p - vec3(e, 0.0, 0.0));
-        return vec3(nx - ny, abs(nz) * 1.15, ny - nz);
-      }
-
+      ${varyings}
       void main() {
-        float h = clamp((position.y + uYOffset) / uYSpan, 0.0, 1.0);
-        vHeight = h;
-        vFluteLum = clamp(dot(color, vec3(0.45, 0.40, 0.15)), 0.0, 1.2);
-
-        vec3 flowPos = position * 2.70 - vec3(0.0, uTime * uSpeed, 0.0);
-        float n = fbm3(flowPos) * 2.0 - 1.0;
-        vec3 curl = curlFlow3(flowPos * 0.90 + vec3(3.1, -uTime * uSpeed * 0.38, 1.7));
-        vCurl = n + curl.y * 0.62;
-
-        float anchorMask = smoothstep(0.02, 0.54, h);
-        float swayX = sin(uTime * (uSpeed * 0.62) + h * 4.3 + position.x * 2.1) * 0.062 * h * h;
-        float swayZ = cos(uTime * (uSpeed * 0.50) + h * 3.4) * 0.038 * h * h;
-        vec3 lickOffset = curl * (uAmp * 1.38 * anchorMask) + vec3(swayX, max(0.0, n) * 0.12 * h, swayZ);
-        vec3 transformed = position + normal * (n * uAmp * (0.14 + 0.86 * anchorMask)) + lickOffset * clamp(uPower, 0.60, 1.30);
-
-        vec4 mv = modelViewMatrix * vec4(transformed, 1.0);
-        vNormalView = normalize(normalMatrix * normal);
-        vViewDir = normalize(-mv.xyz);
+        float h = color.r;
+        vSculpt = color;
+        vLocalPos = position;
+        vec3 flow = position * 2.85 - vec3(uPhase, uTime * uSpeed, 0.0);
+        float n1 = fbm3(flow) * 2.0 - 1.0;
+        float n2 = fbm3(flow * 1.6 + vec3(4.2, -uTime * uSpeed * 0.45, 2.1)) * 2.0 - 1.0;
+        float rise = pow(smoothstep(0.04, 0.88, h), 1.45);
+        vec3 sway = vec3(sin(uTime * uSpeed * 0.68 + h * 4.6 + position.x * 2.4) * 1.7 + 0.65 * n2,
+                         2.6 * max(0.0, n1),
+                         cos(uTime * uSpeed * 0.54 + h * 3.8));
+        vec3 p = position + uAmp * (sway * rise + normal * n1 * (0.18 + 0.82 * rise)) * clamp(uPower, 0.65, 1.35);
+        vec3 n = normal;
+        vFade = 1.0;
+        #ifdef USE_INSTANCING
+          p = (instanceMatrix * vec4(p, 1.0)).xyz;
+          n = mat3(instanceMatrix) * n;
+          vFade = smoothstep(0.01, 0.50, length(instanceMatrix[0].xyz));
+        #endif
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        vNormalView = normalize(normalMatrix * n);
+        vViewDir = -mv.xyz;
         gl_Position = projectionMatrix * mv;
       }
     `,
     fragmentShader: `
-      uniform vec3 uBaseColor;
-      uniform vec3 uMidColor;
-      uniform vec3 uCoreColor;
-      uniform vec3 uRimColor;
-      uniform vec3 uContourColor;
-      uniform float uContourStrength;
-      uniform float uPower;
-      uniform float uOpacity;
-      varying float vHeight;
-      varying vec3 vNormalView;
-      varying vec3 vViewDir;
-      varying float vCurl;
-      varying float vFluteLum;
-
+      uniform float uLayerAlpha;
+      uniform vec3 uColorHotCore, uColorMidAmber, uColorOuterCoral, uColorRimGlow;
+      ${varyings}
       void main() {
+        float h = vSculpt.r;
         float ndv = clamp(dot(normalize(vNormalView), normalize(vViewDir)), 0.0, 1.0);
-        // Distinct 3-band cel-shaded flame tongues without whiteout clipping (peak radiance 0.85..1.25)
-        float heatField = (1.0 - vHeight * 0.84) + vCurl * 0.22 + (vFluteLum - 0.5) * 0.24 + ndv * 0.20;
-        float bandMid = smoothstep(0.28, 0.42, heatField);
-        float bandHot = smoothstep(0.68, 0.82, heatField);
-
-        vec3 col = mix(uBaseColor, uMidColor, bandMid);
-        col = mix(col, uCoreColor, bandHot);
-
-        // Warm cel contour shading along grazing silhouette so flame tongues read crisply inside the hearth
-        float edgeShade = 1.0 - smoothstep(0.08, 0.38, ndv);
-        col = mix(col, uContourColor, edgeShade * uContourStrength);
-        float warmRim = smoothstep(0.42, 0.68, 1.0 - ndv) * (1.0 - edgeShade * 0.75) * (1.0 - smoothstep(0.84, 1.0, vHeight));
-        col = mix(col, uRimColor, warmRim * 0.32);
-
-        col *= (0.88 + 0.14 * clamp(uPower, 0.60, 1.28));
-        col = min(col, vec3(1.26));
-
-        float silhouette = smoothstep(0.03, 0.30, ndv + (1.0 - vHeight) * 0.20);
-        float tipLickFade = 1.0 - smoothstep(0.91, 1.04, vHeight - vCurl * 0.11);
-        gl_FragColor = vec4(col, clamp(uOpacity * silhouette * tipLickFade, 0.0, 1.0));
+        float fresnel = pow(1.0 - ndv, 2.2);
+        vec3 flow = vLocalPos * vec3(6.4, 3.8, 6.4) - vec3(uPhase, uTime * uSpeed * 1.25, 0.0);
+        float tendril = fbm3(flow);
+        float heat = (1.0 - h * 0.76) * 0.62 + ndv * 0.44 +
+                     (tendril - 0.5) * 0.44 + (vSculpt.g - 0.5) * 0.13 + vSculpt.b * 0.045 - 0.065;
+        vec3 col = mix(uColorOuterCoral, uColorMidAmber, smoothstep(0.30, 0.48, heat));
+        col = mix(col, uColorHotCore, smoothstep(0.66, 0.84, heat));
+        col += uColorRimGlow * fresnel * 0.38 * (1.0 - h * 0.45);
+        col *= 0.90 + 0.14 * clamp(uPower, 0.65, 1.30);
+        float edge = smoothstep(0.025, 0.36, ndv + (tendril - 0.42) * 0.28 + (1.0 - h) * 0.16);
+        float tip = 1.0 - smoothstep(0.76, 1.03, h + (0.48 - tendril) * 0.26);
+        gl_FragColor = vec4(min(col, vec3(1.18)), clamp(uLayerAlpha * edge * tip * vFade, 0.0, 1.0));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -1313,8 +1323,37 @@ function makeCelCurlFlameMaterial({
   return { mat, uniforms };
 }
 
+function guduInk(center, edge = center, opacity = 1) {
+  const mat = new THREE.ShaderMaterial({
+    transparent: opacity < 1, depthWrite: opacity === 1, toneMapped: true,
+    uniforms: {
+      center: { value: new THREE.Color(center) }, edge: { value: new THREE.Color(edge) }, strength: { value: opacity },
+    },
+    vertexShader: `
+      varying float front;
+      void main() {
+        front = max(0.0, normal.z);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      varying float front;
+      uniform vec3 center, edge;
+      uniform float strength;
+      void main() {
+        float t = smoothstep(0.0, 0.95, front);
+        vec3 rgb = clamp(mix(edge, center, t), vec3(0.02), vec3(0.96));
+        gl_FragColor = vec4(rgb, strength < 1.0 ? strength * t * t : 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+  mat.userData.tcAtmosphere = true;
+  return mat;
+}
+
 function buildGudu(torso, stepFx, steamPlume) {
-  // High-detail sculpted organic fire spirit Gudu positioned forward (+0.18m) at the optimal hearth arch viewing plane!
   const guduAssets = getGuduGeometries();
   const root = new THREE.Group();
   root.position.fromArray(castleMounts.face);
@@ -1331,177 +1370,164 @@ function buildGudu(torso, stepFx, steamPlume) {
   const hearthBedSpec = makeHearthBedMaterial();
   const hearthBedMesh = new THREE.Mesh(guduAssets.hearthBed, hearthBedSpec.mat);
   hearthBedMesh.name = 'gudu-hearth-bed';
-  hearthBedMesh.position.set(0, -0.52, -0.22);
+  hearthBedMesh.position.set(0, -0.55, -0.22);
   hearthBedMesh.scale.set(1.06, 1.08, 1.05);
   hearthBedMesh.receiveShadow = true;
   hearthBedMesh.layers.enable(1);
   root.add(hearthBedMesh);
 
-  // Shifted +0.18m forward (from -0.32 to -0.14) so Gudu sits right at the arched copper hearth opening!
+  // The lower pole rests atop the logs. The three surfaces are composited inside out.
   const bodyAnchor = new THREE.Group();
-  bodyAnchor.position.set(0, -0.04, -0.14);
+  bodyAnchor.position.set(0, 0.06, -0.10);
   root.add(bodyAnchor);
-
-  // 2. Three-Layer Cel-Shaded Volumetric Flame Tongues:
-  // Outer coral-amber silhouette (#e84a18 -> #ff7b22) -> Middle golden stream (#ffb636) -> Compact ivory-gold heart (#fff1b8, <30% center below eyes)
-  const mantleSpec = makeCelCurlFlameMaterial({
-    baseHex: 0xd93812, midHex: 0xe84a18, coreHex: 0xff7b22, rimHex: 0xff9d2e, contourHex: 0x941e08,
-    contourStrength: 0.44, speed: 3.3, amp: 0.088, opacity: 0.97, ySpan: 1.25, yOffset: 0.48,
+  const mantleSpec = makeGuduVolumetricFlameMaterial({
+    alpha: 0.76, speed: 2.5, amp: 0.041, outer: 0xe8340e, mid: 0xff7418, hot: 0xffbd43,
   });
-  const coreSpec = makeCelCurlFlameMaterial({
-    baseHex: 0xf2681a, midHex: 0xff9e2a, coreHex: 0xffb636, rimHex: 0xffcf58, contourHex: 0xc83e0e,
-    contourStrength: 0.18, speed: 4.4, amp: 0.064, opacity: 0.94, ySpan: 0.94, yOffset: 0.35,
+  const coreSpec = makeGuduVolumetricFlameMaterial({
+    alpha: 0.84, speed: 3.2, amp: 0.023, phase: 2.6, outer: 0xff7418, mid: 0xffaa29, hot: 0xffe68a,
   });
-  const innerHeartSpec = makeCelCurlFlameMaterial({
-    baseHex: 0xffb636, midHex: 0xffe184, coreHex: 0xfff1b8, rimHex: 0xfff4c2, contourHex: 0xe89220,
-    contourStrength: 0.04, speed: 5.1, amp: 0.042, opacity: 0.91, ySpan: 0.72, yOffset: 0.28,
+  const heartSpec = makeGuduVolumetricFlameMaterial({
+    alpha: 0.95, speed: 3.5, amp: 0.015, phase: 4.1, outer: 0xffb544, mid: 0xffce60, hot: 0xfff5be,
   });
-  const crownSpec = makeCelCurlFlameMaterial({
-    baseHex: 0xdc3b12, midHex: 0xf2681c, coreHex: 0xffa82e, rimHex: 0xffc652, contourHex: 0x961f08,
-    contourStrength: 0.36, speed: 4.0, amp: 0.058, opacity: 0.96, ySpan: 0.62, yOffset: 0.14,
+  const handSpec = makeGuduVolumetricFlameMaterial({
+    alpha: 0.88, speed: 2.1, amp: 0.008, outer: 0xf05216, mid: 0xff962b, hot: 0xffd876,
   });
-  const handSpec = makeCelCurlFlameMaterial({
-    baseHex: 0xe24214, midHex: 0xff8a22, coreHex: 0xffbe3e, rimHex: 0xffd264, contourHex: 0x9a2208,
-    contourStrength: 0.32, speed: 3.9, amp: 0.034, opacity: 0.97, ySpan: 0.42, yOffset: 0.05,
+  const wispSpec = makeGuduVolumetricFlameMaterial({
+    alpha: 0.77, speed: 3.6, amp: 0.014, outer: 0xf13f11, mid: 0xff941e, hot: 0xffcf54,
   });
+  const flame = (key, spec, order, parent = bodyAnchor) => {
+    const mesh = new THREE.Mesh(guduAssets[key], spec.mat);
+    mesh.name = key;
+    mesh.renderOrder = order;
+    mesh.layers.enable(1);
+    parent.add(mesh);
+    return mesh;
+  };
+  const innerHeart = flame('flameHeart', heartSpec, 1);
+  const coreFlame = flame('flameCore', coreSpec, 2);
+  const mantleFlame = flame('flameMantle', mantleSpec, 3);
+  innerHeart.position.z = 0.082;
+  coreFlame.position.z = 0.048;
+  const wisps = new THREE.InstancedMesh(guduAssets.flameWisp, wispSpec.mat, 20);
+  wisps.name = 'flameWisp';
+  wisps.renderOrder = 3;
+  wisps.frustumCulled = false;
+  wisps.layers.enable(1);
+  wisps.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  bodyAnchor.add(wisps);
 
-  const mantleFlame = new THREE.Mesh(guduAssets.flameMantle, mantleSpec.mat);
-  const coreFlame = new THREE.Mesh(guduAssets.flameCore, coreSpec.mat);
-  const innerHeartFlame = new THREE.Mesh(guduAssets.flameCore, innerHeartSpec.mat);
-  mantleFlame.position.set(0, -0.06, 0);
-  coreFlame.position.set(0, -0.10, 0.055);
-  // Compact ivory-gold flame heart (<25% area) tucked low in the belly so eyes have a rich amber-orange backdrop!
-  innerHeartFlame.position.set(0, -0.21, 0.092);
-  innerHeartFlame.scale.set(0.46, 0.42, 0.46);
-  mantleFlame.renderOrder = 1;
-  coreFlame.renderOrder = 2;
-  innerHeartFlame.renderOrder = 3;
-
-  const crownAnchor = new THREE.Group();
-  crownAnchor.name = 'gudu-flame-crown';
-  crownAnchor.position.set(0, 0.44, -0.01);
-  const crownFlame = new THREE.Mesh(guduAssets.flameCrown, crownSpec.mat);
-  crownFlame.renderOrder = 2;
-  crownAnchor.add(crownFlame);
-
-  // Expressive Orange-Gold Teardrop Flame Hands for NPC Tutor Gestures
-  const leftHandPivot = new THREE.Group();
-  leftHandPivot.name = 'gudu-hand-left';
-  leftHandPivot.position.set(-0.66, -0.15, 0.25);
-  const leftHandMesh = new THREE.Mesh(guduAssets.leftHand, handSpec.mat);
-  leftHandMesh.renderOrder = 4;
-  leftHandPivot.add(leftHandMesh);
-
-  const rightHandPivot = new THREE.Group();
-  rightHandPivot.name = 'gudu-hand-right';
-  rightHandPivot.position.set(0.66, -0.15, 0.25);
-  const rightHandMesh = new THREE.Mesh(guduAssets.rightHand, handSpec.mat);
-  rightHandMesh.renderOrder = 4;
-  rightHandPivot.add(rightHandMesh);
-
-  for (const m of [mantleFlame, coreFlame, innerHeartFlame, crownFlame, leftHandMesh, rightHandMesh]) {
-    m.layers.enable(1);
+  // A curved ribbon of flame between each shoulder and palm, in unit-length wrist space.
+  const path = new THREE.QuadraticBezierCurve3(
+    new THREE.Vector3(), new THREE.Vector3(0.13, 0.47, 0), new THREE.Vector3(0, 1, 0),
+  );
+  const wristGeometry = new THREE.TubeGeometry(path, 12, 0.035, 10, false);
+  const wristPos = wristGeometry.attributes.position;
+  const wristColors = [];
+  for (let i = 0; i < wristPos.count; i++) {
+    const u = wristGeometry.attributes.uv.getX(i);
+    const center = path.getPointAt(u);
+    const p = new THREE.Vector3().fromBufferAttribute(wristPos, i);
+    p.lerp(center, 0.26 * Math.sin(u * Math.PI) - 0.56 * (1 - u) ** 4);
+    wristPos.setXYZ(i, p.x, p.y, p.z);
+    wristColors.push(0.30 + u * 0.12, 0.35, 0.65);
   }
-  bodyAnchor.add(mantleFlame, coreFlame, innerHeartFlame, crownAnchor, leftHandPivot, rightHandPivot);
+  wristGeometry.setAttribute('color', new THREE.Float32BufferAttribute(wristColors, 3));
+  const hands = [-1, 1].map(side => {
+    const pivot = new THREE.Group();
+    pivot.name = side < 0 ? 'gudu-hand-left' : 'gudu-hand-right';
+    bodyAnchor.add(pivot);
+    flame(side < 0 ? 'leftHand' : 'rightHand', handSpec, 4, pivot);
+    const stem = new THREE.Mesh(wristGeometry, handSpec.mat);
+    stem.renderOrder = 3;
+    stem.layers.enable(1);
+    bodyAnchor.add(stem);
+    return { side, pivot, stem, origin: new THREE.Vector3(side * 0.354, -0.099, 0.146) };
+  });
+  const wristEnd = new THREE.Vector3(), wristAxis = new THREE.Vector3();
+  const outward = new THREE.Vector3(), binormal = new THREE.Vector3(), bend = new THREE.Matrix4();
 
-  // 3. High-Contrast Deep Obsidian Eyes (#14080e) + Amber-Gold Iris Ring + Crisp Pure-White Catchlights + Flame Brow Ridges
   const face = new THREE.Group();
   face.name = 'gudu-face';
-  face.position.set(0, -0.01, 0.39);
   bodyAnchor.add(face);
 
-  const obsidianSocketMat = std(0x14080e, {
-    roughness: 0.14, metalness: 0.12, emissive: 0x090306, emissiveIntensity: 0.08,
-  });
-  const obsidianFrameMat = std(0xffffff, { vertexColors: true, roughness: 0.27, metalness: 0.20 });
-  const amberIrisRingMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff, vertexColors: true, emissive: 0xc85c06, emissiveIntensity: 0.42,
-    roughness: 0.16, metalness: 0.18, flatShading: true, toneMapped: true,
-  });
-  const pupilObsidianMat = new THREE.MeshBasicMaterial({ color: 0x14080e, toneMapped: true });
-  const catchlightMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: true });
-  const browBaseMat = std(0x9e240a, { roughness: 0.45, metalness: 0.08, emissive: 0xc83a10, emissiveIntensity: 0.28 });
-  const browCrestMat = std(0xff9c2a, { roughness: 0.36, metalness: 0.06, emissive: 0xf27416, emissiveIntensity: 0.48 });
-  const mouthObsidianMat = std(0x14080e, { roughness: 0.18, metalness: 0.12, emissive: 0x0c0408, emissiveIntensity: 0.10 });
-  const throatMat = new THREE.MeshBasicMaterial({ color: 0xff9e3d, toneMapped: true });
-
-  const sphereUnit = new THREE.SphereGeometry(1, 18, 14);
-  function part3D(geo, mat, x, y, z, sx, sy, sz, parent = face, order = 5) {
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(x, y, z);
-    m.scale.set(sx, sy, sz);
-    m.renderOrder = order;
-    m.layers.enable(1);
-    parent.add(m);
-    return m;
-  }
-
-  const browShape = new THREE.Shape();
-  browShape.moveTo(-0.15, -0.015);
-  browShape.quadraticCurveTo(-0.02, 0.062, 0.145, 0.024);
-  browShape.quadraticCurveTo(0.165, 0.052, 0.12, 0.072);
-  browShape.quadraticCurveTo(-0.03, 0.105, -0.155, 0.018);
-  browShape.closePath();
-  const browGeo = new THREE.ExtrudeGeometry(browShape, {
-    depth: 0.032, bevelEnabled: true, bevelThickness: 0.010, bevelSize: 0.009, bevelSegments: 1, curveSegments: 12,
-  });
-  browGeo.center();
+  const cream = guduInk(0xfffdf4, 0xffd9a0);
+  const ink = guduInk(0x240d0a);
+  const irisMat = guduInk(0xff9e22, 0xa44912);
+  const highlight = guduInk(0xffffff);
+  const lidMat = guduInk(0xf88d2f, 0xdf461a);
+  const browMat = guduInk(0xff9827, 0xd93810);
+  const mouthRed = guduInk(0x581012, 0x391014);
+  const tongueMat = guduInk(0xff9264, 0xff5351);
+  const blushMat = guduInk(0xff5647, 0xff4d38, 0.38);
+  const bead = new THREE.SphereGeometry(1, 18, 10);
+  const dome = new THREE.SphereGeometry(1, 16, 10, 0, Math.PI); // Positive Z hemisphere.
+  const part = (name, geo, mat, parent, x, y, z, sx = 1, sy = 1, sz = 1, order = 6) => {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = name;
+    mesh.position.set(x, y, z);
+    mesh.scale.set(sx, sy, sz);
+    mesh.renderOrder = order;
+    mesh.layers.enable(1);
+    parent.add(mesh);
+    return mesh;
+  };
 
   const eyes = [-1, 1].map(side => {
+    const socket = new THREE.Group();
+    socket.name = side < 0 ? 'gudu-eye-left' : 'gudu-eye-right';
+    socket.position.set(side * 0.19, 0.080, 0.35);
+    socket.rotation.y = side * 0.24435;
+    face.add(socket);
     const eye = new THREE.Group();
-    eye.position.set(side * 0.258, 0.102, 0.066);
-    eye.rotation.y = side * 0.18;
-    eye.name = side < 0 ? 'gudu-eye-left' : 'gudu-eye-right';
-    face.add(eye);
-
-    const frameGeo = side < 0 ? guduAssets.eyeFrameLeft : guduAssets.eyeFrame;
-    part3D(frameGeo, obsidianFrameMat, 0, 0, 0, 1.12, 1.14, 1.08, eye, 5);
-    // Deep glossy obsidian eyeball dome (#14080e) guaranteeing crisp readability from medium/wide shots
-    part3D(sphereUnit, obsidianSocketMat, 0, 0, 0.008, 0.136, 0.154, 0.054, eye, 5);
-
+    eye.name = 'gudu-eye-open';
+    socket.add(eye);
+    part('eyeLiner', guduAssets.eyeLiner, ink, eye, 0, 0, 0.008);
+    part('eyeSclera', guduAssets.eyeSclera, cream, eye, 0, 0, 0);
     const iris = new THREE.Group();
-    iris.position.set(-side * 0.012, 0.005, 0.022);
     eye.add(iris);
-    // Warm amber-gold iris ring framing a large deep-obsidian pupil core
-    part3D(guduAssets.crystalIris, amberIrisRingMat, 0, -0.004, 0, 0.96, 0.96, 0.88, iris, 6);
-    part3D(sphereUnit, pupilObsidianMat, 0, 0.004, 0.034, 0.080, 0.096, 0.034, iris, 7);
-    // Primary & secondary crisp pure-white catchlight sparkles
-    part3D(sphereUnit, catchlightMat, -side * 0.006 + 0.035, 0.046, 0.062, 0.033, 0.037, 0.020, iris, 8);
-    part3D(sphereUnit, catchlightMat, -side * 0.004 - 0.030, -0.036, 0.058, 0.015, 0.017, 0.018, iris, 8);
+    part('amberIris', bead, irisMat, iris, 0, 0, 0.040, 0.051, 0.052, 0.016);
+    part('obsidianPupil', bead, ink, iris, 0, 0, 0.052, 0.043, 0.044, 0.010);
+    part('catchlight-main', bead, highlight, iris, -0.017, 0.017, 0.061, 0.014, 0.014, 0.005);
+    part('catchlight-small', bead, highlight, iris, 0.017, -0.017, 0.061, 0.006, 0.006, 0.004);
 
-    // Expressive sculpted flame brow ridge perched above each eye
-    const brow = new THREE.Group();
-    brow.position.set(side * 0.258, 0.268, 0.086);
-    brow.rotation.y = side * 0.16;
-    face.add(brow);
-    part3D(browGeo, browBaseMat, 0, -0.006, -0.006, side < 0 ? -1.06 : 1.06, 1.06, 1.0, brow, 6);
-    part3D(browGeo, browCrestMat, 0, 0.004, 0.004, side < 0 ? -0.92 : 0.92, 0.86, 0.95, brow, 7);
+    const hinge = new THREE.Group();
+    hinge.scale.set(0.136, 0.151, 0.079);
+    socket.add(hinge);
+    const lid = part('upperEyelid', guduAssets.upperEyelid, lidMat, hinge, 0, 0, 0);
+    const happy = part('happyEyeArc', guduAssets.happyEyeArc, ink, socket, 0, 0, 0.018);
+    happy.visible = false;
+    const lash = part('sleepingLash', guduAssets.happyEyeArc, ink, socket, 0, -0.047, 0.083, 0.93, 0.61, 0.44);
+    lash.rotation.z = Math.PI;
+    lash.visible = false;
 
-    return { side, eye, iris, brow };
+    const brow = part('flameBrows', guduAssets.happyEyeArc, browMat, socket, 0.016 * side, 0.181, -0.026, 0.80, 0.74, 0.65);
+    const cheek = part('cheekBlushes', dome, blushMat, socket, 0.072 * side, -0.204, -0.008, 0.084, 0.044, 0.030, 5);
+    return { side, socket, eye, iris, brow, lid, happy, lash, cheek };
   });
 
-  // 3D Sculpted Smile Crescent & Open-Mouth Cavity
   const mouth = new THREE.Group();
   mouth.name = 'gudu-mouth';
-  mouth.position.set(0, -0.232, 0.090);
+  mouth.position.set(0, -0.143, 0.353);
   face.add(mouth);
-
   const smileShape = new THREE.Shape();
-  smileShape.moveTo(-0.88, 0.32);
-  smileShape.quadraticCurveTo(0, -0.04, 0.88, 0.32);
-  smileShape.bezierCurveTo(0.68, -0.82, -0.68, -0.82, -0.88, 0.32);
-  const smileGeo = new THREE.ExtrudeGeometry(smileShape, {
-    depth: 0.10, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.022, bevelSegments: 1, curveSegments: 14,
+  smileShape.moveTo(-0.92, 0.48);
+  smileShape.quadraticCurveTo(0.0, -0.23, 0.92, 0.48);
+  smileShape.bezierCurveTo(0.65, -0.86, -0.65, -0.86, -0.92, 0.48);
+  const smile = part('smile', new THREE.ShapeGeometry(smileShape, 24), ink, mouth, 0, 0, 0.018);
+  const open = part('mouthCavity', bead, mouthRed, mouth, 0, 0, 0, 0.88, 0.85, 0.035);
+  const tongueShape = new THREE.Shape();
+  tongueShape.moveTo(0, -0.42);
+  tongueShape.bezierCurveTo(-0.92, -0.07, -0.53, 0.72, 0, 0.36);
+  tongueShape.bezierCurveTo(0.49, 0.74, 0.88, -0.05, 0, -0.42);
+  const tongueGeo = new THREE.ExtrudeGeometry(tongueShape, {
+    depth: 0.04, bevelEnabled: true, bevelThickness: 0.012, bevelSize: 0.03, bevelSegments: 3, curveSegments: 18,
   });
-  smileGeo.center();
-  const smile = part3D(smileGeo, mouthObsidianMat, 0, 0, 0, 1, 1, 1, mouth, 6);
-  const open = part3D(sphereUnit, mouthObsidianMat, 0, 0, -0.02, 0.68, 0.76, 0.26, mouth, 6);
-  const innerTongue = part3D(sphereUnit, throatMat, 0, -0.22, 0.03, 0.42, 0.34, 0.18, mouth, 7);
+  const innerTongue = part('flameTongue', tongueGeo, tongueMat, mouth, 0, -0.32, 0.032, 0.78, 0.67, 0.19);
 
-  // 4. 36 Spiraling Rising Hearth Ember Sparks inside the brick chamber
-  const EMBER_SPARKS = 36;
-  const sparkGeo = new THREE.OctahedronGeometry(0.028, 0);
-  const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: true });
+  // 4. 18 Spiraling Rising Hearth Ember Sparks inside the brick chamber
+  const EMBER_SPARKS = 18;
+  const sparkGeo = new THREE.IcosahedronGeometry(0.009, 1);
+  const sparkMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: true, transparent: true, opacity: 0.73, depthWrite: false });
   const embers = new THREE.InstancedMesh(sparkGeo, sparkMat, EMBER_SPARKS);
   embers.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   embers.name = 'gudu-hearth-embers';
@@ -1554,8 +1580,8 @@ function buildGudu(torso, stepFx, steamPlume) {
 
   // Smoothed tutor hand & body pose channels
   const handCur = {
-    lx: -0.66, ly: -0.16, lz: 0.22, lrx: 0.18, lry: 0.15, lrz: 0.35,
-    rx: 0.66, ry: -0.16, rz: 0.22, rrx: 0.18, rry: -0.15, rrz: -0.35,
+    lx: -0.46, ly: -0.14, lz: 0.28, lrx: 0.18, lry: 0.15, lrz: 0.35,
+    rx: 0.46, ry: -0.14, rz: 0.28, rrx: 0.18, rry: -0.15, rrz: -0.35,
     leanX: 0, leanZ: 0, hopY: 0,
   };
 
@@ -1610,14 +1636,14 @@ function buildGudu(torso, stepFx, steamPlume) {
   }
 
   function computeTutorTargets(time, breath) {
-    const floatL = 0.035 * Math.sin(time * 3.8 + 0.6);
-    const floatR = 0.035 * Math.sin(time * 3.8 + 2.4);
+    const floatL = 0.012 * Math.sin(time * 3.8 + 0.6);
+    const floatR = 0.012 * Math.sin(time * 3.8 + 2.4);
     switch (tutorPose) {
       case 'greet': {
         const wave = Math.sin(time * 9.4);
         return {
-          lx: -0.64, ly: -0.20 + floatL, lz: 0.24, lrx: 0.20, lry: 0.22, lrz: 0.44,
-          rx: 0.76 + 0.05 * wave, ry: 0.28 + 0.03 * Math.abs(wave), rz: 0.46,
+          lx: -0.45, ly: -0.14 + floatL, lz: 0.24, lrx: 0.20, lry: 0.22, lrz: 0.44,
+          rx: 0.52 + 0.05 * wave, ry: 0.28 + 0.03 * Math.abs(wave), rz: 0.46,
           rrx: 0.16, rry: -0.22, rrz: -0.46 + 0.42 * wave,
           leanX: 0.03, leanZ: -0.07, hopY: 0.02 * Math.abs(wave),
         };
@@ -1626,8 +1652,8 @@ function buildGudu(torso, stepFx, steamPlume) {
         const beatL = Math.sin(time * 5.4);
         const beatR = Math.sin(time * 5.4 + 1.4);
         return {
-          lx: -0.78, ly: 0.02 + 0.045 * beatL, lz: 0.48, lrx: 0.42, lry: 0.35, lrz: 0.66 + 0.12 * beatL,
-          rx: 0.78, ry: 0.02 + 0.045 * beatR, rz: 0.48, rrx: 0.42, rry: -0.35, rrz: -0.66 - 0.12 * beatR,
+          lx: -0.55, ly: 0.02 + 0.045 * beatL, lz: 0.48, lrx: 0.42, lry: 0.35, lrz: 0.66 + 0.12 * beatL,
+          rx: 0.55, ry: 0.02 + 0.045 * beatR, rz: 0.48, rrx: 0.42, rry: -0.35, rrz: -0.66 - 0.12 * beatR,
           leanX: 0.05, leanZ: 0.03 * beatL, hopY: 0.015 * Math.sin(time * 5.4),
         };
       }
@@ -1644,8 +1670,8 @@ function buildGudu(torso, stepFx, steamPlume) {
         const bounce = Math.abs(Math.sin(time * 7.8));
         const pump = Math.sin(time * 10.6);
         return {
-          lx: -0.72, ly: 0.44 + 0.06 * bounce, lz: 0.38, lrx: 0.14, lry: 0.18, lrz: 0.36 + 0.20 * pump,
-          rx: 0.72, ry: 0.44 + 0.06 * bounce, rz: 0.38, rrx: 0.14, rry: -0.18, rrz: -0.36 - 0.20 * pump,
+          lx: -0.48, ly: 0.34 + 0.06 * bounce, lz: 0.38, lrx: 0.14, lry: 0.18, lrz: 0.36 + 0.20 * pump,
+          rx: 0.48, ry: 0.34 + 0.06 * bounce, rz: 0.38, rrx: 0.14, rry: -0.18, rrz: -0.36 - 0.20 * pump,
           leanX: -0.04, leanZ: 0.05 * pump, hopY: 0.12 * bounce,
         };
       }
@@ -1659,8 +1685,8 @@ function buildGudu(torso, stepFx, steamPlume) {
       }
       default:
         return {
-          lx: -0.66, ly: -0.16 + floatL, lz: 0.22, lrx: 0.18, lry: 0.16, lrz: 0.34 * breath,
-          rx: 0.66, ry: -0.16 + floatR, rz: 0.22, rrx: 0.18, rry: -0.16, rrz: -0.34 * breath,
+          lx: -0.46, ly: -0.14 + floatL, lz: 0.28, lrx: -0.36, lry: 0.26, lrz: -2.82 + 0.07 * breath,
+          rx: 0.46, ry: -0.14 + floatR, rz: 0.28, rrx: -0.36, rry: -0.26, rrz: 2.82 - 0.07 * breath,
           leanX: 0, leanZ: 0, hopY: 0,
         };
     }
@@ -1674,7 +1700,7 @@ function buildGudu(torso, stepFx, steamPlume) {
       else if (tutorPose === 'think' || tutorPose === 'point') name = 'curious';
       else if (tutorPose === 'greet') name = 'proud';
     }
-    const [eyeH, tilt, mouthW, mouthH, , power, outerHex, midHex, coreHex] = GUDU_EXPRESSIONS[name];
+    const [eyeH, tilt, mouthW, mouthH, cheekSize, power, outerHex, midHex, coreHex] = GUDU_EXPRESSIONS[name];
     const t = beat?.seconds ?? time - start;
     const hic = name === 'hiccup' ? t - (beat ? 0.47 : 0) : -1;
     const gulp = smoothstep(hic, 0, 0.19) * (1 - smoothstep(hic, 0.22, 0.50));
@@ -1699,108 +1725,125 @@ function buildGudu(torso, stepFx, steamPlume) {
     const blink = smoothstep(Math.min(phase, 1 - phase), 0.004, 0.026);
     const shy = name === 'nervous' ? 0.80 : 1.0;
 
-    // Update hearth ember bed & 3-layer GLSL curl-noise cel flame uniforms
+    // Keep the coals and three translucent layers in phase.
     hearthBedSpec.uniforms.uTime.value = time;
     hearthBedSpec.uniforms.uHeat.value = clamp(0.45 + 0.55 * heat, 0.25, 1.35) * (1 - 0.35 * asleep);
 
     const activePower = power * (1 - 0.38 * asleep) * (tutorPose === 'cheer' ? 1.12 : 1.0);
-    for (const spec of [mantleSpec, coreSpec, innerHeartSpec, crownSpec, handSpec]) {
+    for (const spec of [mantleSpec, coreSpec, heartSpec, handSpec, wispSpec]) {
       spec.uniforms.uTime.value = time;
       spec.uniforms.uPower.value = activePower;
     }
-    mantleSpec.uniforms.uBaseColor.value.setHex(0xd63610);
-    mantleSpec.uniforms.uMidColor.value.setHex(outerHex);
-    mantleSpec.uniforms.uCoreColor.value.setHex(0xff7b22);
-    crownSpec.uniforms.uBaseColor.value.setHex(0xd93812);
-    crownSpec.uniforms.uMidColor.value.setHex(outerHex);
-    crownSpec.uniforms.uCoreColor.value.setHex(midHex);
-    handSpec.uniforms.uBaseColor.value.setHex(outerHex);
-    handSpec.uniforms.uMidColor.value.setHex(midHex);
-    handSpec.uniforms.uCoreColor.value.setHex(coreHex);
-    coreSpec.uniforms.uBaseColor.value.setHex(outerHex);
-    coreSpec.uniforms.uMidColor.value.setHex(midHex);
-    coreSpec.uniforms.uCoreColor.value.setHex(coreHex);
-    innerHeartSpec.uniforms.uBaseColor.value.setHex(coreHex);
-    innerHeartSpec.uniforms.uMidColor.value.setHex(name === 'hiccup' ? 0xe8c4d8 : 0xffe184);
-    innerHeartSpec.uniforms.uCoreColor.value.setHex(name === 'hiccup' ? 0xf5dce8 : 0xfff1b8);
-
+    const mantle = mantleSpec.uniforms, core = coreSpec.uniforms, heart = heartSpec.uniforms;
+    mantle.uColorOuterCoral.value.setHex(name === 'hiccup' ? outerHex : 0xe8340e);
+    mantle.uColorMidAmber.value.setHex(outerHex).lerp(emotionLight.setHex(midHex), 0.32);
+    mantle.uColorHotCore.value.setHex(coreHex);
+    core.uColorOuterCoral.value.setHex(outerHex);
+    core.uColorMidAmber.value.setHex(midHex);
+    core.uColorHotCore.value.setHex(coreHex).lerp(innerHot, 0.4);
+    heart.uColorOuterCoral.value.setHex(coreHex);
+    heart.uColorHotCore.value.setHex(name === 'hiccup' ? 0xf5dce8 : 0xfff5be);
+    handSpec.uniforms.uColorOuterCoral.value.setHex(outerHex);
+    handSpec.uniforms.uColorMidAmber.value.setHex(midHex);
     if (name === 'idle') {
-      if (temperature < 0.70) {
-        const coolK = (0.70 - temperature) / 0.75;
-        mantleSpec.uniforms.uBaseColor.value.lerp(tempCool, coolK * 0.75);
-        mantleSpec.uniforms.uMidColor.value.lerp(tempCool, coolK * 0.55);
-        coreSpec.uniforms.uMidColor.value.lerp(tempCool, coolK * 0.45);
-        crownSpec.uniforms.uBaseColor.value.lerp(tempCool, coolK * 0.75);
-        handSpec.uniforms.uBaseColor.value.lerp(tempCool, coolK * 0.65);
-      } else {
-        const hotK = (temperature - 0.70) / 1.10;
-        mantleSpec.uniforms.uBaseColor.value.lerp(tempHot, hotK * 0.65);
-        coreSpec.uniforms.uCoreColor.value.lerp(innerHot, hotK * 0.45);
-        crownSpec.uniforms.uBaseColor.value.lerp(tempHot, hotK * 0.65);
-      }
+      const cool = clamp((0.7 - temperature) / 0.6, 0, 1);
+      const hot = clamp((temperature - 0.7) / 1.1, 0, 1);
+      mantle.uColorOuterCoral.value.lerp(tempCool, 0.75 * cool).lerp(tempHot, 0.65 * hot);
+      mantle.uColorMidAmber.value.lerp(tempCool, 0.55 * cool);
+      core.uColorMidAmber.value.lerp(tempCool, 0.45 * cool);
+      core.uColorHotCore.value.lerp(innerHot, 0.45 * hot);
+      handSpec.uniforms.uColorOuterCoral.value.lerp(tempCool, 0.65 * cool);
     }
 
-    const breath = 1 + 0.042 * Math.sin(time * 7.6) + 0.022 * Math.sin(time * 15.1);
+    const breath = 1 + 0.025 * Math.sin(time * 5.2) + 0.012 * Math.sin(time * 11.1);
     const tutorTarget = computeTutorTargets(time, breath);
     const blend = (dt > 0 && dt < 0.25) ? (1 - Math.exp(-dt * 14)) : 1.0;
     for (const k of Object.keys(handCur)) {
-      handCur[k] = lerp(handCur[k], tutorTarget[k], blend);
+      const diff = tutorTarget[k] - handCur[k];
+      const delta = k.endsWith('rz') ? Math.atan2(Math.sin(diff), Math.cos(diff)) : diff;
+      handCur[k] += delta * blend;
     }
 
-    leftHandPivot.position.set(handCur.lx, handCur.ly, handCur.lz);
-    leftHandPivot.rotation.set(handCur.lrx, handCur.lry, handCur.lrz);
-    rightHandPivot.position.set(handCur.rx, handCur.ry, handCur.rz);
-    rightHandPivot.rotation.set(handCur.rrx, handCur.rry, handCur.rrz);
-    const handScale = shy * (0.92 + 0.08 * breath) * (1 - 0.25 * asleep);
-    leftHandPivot.scale.setScalar(handScale);
-    rightHandPivot.scale.setScalar(handScale);
-
-    const squashX = shy * (1 + 0.12 * gulp);
-    const stretchY = shy * breath * (0.94 + 0.08 * power) * (1 - asleep * 0.18) * (1 - 0.08 * gulp);
+    const squashX = shy * (1 + 0.10 * gulp);
+    const stretchY = shy * breath * (0.94 + 0.06 * power) * (1 - asleep * 0.16) * (1 - 0.08 * gulp);
     mantleFlame.scale.set(squashX, stretchY, squashX);
-    coreFlame.scale.set(squashX * 0.79, stretchY * 0.81 * (1 - asleep * 0.20), squashX * 0.79);
-    innerHeartFlame.scale.set(squashX * 0.46, stretchY * 0.42 * (1 - asleep * 0.28), squashX * 0.46);
-
-    crownAnchor.position.y = 0.43 * stretchY;
-    crownAnchor.rotation.z = -handCur.leanZ * 0.65 + 0.06 * Math.sin(time * 6.2);
-    crownAnchor.rotation.x = -0.05 + 0.05 * Math.cos(time * 5.1);
-    crownAnchor.scale.set(squashX, stretchY * (tutorPose === 'cheer' ? 1.14 : 1.0), squashX);
-
-    bodyAnchor.position.y = -0.04 + handCur.hopY;
+    coreFlame.scale.set(squashX, stretchY * (1 - asleep * 0.15), squashX);
+    innerHeart.scale.set(squashX, stretchY * (1 - asleep * 0.20), squashX);
+    bodyAnchor.position.y = 0.06 + handCur.hopY + 0.36 * (stretchY - 1);
     bodyAnchor.rotation.x = handCur.leanX;
     bodyAnchor.rotation.z = handCur.leanZ
       + (name === 'curious' ? -0.08 : name === 'proud' ? 0.05 : 0)
       + (name === 'nervous' ? 0.042 * Math.sin(time * 21) : 0.020 * Math.sin(time * 2.6));
 
-    face.scale.set(squashX, shy * (1 - asleep * 0.12), 1);
-    face.position.y = -0.01 - 0.14 * (1 - shy) - 0.12 * asleep - 0.04 * gulp;
+    for (const { side, pivot, stem, origin } of hands) {
+      if (side < 0) {
+        pivot.position.set(handCur.lx, handCur.ly, handCur.lz);
+        pivot.rotation.set(handCur.lrx, handCur.lry, handCur.lrz);
+      } else {
+        pivot.position.set(handCur.rx, handCur.ry, handCur.rz);
+        pivot.rotation.set(handCur.rrx, handCur.rry, handCur.rrz);
+      }
+      pivot.position.multiplyScalar(shy);
+      pivot.scale.setScalar(shy * (1 - 0.15 * asleep));
+      // Fit a tapered flame stem from inside the shoulder to the moving palm.
+      wristEnd.set(0, -0.043 * pivot.scale.x, 0).applyQuaternion(pivot.quaternion).add(pivot.position);
+      wristAxis.copy(wristEnd).addScaledVector(origin, -shy);
+      stem.position.copy(origin).multiplyScalar(shy);
+      stem.scale.set(shy, wristAxis.length(), shy);
+      wristAxis.normalize();
+      outward.set(side, 0.34, 0);
+      binormal.crossVectors(outward, wristAxis).normalize();
+      outward.crossVectors(wristAxis, binormal);
+      stem.quaternion.setFromRotationMatrix(bend.makeBasis(outward, wristAxis, binormal));
+    }
 
-    const eyeOpen = eyeH * Math.max(0.08, blink * (1 - 0.96 * asleep) * (1 - 0.76 * gulp));
-    for (const { side, eye, iris, brow } of eyes) {
-      eye.scale.set(1 + 0.07 * (1 - eyeOpen), Math.max(0.12, eyeOpen), 1);
-      const eyeY = 0.102 + side * (name === 'curious' ? 0.036 : 0);
-      eye.position.y = eyeY;
-      eye.rotation.z = side * (-0.24 * tilt);
-      const lookX = tutorPose === 'point' ? 0.020 : tutorPose === 'think' ? 0.028 : (name === 'curious' ? -0.032 : name === 'nervous' ? 0.028 * Math.sin(time * 9) : -side * 0.012);
-      iris.position.x = lookX;
-      brow.position.y = eyeY + 0.132 + 0.036 * Math.min(1.15, eyeOpen) + 0.010 * Math.sin(time * 5.2 + side);
-      brow.rotation.z = side * (-0.34 * tilt + 0.05 * Math.sin(time * 4.1));
+    face.scale.setScalar(shy);
+    face.position.y = -0.035 * asleep - 0.028 * gulp;
+    const delight = name === 'happy' || tutorPose === 'cheer';
+    const closeAmount = clamp(Math.max(1 - blink, asleep, gulp, (0.92 - eyeH) * 0.64), 0, 1);
+    for (const { side, socket, eye, iris, brow, lid, happy, lash, cheek } of eyes) {
+      socket.position.y = 0.08 + side * (name === 'curious' ? 0.015 : 0);
+      socket.rotation.z = -side * 0.16 * tilt;
+      eye.visible = !delight;
+      happy.visible = delight;
+      lid.visible = !delight && closeAmount > 0.001;
+      lash.visible = !delight && closeAmount > 0.84;
+      cheek.scale.x = 0.084 * cheekSize;
+      // The entire hemisphere turns over the fixed sclera and both lenses.
+      lid.rotation.x = Math.PI * (closeAmount - 1);
+      iris.position.x = tutorPose === 'point' ? 0.025 : tutorPose === 'think' ? 0.028
+        : name === 'curious' ? -0.021 : name === 'nervous' ? 0.019 * Math.sin(time * 9) : -side * 0.012;
+      iris.position.y = (tutorPose === 'think' ? 0.027 : name === 'curious' ? -0.005 : -0.019)
+        + 0.005 * Math.sin(time * 3.5);
+      brow.position.y = 0.177 + 0.011 * eyeH + 0.007 * Math.sin(time * 5.2 + side);
+      brow.rotation.z = side * (-0.54 * tilt + 0.05 * Math.sin(time * 4.1));
     }
 
     const speaking = tutorPose === 'explain' || tutorPose === 'greet' || tutorPose === 'cheer';
     const talkPulse = speaking ? (0.5 + 0.5 * Math.sin(time * 11.2)) : 0;
-    open.visible = anticipation > 0.12 || speaking || name === 'curious' || name === 'hiccup' || name === 'nervous';
+    open.visible = anticipation > 0.12 || speaking || delight || name === 'curious' || name === 'hiccup' || name === 'nervous';
     innerTongue.visible = open.visible;
     smile.visible = !open.visible;
-    innerTongue.position.y = -0.22 + 0.04 * Math.sin(time * 12.0);
-    mouth.scale.set(
-      0.28 * mouthW + 0.10 * anticipation + 0.04 * talkPulse,
-      0.17 * mouthH + 0.18 * anticipation + 0.09 * talkPulse,
-      1
-    );
-    mouth.position.y = -0.232 - 0.045 * anticipation;
+    innerTongue.position.y = -0.32 + 0.07 * Math.sin(time * 12.0);
+    mouth.scale.set(0.135 * mouthW + 0.026 * anticipation + 0.018 * talkPulse,
+      0.097 * mouthH + 0.041 * anticipation + 0.041 * talkPulse, 1);
+    mouth.position.y = -0.147 - 0.035 * anticipation;
 
-    // Update 36 spiraling rising hearth ember sparks inside the brick chamber
+    for (let i = 0; i < wisps.count; i++) {
+      const seed = i * 0.6180339887 % 1;
+      const age = (time * (0.49 + 0.37 * seed) + i * 0.271) % 1;
+      const angle = 6.283 * seed + age * 1.55;
+      const r = 0.38 + seed * 0.19 - age * 0.24;
+      emberPose.position.set(Math.cos(angle) * r, 0.07 + age * 0.83 + seed * 0.11, Math.sin(angle) * r * 0.42 - 0.08);
+      emberPose.rotation.set(0, angle, -0.36 * Math.sin(angle + age * 4.7));
+      const size = (0.35 + 0.75 * smoothstep(age, 0, 0.34)) * (1 - smoothstep(age, 0.34, 1));
+      emberPose.scale.setScalar(Math.max(0.001, size * (0.45 + 0.55 * seed) * (1 - 0.70 * asleep)));
+      emberPose.updateMatrix();
+      wisps.setMatrixAt(i, emberPose.matrix);
+    }
+    wisps.instanceMatrix.needsUpdate = true;
+
+    // Update 18 spiraling rising hearth ember sparks inside the brick chamber
     const sparkRate = 0.62 + 0.44 * activePower + 0.34 * heat;
     for (let i = 0; i < EMBER_SPARKS; i++) {
       const seed = (i * 0.6180339887) % 1;
@@ -1867,7 +1910,7 @@ function buildGudu(torso, stepFx, steamPlume) {
     sag,
     update,
     isHiccup(beat) { return expression(beat) === 'hiccup' ? 1 : 0; },
-    getGuduAnchor(out = new THREE.Vector3()) { return face.localToWorld(out.set(0, 0.015, 0.08)); },
+    getGuduAnchor(out = new THREE.Vector3()) { return face.localToWorld(out.set(0, 0.06, 0.35)); },
     reset() {
       mood = 'idle';
       tutorPose = 'idle';
@@ -2482,7 +2525,7 @@ export function createCastle({ cinematic = false } = {}) {
   torso.add(chimneyTip);
   const steamPlume = buildVolumetricSteamPlume(torso);
 
-  // 5. 3D Volumetric Curl-Noise Flame Spirit Gudu inside the 1.35m deep recessed firebrick hearth
+  // Recessed firebrick hearth and Gudu.
   const gudu = buildGudu(torso, stepFx, steamPlume);
   steamPlume.mesh.layers.enable(1);
   gudu.furnaceLight.layers.enable(1);
@@ -2723,7 +2766,7 @@ export function createCastle({ cinematic = false } = {}) {
   addNewelPost(deckTrim, -0.18, 8.12, -1.88, 0.58);
   addBalustradeRun(deckTrim, 2.40, -1.88, -0.10, -1.88, 8.12, 0.27);
 
-  // 2. Observation Terrace (terrace: carries the 3 Master Heads & Compass, rises smoothly with builtFloors!)
+  // 2. Observation Terrace (terrace: navigator and compass, rises smoothly with builtFloors!)
   const terrace = new THREE.Group();
   torso.add(terrace);
   terrace.add(box(5.08, 0.12, 1.24, matWood, 0, 0.04, 0.30));
@@ -2804,61 +2847,6 @@ export function createCastle({ cinematic = false } = {}) {
   }
   torso.add(bowlGroup);
 
-  // ---------- 三位师傅头 ----------
-  const goggleRingGeo = beveledRingGeo(0.16, 0.10, 0.05, 16);
-  const heads = [];
-  const headX = [-2.05, 0, 2.05];
-  LAYERS.forEach((layer, i) => {
-    const g = new THREE.Group();
-    g.position.set(headX[i], 0.95, 0.6);
-    g.add(bindMetallicIBL(cyl(0.075, 0.11, 0.5, 8, matIron, 0, -0.55, 0), matIron));
-    g.add(bindMetallicIBL(cyl(0.2, 0.22, 0.1, 12, matIron, 0, -0.78, 0), matIron));
-    const headMat = new THREE.MeshStandardMaterial({ color: 0x8a7d72, roughness: 0.55, metalness: 0.25, emissive: 0x000000, emissiveIntensity: 0 });
-    const skull = sphere(0.42, headMat, 0, 0, 0, 18, 14);
-    skull.scale.set(1, 0.95, 0.96);
-    g.add(skull);
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0x2a2320 });
-    g.add(sphere(0.068, eyeMat, -0.14, 0.04, 0.349, 8, 6));
-    g.add(sphere(0.068, eyeMat, 0.14, 0.04, 0.349, 8, 6));
-    const capMat = new THREE.MeshStandardMaterial({ color: 0x494150, roughness: 0.55, metalness: 0.3, emissive: 0x000000, emissiveIntensity: 0 });
-    if (i === 0) {
-      const brim = cyl(0.52, 0.54, 0.07, 14, capMat, 0, 0.33, 0);
-      g.add(brim);
-      g.add(cone(0.42, 0.72, 14, capMat, 0, 0.36, 0));
-    } else if (i === 1) {
-      g.add(cyl(0.43, 0.45, 0.25, 14, capMat, 0, 0.4, 0));
-      g.add(sphere(0.42, capMat, 0, 0.46, -0.02, 14, 8));
-      const gog = bindMetallicIBL(new THREE.Mesh(goggleRingGeo, matBrass), matBrass);
-      gog.position.set(-0.14, 0.04, 0.38);
-      g.add(gog);
-      const gog2 = bindMetallicIBL(gog.clone(), matBrass);
-      gog2.position.x = 0.14;
-      g.add(gog2);
-    } else {
-      g.add(cyl(0.38, 0.4, 0.3, 14, capMat, 0, 0.4, 0));
-      g.add(cyl(0.28, 0.3, 0.12, 14, capMat, 0, 0.58, 0));
-      g.add(sphere(0.12, capMat, -0.11, 0.72, 0, 10, 8));
-      g.add(sphere(0.12, capMat, 0.11, 0.72, 0, 10, 8));
-      g.add(cone(0.13, 0.24, 8, capMat, 0, 0.52, 0));
-    }
-    const label = makeTextSprite({
-      title: layer.name, width: 230, height: 84, bg: 'rgba(14,13,34,0.92)',
-      border: hex(layer.headColor), borderWidth: 5, titleColor: '#fff3da', titleSize: 50,
-      radius: 24, pad: 10, scale: 0.78, weight: 700, brass: hex(layer.headColor),
-    });
-    // Permanently hide rooftop floating layer plaques so the upper ship silhouette stays clean and uncluttered
-    label.position.set(i === 0 ? -0.96 : i === 1 ? 3.95 : 1.72, i === 1 ? 1.92 : 0.88, 0.78);
-    label.renderOrder = 2;
-    label.visible = false;
-    g.add(label);
-    const glow = makeGlowSprite(layer.headColor, 3.0, 0);
-    glow.position.set(0, 0.05, -0.08);
-    g.add(glow);
-    batchTrim(g, [capMat, eyeMat, matBrass, matIron]);
-    terrace.add(g);
-    heads.push({ group: g, headMat, eyeMat, capMat, glow, label, layerColor: layer.headColor, phase: i * 1.7, state: 'idle', baseY: 0.95, labelY: label.position.y });
-  });
-
   // ---------- 楼层 / 钢梁 / 窗户 动态状态 ----------
   const floors = [];
   let builtFloors = 0;
@@ -2915,7 +2903,6 @@ export function createCastle({ cinematic = false } = {}) {
     organPulse.name = 'organ-install-highlight';
     organPulse.visible = false;
     group.add(organPulse);
-    heads.forEach(({ group: head }) => { head.visible = false; });
     bowlGroup.visible = false;
   }
 
@@ -2995,54 +2982,11 @@ export function createCastle({ cinematic = false } = {}) {
     }
   }
 
-  function setHeads(activeIndex, built) {
-    heads.forEach((h, i) => {
-      if (activeIndex < 3 && i === activeIndex) {
-        h.state = 'active';
-        h.headMat.color.set(0xfff0d2);
-        h.headMat.emissive.set(h.layerColor);
-        h.headMat.emissiveIntensity = 0.45;
-        h.eyeMat.color.set(0xfff6c8);
-        h.capMat.color.set(h.layerColor);
-        h.capMat.emissive.set(h.layerColor);
-        h.capMat.emissiveIntensity = 0.55;
-        h.label.material.opacity = 0;
-        h.labelScale = 0;
-        h.label.visible = false;
-      } else if (i < built) {
-        h.state = 'done';
-        h.headMat.color.set(0xe6d3b3);
-        h.headMat.emissive.set(h.layerColor);
-        h.headMat.emissiveIntensity = 0.12;
-        h.eyeMat.color.set(h.layerColor);
-        h.capMat.color.set(h.layerColor).multiplyScalar(0.7);
-        h.capMat.emissive.set(h.layerColor);
-        h.capMat.emissiveIntensity = 0.18;
-        h.label.material.opacity = 0;
-        h.labelScale = 0;
-        h.label.visible = false;
-      } else {
-        h.state = 'idle';
-        h.headMat.color.set(0x776c66);
-        h.headMat.emissive.set(0x000000);
-        h.headMat.emissiveIntensity = 0;
-        h.eyeMat.color.set(0x2a2320);
-        h.capMat.color.set(0x443d4e);
-        h.capMat.emissive.set(0x000000);
-        h.capMat.emissiveIntensity = 0;
-        h.label.material.opacity = 0;
-        h.labelScale = 0;
-        h.label.visible = false;
-      }
-    });
-  }
-  setHeads(0, 0);
+  // Lesson progression still calls this public hook after the terrace props were retired.
+  function setHeads() {}
 
   function setLabelsVisible(visible) {
     castleLabelsVisible = Boolean(visible);
-    heads.forEach(h => {
-      h.label.visible = false;
-    });
     if (starToken?.userData?.label) {
       starToken.userData.label.visible = castleLabelsVisible;
     }
@@ -3145,7 +3089,6 @@ export function createCastle({ cinematic = false } = {}) {
     for (let i = 0; i < windows.length; i++) setWindowLit(i, false);
     if (starToken) { torso.remove(starToken); disposeTree(starToken); starToken = null; }
     setBowlVisual({ state: 'empty' });
-    setHeads(-1, 0);
     walkPhase = 0;
     tuck = 0;
     wingDeploy = 0;
@@ -3284,24 +3227,6 @@ export function createCastle({ cinematic = false } = {}) {
     wingMat.emissiveIntensity = 0.22 + flightK * (0.55 + 0.15 * Math.sin(time * 4.4));
     wingMat.emissive.setRGB(0.23 + 0.5 * flightK, 0.12 + 0.3 * flightK, 0.05 + 0.08 * flightK);
 
-    heads.forEach((h) => {
-      const bobH = h.state === 'active' ? Math.sin(time * 3.1 + h.phase) * 0.07 : Math.sin(time * 1.5 + h.phase) * 0.02;
-      h.group.position.y = h.baseY + bobH;
-      h.label.visible = false;
-      if (h.state === 'active') {
-        h.glow.material.opacity = 0.48 + 0.12 * Math.sin(time * 3.4);
-        h.group.rotation.y = Math.sin(time * 1.1 + h.phase) * 0.16;
-        const gs = 2.9 + 0.2 * Math.sin(time * 3.0);
-        h.glow.scale.set(gs, gs, 1);
-      } else if (h.state === 'done') {
-        h.glow.material.opacity = 0.14;
-        h.group.rotation.y = 0;
-      } else {
-        h.glow.material.opacity = 0;
-        h.group.rotation.y = 0;
-      }
-    });
-
     floors.forEach(f => {
       if (f.userData.appear < 1) {
         f.userData.appear = Math.min(1, f.userData.appear + dt * 3.0);
@@ -3391,9 +3316,6 @@ export function createCastle({ cinematic = false } = {}) {
 
   function applyLabels(labels) {
     if (!labels) return;
-    if (Array.isArray(labels.heads)) {
-      labels.heads.forEach((name, i) => { if (heads[i] && name) retextSprite(heads[i].label, { title: name }); });
-    }
     if (labels.starToken) {
       starTokenTitle = labels.starToken;
       if (starToken) retextSprite(starToken.userData.label, { title: starTokenTitle });

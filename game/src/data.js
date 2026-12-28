@@ -1,16 +1,16 @@
 // 游戏数据：《词灵号：玩懂大模型》 TokenCraft
-// 保持 v1-v6 全部导出 100% 向后兼容，供 world.js / castle.js / codex.js 直接调用，并涵盖 6 岛 + 急诊 + 造物航线配置
+// 6 个词块槽位由三幕委托共用，标题与提示和语言包保持一致。
 
 export const SLOT_IDS = ['castle', 'e', 'le', 'ta', 'xiang', 'chi'];
 
 // 6 座地面词片小屋的稳定空间槽位与基础外观（各委托与自定义句子动态更新文字与注意力火苗）
 export const TOKENS = [
-  { id: 'castle', char: '词灵号', num: 1, pos: [-21, -13], color: 0xe0a568, roof: 0xb4452f, accent: 0xffc35c, sign: '烧煤的蒸汽飞船' },
-  { id: 'e',      char: '饿',     num: 2, pos: [-15.5, -22], color: 0xe8c27a, roof: 0xd98a2b, accent: 0xffb347, sign: '炉肚子空空缺燃料' },
-  { id: 'le',     char: '了',     num: 3, pos: [-5.5, -27], color: 0xa8c3b5, roof: 0x4f8f83, accent: 0x7fd1c0, sign: '顺口语气词没线索' },
-  { id: 'ta',     char: '它',     num: 4, pos: [5.5, -27],  color: 0xb7a6d9, roof: 0x6b5aa8, accent: 0xa892ff, sign: '说的就是词灵号' },
-  { id: 'xiang',  char: '想',     num: 5, pos: [15.5, -22], color: 0xe6a9b9, roof: 0xc2577c, accent: 0xff86ad, sign: '盼着补充能量' },
-  { id: 'chi',    char: '吃',     num: 6, pos: [21, -13],   color: 0xd6b38a, roof: 0x8a6a4a, accent: 0xd9aa74, sign: '张开炉口吞燃料' },
+  { id: 'castle', char: '词灵号', num: 1, pos: [-21, -13], color: 0xe0a568, roof: 0xb4452f, accent: 0xffc35c, sign: '靠炉火驱动的飞船' },
+  { id: 'e',      char: '饿',     num: 2, pos: [-15.5, -22], color: 0xe8c27a, roof: 0xd98a2b, accent: 0xffb347, sign: '炉膛缺少燃料' },
+  { id: 'le',     char: '了',     num: 3, pos: [-5.5, -27], color: 0xa8c3b5, roof: 0x4f8f83, accent: 0x7fd1c0, sign: '助词，不含燃料线索' },
+  { id: 'ta',     char: '它',     num: 4, pos: [5.5, -27],  color: 0xb7a6d9, roof: 0x6b5aa8, accent: 0xa892ff, sign: '代词，回指主语词灵号' },
+  { id: 'xiang',  char: '想',     num: 5, pos: [15.5, -22], color: 0xe6a9b9, roof: 0xc2577c, accent: 0xff86ad, sign: '表示意愿' },
+  { id: 'chi',    char: '吃',     num: 6, pos: [21, -13],   color: 0xd6b38a, roof: 0x8a6a4a, accent: 0xd9aa74, sign: '在这里指补充燃料' },
 ];
 
 export const TOKEN_BY_ID = Object.fromEntries(TOKENS.map(t => [t.id, t]));
@@ -54,39 +54,39 @@ export const CHAPTERS = [
     layers: [
       {
         index: 1,
-        name: '第1步：找主角',
+        name: '第1层 · 指代消解',
         short: '找',
         headColor: 0xffc65c,
-        question: '是谁肚子饿了，正等着加燃料？',
-        hint: '点亮「①词灵号」「②饿」「⑥吃」三座关键小屋（跳过语气词「③了」），再点「点火猜词」！',
+        question: '「它」回指哪个主语？',
+        hint: '点亮主语，再看代词怎样把前后两句连起来。',
         weights: { castle: 0.4, e: 0.35, chi: 0.25 },
         recipe: ['castle'],
         focus: ['castle', 'e'],
-        boilLine: '蒸汽炉点火！把「词灵号」烧煤飞船的特征送进信息主管道汇总。',
+        boilLine: '「它」回指「词灵号」，后半句也在说这艘飞船。',
       },
       {
         index: 2,
-        name: '第2步：看状态',
+        name: '第2层 · 状态与动作',
         short: '看',
         headColor: 0x7fd8c8,
-        question: '飞船现在是什么状态，正要做哪件事？',
-        hint: '连上「①词灵号」「②饿」「⑥吃」，就能看清谁缺燃料要补充',
+        question: '主语处在什么状态，要做什么？',
+        hint: '用三条线索试一次，再加上「了」比较星级。',
         weights: { castle: 0.4, e: 0.35, chi: 0.25 },
         recipe: ['castle', 'e'],
         focus: ['e', 'chi'],
-        boilLine: '第 2 道炉膛汇总完毕！「谁在吃」与「肚子饿」两条线索合到了一起。',
+        boilLine: '注意力按权重汇总主语、状态和动作的特征。',
       },
       {
         index: 3,
-        name: '第3步：猜燃料',
+        name: '第3层 · 残差读出',
         short: '猜',
         headColor: 0xff8fae,
-        question: '把三条关键线索合起来，信尾最该填哪个词？',
-        hint: '蒸汽攒满即可飞上云海选词轮，看看「星火」排第几！',
+        question: '哪个候选词的概率最高？',
+        hint: '穿过任意星环选词，比较你的选择和概率排名。',
         weights: { castle: 0.3, e: 0.4, chi: 0.3 },
         recipe: ['e', 'chi'],
         focus: ['castle', 'e', 'chi'],
-        boilLine: '3 道蒸汽炉全部汇总就位！热气推着飞船升上云海猜词轮！',
+        boilLine: '读出层从残差流算出得分（Logits），Softmax 再把得分换成概率。',
       },
     ],
     ringLogits: { gear: 0.0, mud: 0.38, spark: 1.04 },
@@ -129,39 +129,39 @@ export const CHAPTERS = [
     layers: [
       {
         index: 1,
-        name: '第1步：辨词义',
+        name: '第1层 · 辨认语境',
         short: '辨',
         headColor: 0xffc65c,
-        question: '后半句「拿起苹果新？」说的是水果还是电子产品？',
-        hint: '试试先选「红苹果+很甜」飞上去看歪向「果汁」，再换选「拿起+新」拿 3 星',
+        question: '第二个「苹果」指水果还是电子产品？',
+        hint: '先点水果词，记录「果汁」的概率。换一组词，哪一个排名变了？',
         weights: { ta: 0.38, xiang: 0.24, chi: 0.38 },
         recipe: ['ta', 'xiang'],
         focus: ['xiang', 'chi'],
-        boilLine: '蒸汽炉按你点亮的线索汇总词义：选水果词会偏向果汁，选「拿起+新」会偏向手机！',
+        boilLine: '同一词块初始向量相同。这里「红苹果」与「苹果」分属两个编号。',
       },
       {
         index: 2,
-        name: '第2步：看搭配',
+        name: '第2层 · 位置与搭配',
         short: '搭',
         headColor: 0x7fd8c8,
-        question: '哪几个前后词决定了第二个「苹果」的真正意思？',
-        hint: '只点亮最关键的「拿起」与「新」，省算力就能把「手机」推上第一名',
+        question: '拿掉位置信息，词序还能影响预测吗？',
+        hint: '在自由实验里打乱门牌，保持选词不变。',
         weights: { ta: 0.5, chi: 0.5 },
         recipe: ['chi', 'ta'],
         focus: ['ta', 'chi'],
-        boilLine: '第 2 道炉膛把前后搭配线索送进信息主管道汇总，留住原句关键信息。',
+        boilLine: '位置编码改变查询与键的匹配分数，进而改变线索权重。',
       },
       {
         index: 3,
-        name: '第3步：猜下一词',
+        name: '第3层 · 更新词义',
         short: '猜',
         headColor: 0xff8fae,
-        question: '准备好飞上云海看看哪一个词排第一了吗？',
-        hint: '不设拦截！任何线索组合都能点火升空，亲眼看真实的概率分布',
+        question: '「手机」和「果汁」的得分差了多少？',
+        hint: '穿过星环，回放哪些线索权重最高。',
         weights: { xiang: 0.45, chi: 0.55 },
         recipe: ['xiang', 'chi'],
         focus: ['xiang', 'chi'],
-        boilLine: '3 道蒸汽炉汇总完成！升空看看云海猜词轮算出的真实概率！',
+        boilLine: '注意力把线索的加权值写入残差流，读出层据此给候选词打分。',
       },
     ],
     ringLogits: { gear: 0.0, mud: 0.16, spark: 0.98 },
@@ -204,39 +204,39 @@ export const CHAPTERS = [
     layers: [
       {
         index: 1,
-        name: '第1步：找地点',
+        name: '第1层 · 定位观察者',
         short: '地',
         headColor: 0xffc65c,
-        question: '站在月球抬头看，哪颗蓝色星球挂在夜空？',
-        hint: '挑出「月球」与「蓝色」关键线索，升空后记得把偏高的温度 1.8 调稳',
+        question: '宇航员站在哪里，眼前的星球是什么颜色？',
+        hint: '先选两条线索，预测哪一个词会排第一。',
         weights: { le: 0.5, chi: 0.5 },
         recipe: ['le', 'castle'],
         focus: ['le', 'chi'],
-        boilLine: '蒸汽炉锁定「月球」与「蓝色」两条关键特征并送进信息主管道汇总。',
+        boilLine: '观察位置和颜色都能改变候选词得分。',
       },
       {
         index: 2,
-        name: '第2步：看动作',
+        name: '第2层 · 概率归一化',
         short: '看',
         headColor: 0x7fd8c8,
-        question: '抬头望向夜空的线索齐了吗？',
-        hint: '只靠「月球+蓝色」两座核心小屋也能省算力拿满 3 星',
+        question: '升温会换掉榜首，还是缩小领先幅度？',
+        hint: '固定线索，对比 1.8 和 0.7 下的三个百分比。',
         weights: { ta: 0.5, xiang: 0.5 },
         recipe: ['ta', 'xiang'],
         focus: ['ta', 'xiang'],
-        boilLine: '第 2 道炉膛把抬头观察的线索合入信息主管道。',
+        boilLine: '原始得分先除以温度，再换成总和为 100% 的概率。',
       },
       {
         index: 3,
-        name: '第3步：调温度',
+        name: '第3层 · 核采样',
         short: '温',
         headColor: 0xff8fae,
-        question: '准备升空：高温 1.8 会把「披萨」与「鲸鱼」搅进抽签池吗？',
-        hint: '升空后拖动右侧温度滑杆，对比低温稳选第一名与高温冷门词乱入',
+        question: '高温下，哪些低分词更容易抽到？',
+        hint: '在图鉴第 7 站多抽几次，比较不同 Top-p 的候选池。',
         weights: { le: 0.5, chi: 0.5 },
         recipe: ['le', 'chi'],
         focus: ['le', 'chi'],
-        boilLine: '3 道蒸汽炉汇总完成！注意云海温度正停在 1.8 高温乱抽档！',
+        boilLine: 'Top-p 按概率从高到低累加，达到阈值后截去尾部。',
       },
     ],
     ringLogits: { gear: 0.0, mud: 0.25, spark: 1.09 },
@@ -249,7 +249,7 @@ export function getChapter(idx = 0) {
   return CHAPTERS[n];
 }
 
-// 8 大航线目的地定义（第 1-6 研究岛 + 夜班急诊台 + 5 槽词灵造物台）
+// 8 大航线目的地定义（第 1-6 研究岛 + 夜海风暴古剧场 + 5 槽词灵造物台）
 export const DESTINATIONS = [
   { key: 'island-1', mode: 'island', island: 1, themeId: 'ch1', focusOrgan: null, installedOrgans: [] },
   { key: 'island-2', mode: 'island', island: 2, themeId: 'ch2', focusOrgan: 'compass', installedOrgans: ['compass'] },
@@ -272,7 +272,7 @@ export const LAYERS = CHAPTERS[0].layers;
 // 星火落地三处
 export const PICKUP_POINTS = [[8.5, 8.5], [-9.0, 9.0], [0, 14.0]];
 
-// 云海星环：几何槽位固定（gear / mud / spark），文字与概率随真因果计算核与炉温实时变化
+// 云海星环：几何槽位固定（gear / mud / spark），文字与概率由计算核按线索和温度实时更新
 export const RING_Z = -40;
 export const RINGS = [
   { id: 'gear',  char: '齿轮', prob: 0.14, x: -16, color: 0x8fb4ff, accent: 0x5f7fd6 },

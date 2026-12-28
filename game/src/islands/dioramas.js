@@ -212,6 +212,52 @@ function bindMetallicReflection(THREE, mesh, material) {
   return mesh;
 }
 
+function makeStorybookCharacterMaterial(THREE, windTime = null) {
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true, side: THREE.DoubleSide, roughness: 0.74, envMapIntensity: 0.72,
+  });
+  // The override normal pass uses undeformed positions and would ink a second hem.
+  if (windTime) mat.userData.tcSkipGeometry = true;
+  mat.customProgramCacheKey = () => windTime ? 'artisan-cape' : 'artisan';
+  mat.onBeforeCompile = shader => {
+    if (windTime) {
+      shader.uniforms.uWindTime = windTime;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uWindTime;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          // The origin is the fastening at the neck. Pin the collar and its trim.
+          float u = clamp((length(position) - 0.26) / 0.96, 0.0, 1.0);
+          float wave = sin(uWindTime * 5.2 - u * 4.8 + position.x * 1.5);
+          float gust = sin(uWindTime * 2.1 - u * 3.2);
+          transformed += pow(u, 1.45) * vec3(0.026 * wave, 0.012 * gust,
+                                              0.021 * gust + 0.009 * wave);
+        `);
+    }
+    // Change only the diffuse irradiance, keeping Three's shadowed light colors,
+    // specular response, environment and the pipeline's screen-space AO hook.
+    const physical = THREE.ShaderChunk.lights_physical_pars_fragment.replace(
+      'reflectedLight.directDiffuse += irradiance * diffuseBRDF',
+      `float ndl = dot(geometryNormal, directLight.direction);
+       float wrapDiff = clamp(ndl * 0.58 + 0.42, 0.0, 1.0);
+       float terminator = (ndl + 0.05) / 0.28;
+       float sssBand = exp(-terminator * terminator) * 0.24;
+       vec3 wrapLight = vec3(wrapDiff) + vec3(1.0, 0.42, 0.28) * sssBand;
+       reflectedLight.directDiffuse += directLight.color * wrapLight * diffuseBRDF`
+    );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <lights_physical_pars_fragment>', physical)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        float rim = pow(1.0 - saturate(dot(normal, geometryViewDir)), 3.0);
+        vec3 sky = vec3(0.62, 0.78, 1.12);
+        #if NUM_DIR_LIGHTS > 0
+          sky = mix(sky, vec3(1.0, 0.97, 0.87), smoothstep(0.8, 2.4, directionalLights[0].color.r));
+        #endif
+        totalEmissiveRadiance += diffuseColor.rgb * sky * (0.16 * rim);
+      `);
+  };
+  return mat;
+}
+
 function createBatchMaterialLibrary(THREE, { stoneMap = null, woodMap = null, fog = true, trackMat = m => m } = {}) {
   return {
     stone: trackMat(
@@ -641,6 +687,20 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     trackMat,
   });
 
+  const windTime = { value: 0 };
+  const artisanMats = {
+    cloth: trackMat(makeStorybookCharacterMaterial(THREE)),
+    cape: trackMat(makeStorybookCharacterMaterial(THREE, windTime)),
+    glint: trackMat(new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide })),
+    glass: trackMat(new THREE.MeshStandardMaterial({
+      vertexColors: true, transparent: true, opacity: 0.52, depthWrite: false,
+      roughness: 0.15, emissive: 0x64e1de, emissiveIntensity: 0.28,
+    })),
+    ember: trackMat(new THREE.MeshBasicMaterial({
+      color: new THREE.Color().setScalar(1.38), vertexColors: true, side: THREE.DoubleSide,
+    })),
+  };
+
   const sharedStoneMat = sharedBatchMats.stone;
   const sharedFoliageMat = makeToon({ vertexColors: true });
 
@@ -764,8 +824,10 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
 
     const animGroups = {};
     const rawAnim = asset?.animParts || {};
+    const station = buildingStationKey;
     for (const [partName, partSpec] of Object.entries(rawAnim)) {
       if (!partSpec) continue;
+      const character = partName.startsWith('artisan');
       const pivot = Array.isArray(partSpec.pivot) ? partSpec.pivot : [0, 0, 0];
       const partBatches = partSpec.batches || partSpec.staticBatches || partSpec;
       const pGroup = new THREE.Group();
@@ -776,16 +838,17 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
 
       for (const [bName, packed] of Object.entries(partBatches)) {
         if (!Array.isArray(packed)) continue;
-        const geo = trackGeo(decodePackedBatchGeometry(THREE, packed, scale));
+        const geo = trackGeo(decodePackedBatchGeometry(THREE, packed, partSpec.scale ?? scale));
         if (!geo) continue;
         const materialKey = batchMaterialKey(bName);
         const baseMat = sharedBatchMats[materialKey] || sharedBatchMats.stone;
-        const mat = cloneDynamicMats ? trackMat(baseMat.clone()) : baseMat;
+        const mat = character
+          ? (partName === 'artisanCape' ? artisanMats.cape : artisanMats[materialKey] || artisanMats.cloth)
+          : (cloneDynamicMats ? trackMat(baseMat.clone()) : baseMat);
         const mesh = new THREE.Mesh(geo, mat);
         mesh.name = partName + '-' + bName;
-        mesh.castShadow = materialKey !== 'ember';
-        mesh.receiveShadow = materialKey !== 'ember';
-        if (materialKey === 'metal' || materialKey === 'crystal') {
+        mesh.castShadow = mesh.receiveShadow = materialKey !== 'ember' && materialKey !== 'glint' && materialKey !== 'glass';
+        if (!character && (materialKey === 'metal' || materialKey === 'crystal')) {
           bindMetallicReflection(THREE, mesh, mat);
         }
         pGroup.add(mesh);
@@ -796,22 +859,81 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       animGroups[partName] = pGroup;
     }
 
-    const { artisan, artisanArm } = animGroups;
-    if (artisan && artisanArm) {
-      artisan.add(artisanArm);
-      artisanArm.position.sub(artisan.position);
+    const {
+      artisan, artisanHead: head, artisanArm: armL, artisanArmR: armR,
+      artisanForeL: foreL, artisanForeR: foreR, artisanCape: cape,
+      artisanOrrery: orrery, artisanPage: page, artisanLoupe: loupe,
+    } = animGroups;
+    // All exports store island-space pivots. Keep the local socket centers fixed
+    // when the torso turns, an elbow flexes or the smith moves to the anvil.
+    function joint(parent, child) {
+      if (!child) return;
+      child.position.sub(parent.userData.basePivot);
+      parent.add(child);
     }
+    joint(artisan, head);
+    joint(artisan, cape);
+    joint(artisan, armL);
+    joint(artisan, armR);
+    joint(armL, foreL);
+    joint(armR, foreR);
+    joint(foreL, orrery);
+    joint(foreL, page);
+    joint(head, loupe);
 
     function poseArtisan(time, strike = false, facing = strike ? 0 : 0.13) {
-      if (!artisan || !artisanArm) return;
-      artisan.scale.y = 1 + Math.sin(time * 2.05) * 0.011;
-      artisan.rotation.y = facing + Math.sin(time * 0.9) * 0.035;
+      if (!head) return;
+      windTime.value = time;
+      const breath = Math.sin(time * 2.05);
+      const glance = Math.sin(time * 0.9);
+      artisan.scale.y = 1 + breath * (strike ? 0.002 : 0.006);
+      artisan.rotation.y = facing + glance * 0.035;
+      head.rotation.set(0.026 * breath, 0.11 * glance, 0.028 * Math.sin(time * 1.35));
+      armL.rotation.x = 0.018 * breath;
+      armR.rotation.x = -0.018 * breath;
+      foreL.rotation.x = -0.036 * breath;
+      foreR.rotation.x = 0.036 * breath;
       if (strike) {
         const beat = ((time * 1.15 % 1) + 1) % 1;
-        artisanArm.rotation.x = -0.62 + 0.73 * smoothstep(0.48, 0.83, beat) * (1 - smoothstep(0.84, 1, beat));
-      } else {
-        const wave = smoothstep(0.15, 0.85, Math.sin(time * 0.81));
-        artisanArm.rotation.z = 0.05 + wave * (0.21 + Math.sin(time * 7) * 0.22);
+        const lift = smoothstep(0.04, 0.59, beat) - smoothstep(0.59, 0.82, beat);
+        const flex = smoothstep(0.10, 0.64, beat) - smoothstep(0.64, 0.84, beat);
+        // Swing outward on the smith's right side toward the hot billet so the
+        // hammer head clears the face, moustache and beard across the full arc.
+        armR.rotation.set(0.24 - 0.52 * lift, -0.14 - 0.28 * lift, -0.22 - 0.14 * lift);
+        foreR.rotation.set(0.24 - 0.42 * flex, -0.12 - 0.22 * flex, 0.18 + 0.10 * flex);
+        armL.rotation.set(-0.58, -0.055, 0.70);
+        foreL.rotation.set(0.398, -0.85, -0.65);
+        head.rotation.x = 0.16 - 0.12 * lift;
+      } else if (page) {
+        const turn = smoothstep(0.52, 0.94, Math.sin(time * 0.92));
+        // Leave room for the curved sheet above the opposite page.
+        page.rotation.y = -2.16 * turn;
+        foreL.rotation.x -= 0.034 * turn;
+        head.rotation.x += 0.18;
+        head.rotation.y += 0.13 - 0.09 * turn;
+        foreR.rotation.z = 0.044 * Math.sin(time * 4.6);
+      } else if (loupe) {
+        const focus = smoothstep(-0.25, 0.45, Math.sin(time * 0.74));
+        loupe.rotation.x = 0.88 * focus;
+        head.rotation.x += 0.14 * focus;
+        foreL.rotation.x -= 0.13 * focus;
+      } else if (orrery || station === 'island-6') {
+        const wave = smoothstep(0.34, 0.87, Math.sin(time * 0.81));
+        armR.rotation.z = -0.14 * wave;
+        foreR.rotation.z = wave * (0.12 + 0.20 * Math.sin(time * 6.3));
+        armL.rotation.y = 0.23 + 0.023 * glance;
+        if (orrery) {
+          foreL.rotation.x += 0.19;
+          foreL.rotation.z = -0.17;
+          orrery.rotation.y = time * 0.78;
+          head.rotation.x -= 0.12 * (1 - wave);
+          head.rotation.y += 0.14 * (1 - wave);
+        } else {
+          foreL.rotation.z = -0.15 + 0.026 * breath;
+        }
+      } else if (station === 'island-5') {
+        foreL.rotation.x -= 0.11 * (1 + glance);
+        head.rotation.y += 0.13 * glance;
       }
     }
 
@@ -1198,6 +1320,7 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     sp.visible = labelsVisible;
     sp.userData.bilingualSpec = labelSpec;
     sp.userData.anchorPos = worldPos.clone();
+    sp.userData.baseOpacity = sp.material?.opacity ?? 1;
     sp.userData.stationKey = buildingStationKey;
     allLabels.push(sp);
     return sp;
@@ -1436,12 +1559,16 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
   const camCheckDir = new THREE.Vector3();
   const labelNdcA = new THREE.Vector3();
   const labelNdcB = new THREE.Vector3();
+  const camWorldPos = new THREE.Vector3();
+  const labelWorldPos = new THREE.Vector3();
+  const anchorWorldPos = new THREE.Vector3();
 
   function clampActiveLabelsToSafeScreen(camera) {
     if (!camera || !activeKey || activeKey === 'island-1' || !labelsVisible) return;
     const entry = mounted.get(activeKey);
     if (!entry || !entry.group.visible) return;
     camera.updateMatrixWorld();
+    camera.getWorldPosition(camWorldPos);
     const activeSprites = allLabels.filter(
       sp => sp && sp.visible && sp.userData && sp.userData.stationKey === activeKey
     );
@@ -1487,6 +1614,18 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
         }
         rec.sp.position.copy(labelNdcB);
       }
+    }
+
+    for (const sp of activeSprites) {
+      if (!sp.material) continue;
+      sp.getWorldPosition(labelWorldPos);
+      anchorWorldPos.copy(sp.userData.anchorPos || sp.position);
+      if (sp.parent && sp.parent.isObject3D) {
+        sp.parent.localToWorld(anchorWorldPos);
+      }
+      const dist = Math.min(camWorldPos.distanceTo(labelWorldPos), camWorldPos.distanceTo(anchorWorldPos));
+      const baseOp = sp.userData.baseOpacity ?? 1;
+      sp.material.opacity = dist < 4.2 ? baseOp * smoothstep(2.4, 4.2, dist) : baseOp;
     }
   }
 
@@ -2080,6 +2219,11 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     const astroWarmLight = new THREE.PointLight(0xffd488, 14, 16, 1.5);
     astroWarmLight.position.set(5.2, 7.6, 1.2);
     group.add(towerCyanFill, dialWarmLight, astroWarmLight);
+    if (decoded.animGroups.artisan) {
+      const scholarWarmFill = new THREE.PointLight(0xffdca8, 1.45, 6.5, 1.6);
+      scholarWarmFill.position.set(1.2, 1.5, 1.4);
+      decoded.animGroups.artisan.add(scholarWarmFill);
+    }
 
     // 洪钟通过验算时的金色谐振光环
     const haloMat = trackMat(
@@ -2278,6 +2422,11 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     const harborWarmLight = new THREE.PointLight(0xffc67a, 14, 22, 1.45);
     harborWarmLight.position.set(-1.8, 5.4, 1.6);
     group.add(harborWarmLight);
+    if (decoded.animGroups.artisan) {
+      const scholarWarmFill = new THREE.PointLight(0xffdca8, 1.45, 6.5, 1.6);
+      scholarWarmFill.position.set(1.2, 1.5, 1.4);
+      decoded.animGroups.artisan.add(scholarWarmFill);
+    }
 
     // 船坞运河灵动波纹水面
     const canalWater = createRippleWaterSurface({
@@ -2424,6 +2573,11 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     const retortWarmLight = new THREE.PointLight(0xffc674, 15, 18, 1.45);
     retortWarmLight.position.set(-1.2, 3.8, -2.2);
     group.add(sanctuarySkyLight, retortWarmLight);
+    if (decoded.animGroups.artisan) {
+      const scholarWarmFill = new THREE.PointLight(0xffdca8, 1.45, 6.5, 1.6);
+      scholarWarmFill.position.set(1.2, 1.5, 1.4);
+      decoded.animGroups.artisan.add(scholarWarmFill);
+    }
 
     shrines.forEach(([sx, sy, sz], idx) => {
       const spMat = trackMat(
@@ -2805,6 +2959,11 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     const anvilHearthLight = new THREE.PointLight(0xffbd64, 18, 20, 1.45);
     anvilHearthLight.position.set(1.2, 4.5, 0.4);
     group.add(anvilHearthLight);
+    if (smith) {
+      const smithWarmFill = new THREE.PointLight(0xffdca8, 1.45, 6.5, 1.6);
+      smithWarmFill.position.set(1.2, 1.5, 1.4);
+      smith.add(smithWarmFill);
+    }
 
     // 5 道柱廊羽化微光流汇聚向停泊的飞船
     const slotColors = [0xffc867, 0x8ef5dc, 0x79d6fc, 0xd3a1ff, 0xff967e];

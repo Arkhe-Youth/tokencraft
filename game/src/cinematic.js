@@ -1,5 +1,5 @@
 import * as THREE from '../vendor/three/three.module.js';
-import { createCastle } from './castle.js';
+import { createCastle, makeStorybookCharacterMaterial } from './castle.js';
 import { createCinemaParticles } from './fx.js';
 import { createBlenderBossGroup, decodePackedBatchGeometry } from './islands/dioramas.js';
 import { cinemaMeshes, cinemaScale } from './assets/cinema-glb.js';
@@ -629,7 +629,7 @@ function createOverlay() {
 
 const ISLAND_COLORS = [0x72a788, 0xd8875f, 0x55a9bb, 0xb18cd5, 0xdda75e, 0x81b3dc];
 const ISLES = [
-  [-25, 48, 7, 11.5], [4, 50.72, -9.45, 13.2], [32, 54, -32, 11.5],
+  [-25, 48, 7, 11.5], [4, 50.72, -9.85, 13.2], [32, 54, -32, 11.5],
   [-36, 61, -31, 9.6], [-11, 67, -57, 12.2], [20, 72, -70, 10.6],
 ];
 const SEAWAY = vec(22, 43, 36);
@@ -798,8 +798,10 @@ function propTexture(kind) {
 }
 
 // The cinema owns these geometries for the same lifetime as the cached movie ship.
-function cinemaAssets() {
+function cinemaAssets(windTime) {
   const materials = {
+    story: makeStorybookCharacterMaterial(),
+    scarf: makeStorybookCharacterMaterial({ side: THREE.DoubleSide }, 0.082),
     paint: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.79 }),
     metal: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.52, roughness: 0.35 }),
     lit: basic(0xffffff, { vertexColors: true }),
@@ -808,17 +810,23 @@ function cinemaAssets() {
       roughness: 0.19, depthWrite: false,
     }),
   };
+  materials.scarf.userData.windTime = windTime;
   const shared = new Map();
   return (parent, name) => {
     const node = group(parent, name);
-    const { batches, pivot } = cinemaMeshes[name];
+    const { batches, pivot, scale = cinemaScale } = cinemaMeshes[name];
     node.position.fromArray(pivot);
     for (const [key, pair] of Object.entries(batches)) {
       if (!shared.has(pair)) {
-        // Unpadded 12-byte records never end in '='. Remove any alignment prefix once.
-        const [v, t] = pair;
-        const clean = v.endsWith('=') ? [btoa(atob(v).slice(v.endsWith('==') ? 1 : 2)), t] : pair;
-        shared.set(pair, decodePackedBatchGeometry(THREE, clean, cinemaScale));
+        const geometry = decodePackedBatchGeometry(THREE, pair, scale);
+        if (key === 'scarf') {
+          const points = geometry.attributes.position;
+          const weight = new Float32Array(points.count);
+          const reach = name === 'cabinScarf' ? 1.14 : 0.89;
+          for (let i = 0; i < weight.length; i++) weight[i] = unit((-points.getX(i) - 0.15) / reach);
+          geometry.setAttribute('windWeight', new THREE.BufferAttribute(weight, 1));
+        }
+        shared.set(pair, geometry);
       }
       const mat = materials[key.replace(/\d+$/, '')];
       const piece = mesh(node, shared.get(pair), mat);
@@ -833,6 +841,16 @@ function mountVista(layer, mount) {
   const islands = group(layer, 'letter-wind-islands');
   const vista = group(islands, 'vistaIslands');
   const islandsBuilt = ISLES.map((_, i) => mount(vista, 'vistaIslands' + i));
+  islandsBuilt[1].traverse(node => {
+    if (!node.isMesh) return;
+    const pos = node.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+      if (z > 8.2 && Math.hypot(x, z) > 10.6 && y > -0.45) pos.setY(i, -0.45);
+    }
+    pos.needsUpdate = true;
+    node.geometry.computeBoundingSphere();
+  });
   const blades = mount(islandsBuilt[0], 'windSails');
   const balloon = mount(layer, 'vintageBalloon');
   const update = (t, portrait) => {
@@ -857,19 +875,27 @@ function reliefCard(parent, mount, material) {
 
 // The wrist follows a prop in cabin space. Bend toward a fixed outward pole
 // so seeking or replaying does not depend on the preceding frame.
-function navigatorArm(cabin, mount, side) {
-  const upper = mount(cabin, 'coatSleeve');
-  const lower = mount(cabin, side < 0 ? 'cardGlove' : 'dialGlove');
+function navigatorArm(cabin, mount, navigator, side) {
+  const arm = side < 0 ? 'L' : 'R';
+  const upper = mount(cabin, 'coatSleeve' + arm);
+  const lower = mount(cabin, 'coatCuff' + arm);
+  const hand = mount(cabin, side < 0 ? 'cardGlove' : 'dialGlove');
+  const wrist = side < 0 ? vec(-0.175, -0.103, -0.086) : vec(0.077, 0.164, -0.225);
+  const target = vec();
   const axis = vec(0, 1, 0), direction = vec(), elbow = vec(), pole = vec(), bone = vec();
-  const shoulder = vec(side * 0.51, 2.735, -2.04);
-  const reach = side < 0 ? 1.04 : 0.858;
+  const shoulder = vec(side * 0.355, 2.013, 0).add(navigator.position);
+  const reach = side < 0 ? 0.94 : 0.835;
   function fit(object, a, b) {
     object.position.copy(a);
     bone.subVectors(b, a);
     object.scale.y = bone.length();
     object.quaternion.setFromUnitVectors(axis, bone.normalize());
   }
-  return target => {
+  return (contact, orientation) => {
+    hand.position.copy(contact);
+    if (orientation) hand.quaternion.copy(orientation);
+    else hand.quaternion.identity();
+    target.copy(wrist).applyQuaternion(hand.quaternion).add(contact);
     direction.subVectors(target, shoulder);
     const half = direction.length() / 2;
     direction.normalize();
@@ -887,14 +913,14 @@ function mountLibrary(layer, mount) {
   cabin.position.copy(CABIN);
   mount(cabin, 'navigatorCabin');
   const navigator = mount(cabin, 'cabinNavigator');
-  navigator.position.z = -2.04;
+  mount(navigator, 'cabinScarf');
   const head = mount(navigator, 'flightCap');
   const tray = mount(cabin, 'cardTray');
   tray.position.set(-0.88, 1.95, -1.09);
   tray.scale.x = 0.56;
   const wheel = mount(cabin, 'astrolabe');
-  const grip = navigatorArm(cabin, mount, -1);
-  const turn = navigatorArm(cabin, mount, 1);
+  const grip = navigatorArm(cabin, mount, navigator, -1);
+  const turn = navigatorArm(cabin, mount, navigator, 1);
   const finger = vec();
   const chart = mesh(cabin, new THREE.PlaneGeometry(3.35, 1.68),
     new THREE.MeshStandardMaterial({ map: makeSeaChartTex(), roughness: 0.9 }), 0, 1.717, -0.84);
@@ -971,13 +997,15 @@ function mountLibrary(layer, mount) {
       0.12 - 0.33 * rise + 0.61 * move, -0.048 + 0.035 * Math.sin(t * 1.26));
     tray.position.y = 1.917 + rise * 0.088 + 0.025 * Math.sin(t * 2.2);
     wheel.rotation.y = Math.sin(t * 0.8) * 0.093 - 0.61 * move;
-    turn(finger.set(0.57, 0.185, 0).applyQuaternion(wheel.quaternion).add(wheel.position));
+    turn(finger.set(0.57, 0.176, 0).applyQuaternion(wheel.quaternion).add(wheel.position), wheel.quaternion);
     spark.material.opacity = 0.45 + move * 0.36;
     if (clue.visible) {
-      finger.set(-0.411, -0.162, 0.063).multiplyScalar(clue.scale.x)
+      // Keep the thumb on the changing card face without shrinking the glove.
+      const size = clue.scale.x;
+      finger.set(-0.426 * size, -0.162 * size, 0.047 * size - 0.046)
         .applyQuaternion(clue.quaternion).add(clue.position).sub(CABIN);
     } else finger.set(-1.01, 2.116, -0.83);
-    grip(finger);
+    grip(finger, clue.visible ? clue.quaternion : null);
     for (let i = 0; i < moteCount; i++) {
       const p = motePhase[i];
       moteAttr.setY(i, 0.65 + ((motePos[i * 3 + 1] + t * 0.12 + Math.sin(t * 0.7 + p) * 0.12) % 4.7));
@@ -991,7 +1019,8 @@ function mountLibrary(layer, mount) {
 function makeProps(scene, texture, hexTex, deckHeight) {
   const layer = group(scene, 'cinema-sets');
   layer.visible = false;
-  const mount = cinemaAssets();
+  const windTime = { value: 0 };
+  const mount = cinemaAssets(windTime);
   const ore = new THREE.IcosahedronGeometry(1, 0);
   const puffGeo = makePuffGeo(3);
   const path = (parent, mat, points, width) => ribbon(parent, points.map(point => vec(...point)), mat, width);
@@ -1038,7 +1067,7 @@ function makeProps(scene, texture, hexTex, deckHeight) {
     const person = mount(pier, 'courier' + i);
     person.position.set(x, 0.226, i % 2 * 0.5);
     const hands = mount(person, 'parcel' + i);
-    hands.position.set(0, 1.03, 0.38);
+    mount(person, 'stormScarf' + i);
     return { person, hands };
   });
   for (const sign of [-1, 1]) light(pier, GOLD, 2.12, 0.49, sign * 3.419, 2.77, 2.142);
@@ -1193,7 +1222,7 @@ function makeProps(scene, texture, hexTex, deckHeight) {
   const clouds = Array.from({ length: 15 }, () => light(overcast, 0xd9e8ff, 20, 0.5, 0, 0, 0));
   const particles = createCinemaParticles(layer);
   return {
-    layer, islands, islandsBuilt, balloon, updateIslands, wind, intact, snapped, bolts, strikeMat,
+    layer, windTime, islands, islandsBuilt, balloon, updateIslands, wind, intact, snapped, bolts, strikeMat,
     letters, pier, residents, wire, torn, streamMaterial, bridge, bridgeBoards, cabin, cards,
     updateCabin, sheets, letter, rain, umbrella, quilts, clue, poem, order,
     link, linkOuter, linkInner, linkMats, linkGlow, pistonSteam, pistonPuffs,
@@ -1455,7 +1484,8 @@ export function createCinematic({ scene, camera, world, castle, fx, audio, getLa
       look.copy(ship).add(scratch.set(0, mix(2.9, 4.05, approach), 0.65));
       fov = 47;
     } else if (shot === 3) {
-      actorPoint(eye, face, mix(-1.3, -0.02, travel), mix(0.19, 0.12, travel), mix(5.9, 3.4, travel));
+      const approach = ease(0, 6.4, local);
+      actorPoint(eye, face, mix(-1.3, -0.02, approach), mix(0.19, 0.12, approach), mix(5.9, 2.22, approach));
       actorPoint(look, face, mix(0.3, 0, ease(0.55, 3.05, local)), 0.055, 0.12);
       actorPoint(focus, face, 0.48, 0.20, mix(2.0, 0.05, ease(0.58, 2.13, local)));
       blur = 0.78;
@@ -1479,14 +1509,14 @@ export function createCinematic({ scene, camera, world, castle, fx, audio, getLa
       look.copy(CABIN).add(scratch.set(mix(-0.65, -0.32, travel), mix(2.67, 2.82, travel), -1.55));
       focus.copy(CABIN).add(scratch.set(-0.25, 3.1, -1.38));
       blur = 0.22;
-      fov = mix(54, 48, travel);
+      fov = mix(54, 39, travel);
     } else if (shot === 7 && local < 4.82) {
       const aim = ease(0, 4.2, local);
       eye.copy(CABIN).add(scratch.set(mix(0.85, 0.12, aim), mix(3.49, 3.91, aim), mix(4.16, 3.61, aim)));
       look.copy(CABIN).add(scratch.set(mix(-0.32, 0.03, aim), mix(2.82, 2.68, aim), mix(-1.55, -1.05, aim)));
       cluePosition(focus, local, true);
       blur = 0.36 * (1 - ease(2.15, 3.75, local));
-      fov = 46;
+      fov = mix(39, 36, aim);
     } else if (shot === 7) {
       const recover = ease(4.82, 8, local);
       actorPoint(eye, face, mix(-0.11, 5, recover), mix(0.22, 2.76, recover), mix(3.9, 14, recover));
@@ -1562,6 +1592,7 @@ export function createCinematic({ scene, camera, world, castle, fx, audio, getLa
   function poseScenery(shot, t, flash) {
     const local = t - SHOTS[shot];
     const p = props;
+    p.windTime.value = t;
     const ship = movieCastle.group.position;
     const orbit = shot === 8;
     p.islands.visible = shot < 2 || orbit;
@@ -1650,7 +1681,7 @@ export function createCinematic({ scene, camera, world, castle, fx, audio, getLa
       p.residents.forEach(({ person, hands }, i) => {
         person.rotation.z = flash * Math.sin(local * 22 + i) * 0.13;
         person.rotation.y = (i - 1) * -0.30 + reaction * (i - 1) * 0.35;
-        hands.position.y = 1.03 + (shot === 1 ? ease(2.1, 4.7, local) * 0.38 : 0);
+        hands.rotation.x = -0.46 * reaction + 0.028 * Math.sin(t * 2.3 + i);
       });
     }
     if (shot === 1) {

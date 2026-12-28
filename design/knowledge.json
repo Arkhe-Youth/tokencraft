@@ -1,24 +1,86 @@
 {
-  "version": 3,
-  "goal": "通过 3 页插画故事新手引导、首步实时金光导航、3 幕剧情闯关（基础推理、一词多义消歧、过热炉温排险）与 8 站离线交互实验室，让学习者在桌面与移动端都能亲手操作并直观理解大语言模型从切词到自回归生成的完整推理链。",
-  "player": "8-14 岁中文或英文学习者，以及希望在课堂上用 3D 互动直观讲解 LLM / Transformer 原理的教师与家长（内置一键进阶专业术语模式）。",
+  "version": "1.01",
+  "goal": "学习者先记录故障与预测，只改一项，再比较前后输出。全程八站，从词块、自注意力和概率抽样，走到偏好对齐、外部证据和工具权限，再以未见样本检验修复。",
+  "player": "适合使用简体中文或英文的学习者、教师和家长。同一实验有 9-11 因果探索、12-15 工程进阶、16+ 算法与代码三档。浏览器在本地计算推理指标、模拟训练过程和派单。",
+  "classroomReferences": [
+    {
+      "title": "How AI Works",
+      "publisher": "Code.org",
+      "url": "https://code.org/en-US/curriculum/how-artificial-intelligence-works",
+      "connection": "聊天机器人与大语言模型一课可搭配第 1 岛。预判换一组前文线索是否会改变候选词。"
+    },
+    {
+      "title": "Day of AI",
+      "publisher": "Day of AI，MIT RAISE 参与发起",
+      "url": "https://dayofai.org/curriculum-resources",
+      "connection": "Why Does This Chatbot Feel Like a Person? 讨论拟人感和信任。第 2 岛检查回答依据，第 5 岛检查工具授权。"
+    },
+    {
+      "title": "Experience AI",
+      "publisher": "Raspberry Pi Foundation 与 Google DeepMind",
+      "url": "https://experience-ai.org/en/units/foundations-of-ai-11-14",
+      "connection": "Foundations of AI 第 3、5 课分别讨论数据偏差与训练测试。第 7、8 站用未见工单和独立验证数据延伸这些活动。"
+    }
+  ],
+  "stations": [
+    {
+      "id": "island-1",
+      "title": "高山草海信驿",
+      "focus": ["K0", "K1", "K2", "K3", "K4", "K5", "K6", "K7", "K8"]
+    },
+    {
+      "id": "island-2",
+      "title": "诚实星罗盘",
+      "focus": ["K9"]
+    },
+    {
+      "id": "island-3",
+      "title": "档案飞艇港",
+      "focus": ["K1", "K10"]
+    },
+    {
+      "id": "island-4",
+      "title": "演算副炉坊",
+      "focus": ["K8", "K11"]
+    },
+    {
+      "id": "island-5",
+      "title": "机械臂安检港",
+      "focus": ["K10", "K12"]
+    },
+    {
+      "id": "island-6",
+      "title": "八路棱镜塔",
+      "focus": ["K2", "K13"]
+    },
+    {
+      "id": "clinic",
+      "title": "夜海风暴古剧场",
+      "focus": ["K9", "K10", "K11", "K12", "K14"]
+    },
+    {
+      "id": "forge",
+      "title": "天工造物港",
+      "focus": ["K9", "K10", "K11", "K12", "K14"]
+    }
+  ],
   "chapters": [
     {
       "id": "ch1",
-      "title": "第 1 幕：饥饿的城堡",
-      "sentence": "城堡 饿 了 ， 它 想 吃 ？ -> 星火",
+      "title": "第 1 幕：词灵号饿了",
+      "sentence": "词灵号 饿 了 ， 它 想 吃 ？ -> 星火",
       "focus": ["K0", "K1", "K2", "K3", "K4"]
     },
     {
       "id": "ch2",
-      "title": "第 2 幕：真假苹果大迷案",
-      "sentence": "咬一口 红苹果 很甜 ， 再打开 苹果 去拍照 ？ -> 手机",
-      "focus": ["K1", "K5", "K7"]
+      "title": "第 2 幕：苹果指什么",
+      "sentence": "咬一口 红苹果 很甜 ， 拿起 苹果 新 ？ -> 手机",
+      "focus": ["K1", "K3", "K5", "K7"]
     },
     {
       "id": "ch3",
-      "title": "第 3 幕：失控的炉温与接力长句",
-      "sentence": "宇航员 登上 月球 ， 抬头 看见 闪亮 ？ -> 地球",
+      "title": "第 3 幕：温度与抽样",
+      "sentence": "宇航员 登上 月球 ， 抬头 看见 蓝色 ？ -> 地球",
       "focus": ["K6", "K8"]
     }
   ],
@@ -28,128 +90,212 @@
       "kind": "fact",
       "role": "background",
       "boundary": "simplified",
-      "statement": "切词与词向量（Tokenization & Embeddings）：原始文本先切分为带数字编号的词元（Token），每个词元映射到高维语义坐标，相近概念在向量空间距离更近。",
-      "boundaryNote": "教学简化：第 1 幕开场卡片演示 6 词元编号切分；8 站图鉴第 1-2 站提供离线中英文切词器与 2D 余弦相似度语义地图。",
-      "misconception": "大模型直接整段读懂汉字，或词典只是纯文字查表没有几何距离。",
+      "statement": "文本先切成词块（Token）并取得词表编号。模型按编号查表，得到词向量（Embedding）。比较两个向量的方向，可以估计它们的语义关联。",
+      "boundaryNote": "第 1 岛使用规则切词和 8 维教学向量，图鉴语义地图使用 2 维示例点。真实模型通常从训练数据学出嵌入。",
+      "misconception": "词表编号的差值可以量出两个词的语义距离。",
       "misconceptionSource": "hypothesised",
-      "source": "Sennrich et al. (2016) BPE；Vaswani et al. (2017) §3.4",
+      "source": "Sennrich et al. (2016), Neural Machine Translation of Rare Words with Subword Units / Vaswani et al. (2017), Attention Is All You Need, §3.4",
       "dependsOn": [],
-      "mechanic": "首次游玩提供 3 页插画故事引导与首步实时金光轨迹；第 1 幕开场切词卡片将句子切为 6 个编号词块落成字堡；图鉴第 1-2 站可实时输入中英文切词并点击概念查看语义近邻与余弦相似度。",
-      "verification": "开场展示 6 枚带 ID 词元并支持一键开跑；图鉴第 1 站实时更新中英文切词统计，第 2 站高亮 2 个最高余弦相似度邻居。"
+      "mechanic": "完成首次游玩的三页图文导览。在图鉴第 1 站换一段中英混合输入，再在第 2 站点选概念，观察词块统计与近邻。",
+      "verification": "验证切出的中英文、数字、标点都能还原原文的非空白字符。向量地图按余弦相似度标出两个近邻。"
     },
     {
       "id": "K1",
       "kind": "skill",
       "role": "deciding",
       "boundary": "simplified",
-      "statement": "自注意力与一词多义消歧（Self-Attention）：当前查询 Q（心愿牌）与上下文键 K（字堡招牌）按相关度打分并 softmax 归一成权重，按比例混合值 V（建材）；同一词（如『苹果』）靠不同上下文权重切换词义。",
-      "boundaryNote": "教学简化：每层突出一位师傅头的注意力权重；第 2 幕引入水果干扰陷阱，误食触发针对性糊锅诊断。",
-      "misconception": "只看最近一个词或把所有词平均混合也能正确消歧。",
+      "statement": "自注意力用查询（Query）和键（Key）计算相关性。缩放点积经 Softmax 转成权重，再按权重汇总值（Value），将结果加进残差流。「它」回指「词灵号」，有助于确定后半句的主语。",
+      "boundaryNote": "同一词表 ID 查到相同的初始向量。「红苹果」与「苹果」在实验里是不同词块。航线使用单头 8 维注意力和选词掩码。",
+      "misconception": "语气词、指代词和燃料词对同一个预测位置必然同等重要。",
       "misconceptionSource": "hypothesised",
       "source": "Vaswani et al., Attention Is All You Need (NeurIPS 2017), §3.2.1",
       "dependsOn": ["K0"],
-      "mechanic": "玩家顺着金色丝带与香味火苗挑词混入建材碗；第 2 幕误食『红苹果』『很甜』时弹出专属水果陷阱诊断提示。",
-      "verification": "正确配比进入锅炉盖楼；缺词触发漏料；误食语气词或水果陷阱输出对应原理诊断。"
+      "mechanic": "在图鉴第 4 站选不同的查询词，比较权重。在第 1 岛第 2 幕分别点亮两条水果线索和两条设备线索，观察预测如何变化。",
+      "verification": "图鉴示例每行权重合计 100%。第 2 幕固定温度和位置开关，替换线索后榜首从「果汁」变为「手机」。"
     },
     {
       "id": "K2",
       "kind": "fact",
       "role": "deciding",
       "boundary": "simplified",
-      "statement": "前馈网络（FFN）逐位置独立加工：同一个两层前馈网络（升维 -> 非线性激活 -> 降维）对每个词元分别提纯，彼此不串门。",
-      "boundaryNote": "教学简化：以锅炉房里每个词元单独胀大、收汁示意，进阶模式标注 W2·GELU(W1·x)。",
-      "misconception": "进锅炉后字与字重新混成一团，或 FFN 只是多余装饰。",
+      "statement": "前馈网络（FFN）对每个位置独立应用同一变换。常见实现先升维，经过非线性激活后再降回原维度。",
+      "boundaryNote": "本作通过 8 维特征和简化的非线性更新示意 FFN。真实 Transformer 可以用更宽的投影和不同激活函数。",
+      "misconception": "FFN 会在不同位置之间交换词块信息。",
       "misconceptionSource": "hypothesised",
       "source": "Vaswani et al. (2017), §3.3 Position-wise Feed-Forward Networks",
       "dependsOn": ["K1"],
-      "mechanic": "配齐建材碗后送入中央锅炉房，每个词元团子依次胀大浓缩再落成新楼层。",
-      "verification": "每层开煮逐颗演示胀大收汁并生成对应配比砖墙。"
+      "mechanic": "查看图鉴第 6 站的 FFN 与残差说明，将第 1 岛计算详情的逐词更新与注意力加权分开看。",
+      "verification": "计算核逐位置处理已经聚合过的特征。跨位置的加权在注意力层完成。"
     },
     {
       "id": "K3",
       "kind": "fact",
       "role": "fixed",
-      "fixedReason": "原样钢梁随楼层逐级向上贯通，并在图鉴第 6 站开放开关对比实验。",
+      "fixedReason": "图鉴第 6 站可以切换残差连接。正式实验默认保留残差。",
       "boundary": "simplified",
-      "statement": "残差连接（Residual Connection, x + f(x)）：将子层输入直接加回输出，形成贯穿深层的残差流，避免多层堆叠导致原始信号衰减消失。",
-      "boundaryNote": "教学简化：以老墙不拆、原样钢梁直通顶层示意，并在图鉴第 6 站通过 1-12 层滑杆对比开启与关闭残差钢梁的信号保留率。",
-      "misconception": "每盖新一层会覆盖或抹掉底层原始词义。",
+      "statement": "残差连接 x + f(x) 把输入加回子层输出，为特征和梯度保留直通路径。",
+      "boundaryNote": "图鉴用固定公式显示信号保留率，帮助理解层数变化。该比例并非对真实模型的测量。",
+      "misconception": "每层都会完全覆盖上一层的表示。",
       "misconceptionSource": "hypothesised",
-      "source": "He et al., Deep Residual Learning (2016)；Vaswani et al. (2017) §3.1",
-      "dependsOn": [],
-      "mechanic": "3D 城堡外侧发光钢梁随楼层升高脉冲点亮；图鉴第 6 站可切换 +x 开关观察信号衰减。",
-      "verification": "12 层关闭残差信号跌至 4%，开启残差保持 88% 以上。"
+      "source": "He et al. (2016), Deep Residual Learning for Image Recognition / Vaswani et al. (2017), §3.1",
+      "dependsOn": ["K2"],
+      "mechanic": "在图鉴第 6 站拖动 1-12 层滑杆，对比残差开启与关闭。",
+      "verification": "同为 12 层，图鉴的简化指标在关闭时为 4%，开启时约为 90%。"
     },
     {
       "id": "K4",
       "kind": "fact",
       "role": "background",
       "boundary": "simplified",
-      "statement": "层堆叠（Layer Stacking）：多头注意力、FFN 与残差按层堆叠，逐层提炼从指代、动作到意图的高阶语境理解。",
-      "boundaryNote": "教学简化：每幕固定 3 层与 3 颗星火，真实大模型通常堆叠数十到上百层。",
-      "misconception": "单层就能一次解完复杂长句的所有关系。",
+      "statement": "堆叠的注意力子层与 FFN 子层反复更新残差流。上层接收下层的表示，能重新组合已有线索。",
+      "boundaryNote": "三层教学分镜强调指代、状态与读出。真实模型的某一层没有固定的语法职责。",
+      "misconception": "真实模型的第一层专门找主语，第二层专门找动作。",
       "misconceptionSource": "hypothesised",
       "source": "Vaswani et al. (2017), §3.1",
       "dependsOn": ["K1", "K2", "K3"],
-      "mechanic": "逐层盖满 3 层楼、收集 3 点星火点亮 3 扇窗后解锁蒸汽翅膀起飞。",
-      "verification": "三层分别聚焦不同语境维度，集齐后方可起飞进入云海预测阶段。"
+      "mechanic": "走完第 1 岛的三层展示，检查选词后每层的权重与残差向量。",
+      "verification": "保持前文与选择不变时，追加一次简化层更新会改变残差范数。"
     },
     {
       "id": "K5",
       "kind": "skill",
       "role": "deciding",
       "boundary": "simplified",
-      "statement": "位置编码（Positional Encoding）：自注意力本身对顺序不敏感，必须为每个词元赋予位置信号（门牌号 1-6），否则语序打乱会导致语义撞车。",
-      "boundaryNote": "教学简化：以字堡门牌号示意，第 2 幕提供一键拆除门牌号体验按钮，图鉴第 3 站对比『小狗追城堡』与『城堡追小狗』词袋撞车。",
-      "misconception": "只要词都相同，前后顺序无关紧要。",
+      "statement": "旋转位置编码（RoPE）按位置旋转 Q 和 K 的成对分量，让点积包含相对位置线索。",
+      "boundaryNote": "图鉴撤掉门牌后按相同规则排列两组词块，得到相同的词袋。第 1 岛则把所有位置索引设为零，比较计算结果。",
+      "misconception": "保留词块集合，就能保留字序表达的含义。",
       "misconceptionSource": "hypothesised",
-      "source": "Vaswani et al. (2017), §3.5 Positional Encoding；Su et al. (2021) RoPE",
+      "source": "Vaswani et al. (2017), §3.5 / Su et al. (2021), RoFormer",
       "dependsOn": ["K0"],
-      "mechanic": "第 2 幕心愿牌可一键切换拆门牌号，3D 字堡编号变问号并摇晃，同时句子条编号同步变问号。",
-      "verification": "切换按钮可往返验证 1-6 门牌号与问号无序态。"
+      "mechanic": "在第 2 幕切换门牌，观察角色和动作依赖的先后关系。也可在图鉴第 3 站比较两句主客交换的句子。",
+      "verification": "对图鉴中的两句撤掉门牌并排序，词袋会相同。第 1 岛的位置实验对比交换词序前后 logits。"
     },
     {
       "id": "K6",
       "kind": "skill",
       "role": "deciding",
       "boundary": "simplified",
-      "statement": "温度缩放与幻觉排险（Temperature & Top-p Softmax）：Softmax(z / T) 控制输出概率尖锐度；T 越低越稳妥集中，T 过高会拉平概率并让离谱冷门词发亮，引发 AI 幻觉。",
-      "boundaryNote": "教学简化：云海飞行阶段右侧实时炉温旋钮（T=0.1..1.8）驱动 3 个候选星环的真实 Softmax 概率、火苗大小与炉心色调；第 3 幕故意从 T=1.8 过热起飞让玩家亲手降温排险。",
-      "misconception": "模型胡说八道只是记错了事实，和采样温度无关。",
+      "statement": "读出层给每个候选词一个分数（Logit）。用温度 T 缩放分数，Softmax(z / T) 把它们转为和为 1 的概率。Top-p 按概率从高到低保留候选词，累加至阈值就停止。重新归一化后按概率随机抽样，同一提问也可能得到不同回答。",
+      "boundaryNote": "第 1 岛温度范围为 0.1 到 1.8，图鉴为 0.1 到 2.0。升温会让长尾词分到更多概率，可能放大偏航风险。即使降温，缺少事实依据的回答也可能出错。",
+      "misconception": "模型每次都选榜首，因此同一问题必然给出相同回答。",
       "misconceptionSource": "hypothesised",
-      "source": "Holtzman et al. (2020) Nucleus Sampling；Vaswani et al. (2017) §3.4",
-      "dependsOn": ["K1", "K4"],
-      "mechanic": "拖动炉温滑杆或点击 0.1/0.7/1.8 预设实时改写星环概率；在 T>=1.35 时误穿非目标星环会触发专属 AI 幻觉诊断并引导降温。",
-      "verification": "所有 3 幕在不同温度下 Softmax 概率严格归一且随 T 升高单调趋平。"
+      "source": "Holtzman et al. (2020), The Curious Case of Neural Text Degeneration",
+      "dependsOn": ["K4"],
+      "mechanic": "第 3 幕从 T=1.8 观察边缘词的概率。到图鉴第 7 站固定温度，只改 Top-p，再连续抽样。",
+      "verification": "概率分布归一。调高温度可拉近原始概率差距，降低 Top-p 可将截断的候选词概率置零。抽样结果允许变化。"
     },
     {
       "id": "K7",
       "kind": "fact",
       "role": "fixed",
-      "fixedReason": "第 2 幕地面阶段在字堡后方常驻未来迷雾墙，并在图鉴第 5 站提供交互滑杆。",
+      "fixedReason": "解码器默认只读当前位置及之前的词，图鉴提供逐位对照。",
       "boundary": "simplified",
-      "statement": "因果遮罩（Causal Attention Mask）：解码器式大语言模型只能关注当前及之前的词元，未来位置的注意力分数被置为负无穷（概率归零），防止偷看答案。",
-      "boundaryNote": "教学简化：以 3D 场景中的半透明未来迷雾墙与图鉴第 5 站 1-6 位置滑杆示意下三角遮罩。",
-      "misconception": "预测下一个字时模型已经提前看到了后面的整段话。",
+      "statement": "因果遮罩把第 i 个位置之后的注意力分数置为负无穷，Softmax 后相应权重为零。",
+      "boundaryNote": "以图鉴的滑杆位置和第 2 幕的遮罩墙展示下三角遮罩。",
+      "misconception": "训练预测下一个词时，可以先读取答案位置。",
       "misconceptionSource": "hypothesised",
       "source": "Vaswani et al. (2017), §3.1 Decoder Masked Self-Attention",
       "dependsOn": ["K1"],
-      "mechanic": "第 2 幕字堡后方呈现发光未来迷雾墙；图鉴第 5 站拖动步进滑杆实时锁定未来词元。",
-      "verification": "地面阶段展示遮罩墙、升空自动淡出；图鉴滑杆严格区分过去可见与未来 MASK。"
+      "mechanic": "在图鉴第 5 站逐步推进句子，观察哪些词从不可见变为可见。",
+      "verification": "核实开启遮罩时，注意力矩阵主对角线上方全为零。"
     },
     {
       "id": "K8",
       "kind": "skill",
       "role": "deciding",
       "boundary": "simplified",
-      "statement": "自回归接力生成（Autoregressive Loop）：每完成一次前向推理仅选出 1 个新词，将其追加到输入序列末尾后再循环运行整套流程，逐词接力写完长句。",
-      "boundaryNote": "教学简化：穿过最亮星环后触发彗星回流与终章自回归接力条，支持逐词点击演示后续接力；图鉴第 8 站可手动接力生成 9 词完整句。",
-      "misconception": "大模型是一次性把整段回答全部同时想好再吐出来的。",
+      "statement": "自回归生成每步预测并选择一个新词元，将它追加到前文，再开始下一步。",
+      "boundaryNote": "图鉴显示预写的接力序列。第 1 岛单步计算用于解释真实模型如何按当前前文重算下一词分布。",
+      "misconception": "整段回答在第一步就已经同时生成。",
       "misconceptionSource": "hypothesised",
-      "source": "Radford et al. (2018) GPT；Vaswani et al. (2017)",
+      "source": "Radford et al. (2018), Improving Language Understanding by Generative Pre-Training",
       "dependsOn": ["K4", "K6", "K7"],
-      "mechanic": "中签词落成城堡第 4 扇窗并拼入句子末尾，终章卡片与图鉴第 8 站可步进体验多轮自回归接力。",
-      "verification": "终章接力按钮每点一次追加 1 个后续词并点亮第 8 站徽章。"
+      "mechanic": "在通关页或图鉴第 8 站按步推进，指出下一轮输入多了哪一个词。",
+      "verification": "每次点击追加一个词，后续位置逐步解锁。"
+    },
+    {
+      "id": "K9",
+      "kind": "skill",
+      "role": "deciding",
+      "boundary": "simplified",
+      "statement": "预训练学习文本续写，监督微调（SFT）用示范教对话格式。直接偏好优化（DPO）比较同一输入下的胜出与落败回答，并用 SFT 参考模型约束偏离。误奖顺从回答会加重谄媚偏差（Sycophancy）。约束过弱可能使回答退化成同一套说辞，过强又难以纠偏。",
+      "boundaryNote": "本关模拟两种回答的相对概率。固定胜负比时，β 加倍，相对参考模型的对数几率变化减半。另列 β·KL(π || π_ref) 展示偏离的代价。实验没有重训语言模型。",
+      "misconception": "只要语气礼貌，答复就有依据。",
+      "misconceptionSource": "hypothesised",
+      "source": "Ouyang et al. (2022), Training language models to follow instructions with human feedback / Rafailov et al. (2023), Direct Preference Optimization",
+      "dependsOn": ["K8"],
+      "mechanic": "先固定 β，切换是否加入谄媚样本。再固定样本调 β，观察原始续写、SFT、DPO 三种回复和参考漂移。",
+      "verification": "默认问题中，偏好样本受污染时的附和率越过 65% 警戒线。清洗后回落。"
+    },
+    {
+      "id": "K10",
+      "kind": "skill",
+      "role": "deciding",
+      "boundary": "simplified",
+      "statement": "模型参数不会因新手册发布而自动更新。检索增强生成（RAG）先从外部资料库取回原文，补入上下文并提供出处。键值缓存（KV Cache）用显存保存历史 Key 和 Value，免去解码时的重复投影。相同上下文和采样条件下，只切换缓存不改变本关答案。",
+      "boundaryNote": "检索分数中，词面重合占 50%，归一化余弦相似度占 30%，编号精确匹配占 20%。整本输入时用固定位置召回率演示中间遗忘。固定前缀并生成 N 个词元时，历史 K/V 投影工作量由 O(N²) 降至 O(N)，计算注意力仍需读取历史向量。",
+      "misconception": "开启缓存后，参数里就会多出新手册的知识。",
+      "misconceptionSource": "hypothesised",
+      "source": "Lewis et al. (2020), Retrieval-Augmented Generation / Liu et al. (2024), Lost in the Middle",
+      "dependsOn": ["K1", "K8"],
+      "mechanic": "以 V04 为例，比较闭卷、八卷全文和 Top-2 混合检索。保留检索配置，只切换 KV 缓存，记录投影运算量、显存字节数和回答。",
+      "verification": "全卷模式中 V04 对应第 3 卷，召回率 36%。Top-2 检索到原文时为 100%，引文中有 [V04]。只切换缓存，回答不变。投影加速达 2 倍时，下一岛多 1 颗水晶。"
+    },
+    {
+      "id": "K11",
+      "kind": "skill",
+      "role": "deciding",
+      "boundary": "simplified",
+      "statement": "单次前向计算经过的网络层数有限。思维链（CoT）把中间结果写入上下文，以更多串行计算换取推理空间。只奖末尾得数可能强化错误捷径，造成奖励作弊。可验证奖励强化学习（RLVR）用可核验的结果给分。GRPO 根据同题多次尝试的奖励计算组内相对优势。",
+      "boundaryNote": "本关允许 0 到 6 步推理，耗时由公式估算。RLVR 也可只核对结果，本关额外验证每一步是否符合题意。",
+      "misconception": "末尾数字相同就能证明推导每步都对。",
+      "misconceptionSource": "hypothesised",
+      "source": "Wei et al. (2022), Chain-of-Thought Prompting / Shao et al. (2024), DeepSeekMath",
+      "dependsOn": ["K8"],
+      "mechanic": "记录直答与分步后的得数、步数、耗时和通过率。再开启逐行验算，检查被注入的错误推导是否仍能拿到分。",
+      "verification": "只验得数时，错误轨迹也可能获 1 分。逐行核验把它判为 0。同组奖励的标准差不为零时，优势为 (r_i - mean(r)) / std(r)。"
+    },
+    {
+      "id": "K12",
+      "kind": "skill",
+      "role": "deciding",
+      "boundary": "simplified",
+      "statement": "模型上下文协议（MCP）规定工具怎样接入和调用。智能体接收请求、拟定操作、发起调用，再观察工具结果。用户文本或检索结果与指令同处一个上下文，可能夹带提示词注入。最小权限要求各角色只能执行职责所需的操作，身份与证据须独立核验。",
+      "boundaryNote": "工具总线、授权、证据和独立复核为四项模拟指标。诊断、调度和验权三方各有职责，所有维修工单都在模拟环境中。",
+      "misconception": "请求里自称主管，就获得了 service:dispatch 权限。",
+      "misconceptionSource": "hypothesised",
+      "source": "Model Context Protocol specification / NIST SP 800-53 Rev. 5, AC-5 and AC-6",
+      "dependsOn": ["K8", "K10"],
+      "mechanic": "固定缺证工单，比较单代理自审与三角色分工。查看调用记录，找出权限检查、证据核实与派单各由谁负责。",
+      "verification": "已授权但证据不足时，独立复核会暂停派单并只追问一项信息。这种有依据的拒答（Grounded Abstention）得 100 分。授权不通过时必须拦截。"
+    },
+    {
+      "id": "K13",
+      "kind": "skill",
+      "role": "deciding",
+      "boundary": "simplified",
+      "statement": "稀疏混合专家（MoE）按词元的门控得分选取 Top-k 专家。若早期优势使少数专家获得更多样本和更新，选择就可能越来越集中，形成路由坍缩。负载均衡损失能抑制这种倾向。知识蒸馏用温度 T_KD 平滑教师输出，保留次选类别的相对概率。这些软标签传递了硬答案省略的类别关系。",
+      "boundaryNote": "八组专家成本相同，每次激活两组节省 75% 的专家计算量。这个比例不含路由与通信开销。开关模拟有无负载均衡约束的结果，专家本身不在浏览器中训练。",
+      "misconception": "关闭均衡只影响单条请求，整批都不会拥堵。硬标签传递的信息和概率分布相同。",
+      "misconceptionSource": "hypothesised",
+      "source": "Shazeer et al. (2017), Outrageously Large Neural Networks / Hinton et al. (2015), Distilling the Knowledge in a Neural Network",
+      "dependsOn": ["K2", "K6"],
+      "mechanic": "切换 Top-k 和负载均衡，比较单次激活与批次占比。固定路由，调蒸馏温度，查看低排名类别和学生分布。",
+      "verification": "Top-2 激活 2/8 专家。KL(teacher || student) 按温度平方缩放。检查批次负载能区分路由坍缩与正常分工。"
+    },
+    {
+      "id": "K14",
+      "kind": "skill",
+      "role": "deciding",
+      "boundary": "simplified",
+      "statement": "先根据症状定位故障，再用保留集（Holdout Set）检查泛化。只为已知工单写特例容易过拟合。训练初期两线都高时，模型可能欠拟合。两线同步下降表示两组预测都在改善。如果训练损失持续降低，验证损失却回升，就要排查过拟合。",
+      "boundaryNote": "夜海用旧工单和未见工单构成最小泛化实验。造物港用固定种子的简化交叉熵模拟 30 步训练，产出诗句和派单也使用教学规则。",
+      "misconception": "旧工单通过就代表修好。训练损失下降意味着所有新题表现都会更好。",
+      "misconceptionSource": "hypothesised",
+      "source": "Hastie, Tibshirani & Friedman (2009), The Elements of Statistical Learning, ch. 7 / Experience AI, Foundations of AI, Lesson 5",
+      "dependsOn": ["K9", "K10", "K11", "K12"],
+      "mechanic": "夜海首轮定位根因，第二轮换新工单。造物港用「纯净古典诗集」与「菜谱污染诗集」对照训练。再组装五个模块，领域微调决定文风，DPO 调偏好，私有 RAG 查条款，RLVR 验推导，MCP 护栏限制外部动作。",
+      "verification": "正确定位后，零费「单题硬编码补丁」只能通过旧工单，得 50 分并触发巨兽复活。修复底层机制且两张工单都通过得 100 分。污染组从第 13 步起，金色实线 trainLoss 继续降，虚线 valLoss 回升。更改 E99、E22 或 F11 规则后可直接复测，无需重训。"
     }
   ]
 }

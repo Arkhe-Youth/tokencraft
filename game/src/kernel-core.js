@@ -152,20 +152,20 @@ function bounded(value, min, max, fallback) {
 }
 
 const island1Snippet = `import torch
-q, k, v = project(x)  # [N, 8]
-q, k = rope(q, pos), rope(k, pos)
-scores = q @ k.T / (8 ** 0.5)
-allowed = keep & (causal_mask if use_mask else True)
-scores = scores.masked_fill(~allowed, -torch.inf)
-a = scores.softmax(dim=-1)
-h = x + a @ v if residual_on else 0.55 * (a @ v)
-h = refine_tokenwise(h, layers, residual_on)
-z = readout(h[prediction_idx])
-p = (z / temperature).softmax(dim=-1)
-sorted_p, ids = p.sort(descending=True)
-keep_p = sorted_p.cumsum(-1) - sorted_p < top_p
-p = p.scatter(-1, ids, sorted_p * keep_p)
-p = p / p.sum()`;
+torch.manual_seed(42)  # Toy head: 6 positions, 8 features
+x = torch.randn(6, 8)
+q, k, v = (x @ torch.randn(8, 24) / 8**0.5).chunk(3, -1)
+angles = torch.arange(6)[:, None] * torch.tensor([.39, .21, .09, .035])
+def rope(t):
+    pairs = torch.view_as_complex(t.reshape(6, 4, 2))
+    return torch.view_as_real(pairs * torch.exp(1j * angles)).flatten(1)
+scores = rope(q) @ rope(k).T / 8**0.5
+a = scores.masked_fill(torch.ones(6, 6).triu(1).bool(), -torch.inf).softmax(-1)
+h = x + a @ v
+z = h[-1] @ torch.randn(8, 3)
+p, ids = (z / 0.7).softmax(-1).sort(descending=True)
+kept = p * (p.cumsum(0) - p < 0.9)
+print(ids[torch.multinomial(kept / kept.sum(), 1)])`;
 
 export function computeIsland1Causal({
   actIdx = 0, customSentence = '', selectedSlots = [], slotWeights = null, layerIdx = 0,
@@ -266,21 +266,24 @@ export function computeIsland1Causal({
     : 0;
   const english = lang === 'en';
   let causalExplain = english
-    ? `Attention writes a weighted mix of clues into the residual stream. The readout gives ${top.char} the highest logit.`
-    : `注意力把线索的加权组合写入残差流，读出层给「${top.char}」最高的得分。`;
-  if (scene === 1 && topRingId === 'mud') {
+    ? `Attention weights determine how much each value contributes to the residual stream. The readout ranks ${top.char} first.`
+    : `自注意力按权重汇总各词的 V，写入残差流。读出层给「${top.char}」的分数最高。`;
+  if (!residualOn) {
     causalExplain = english
-      ? 'Attention to fruit clues such as red apple and sweetness pulls the residual stream toward fruit, lifting Juice above Phone.'
-      : '注意力聚焦红苹果、很甜等水果线索，把残差流拉向水果词义，使果汁的得分超过手机。';
-  } else if (scene === 1 && isTargetTop) {
+      ? `With the skip path off, each layer replaces its input. Compare the signal norm and the lead for ${top.char}.`
+      : `关掉残差连接，每层的输出都会替换原信号。对比开关前后的向量长度和「${top.char}」的领先幅度。`;
+  } else if (scene === 1 && topRingId === 'mud') {
     causalExplain = english
-      ? 'Attention to the device clues pulls the residual stream toward the brand meaning of Apple, lifting Phone.'
-      : '注意力把新机线索写入残差流，让「苹果」偏向品牌词义，提高手机的得分。';
+      ? 'Attention adds fruit features to the residual stream. The readout now scores Juice above Phone.'
+      : '自注意力把水果特征写入残差流，读出层给「果汁」的分数超过了「手机」。';
+  } else if (scene === 1 && isTargetTop && causalMask) {
+    causalExplain = english
+      ? 'Device features in the residual stream give Phone a higher score than Juice. Compare the weights on New and Red Apple.'
+      : '残差流中的设备特征让「手机」得分超过「果汁」。对照「新」与「红苹果」各占多少权重。';
   }
   if (!causalMask) causalExplain += english
-    ? ' The unmasked prediction can see the future spoiler.' : ' 遮罩关闭后，预测位置可以偷看未来的剧透词。';
-  if (!residualOn) causalExplain += english
-    ? ' Without skip connections the signal shrinks and the logits flatten.' : ' 关闭残差连接后，信号衰减，得分变平。';
+    ? ' With the mask off, the prediction can use the answer to its right.'
+    : ' 关掉因果遮罩，右侧的答案也参与了预测。';
   if (useVisibleClues) causalExplain += english
     ? ' The custom sentence starts with its visible clues enabled.' : ' 自定义句子默认启用当前可见的线索。';
   const matrixLabels = [
@@ -293,9 +296,9 @@ export function computeIsland1Causal({
     savingsPct: Math.round(100 * (budgetMax - budgetUsed) / budgetMax), causalExplain,
     dlInspector: {
       tensorShape: `Q, K, V: [${n}, 8] · A: [${n}, ${n}] · z: [3]`,
-      formula: 'A = softmax(RoPE(Q) RoPE(K)^T / sqrt(8) + mask + log(w)); h = x + A V; p = Top-p(softmax(z / T))',
+      formula: `A = softmax(${posScrambled ? 'Q K^T' : 'RoPE(Q) RoPE(K)^T'} / sqrt(8) + mask + log(w)); h = ${residualOn ? 'x + A V' : '0.55 A V'}; p = Top-p(softmax(z / T))`,
       loss: -Math.log(rawProbs[2]), entropy: entropy(rawProbs), matrixLabels,
-      matrixRows: attentionMatrix, codeSnippet: island1Snippet,
+      matrixCorner: 'Q \\ K', matrixRows: attentionMatrix, codeSnippet: island1Snippet,
     },
   };
 }

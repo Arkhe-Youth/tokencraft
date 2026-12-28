@@ -1,9 +1,9 @@
-// 教学微循环控制器：非阻塞大白话原理笔记浮条、真因果线索提示、第 1 岛文字编号积木切词卡
+// 管理航行笔记、线索反馈和第 1 岛的切词卡。
 
 import { SLOT_IDS } from './data.js';
 import { getPack, getChapterPack, tokenChar } from './i18n.js';
 
-// 向后兼容纯函数：在真因果模式下不阻断实验，用直白大白话解释某枚词块为何会拉偏预测方向或增加算力开销
+// 说明选中的词块会怎样影响预测和算力预算，保留原来的诊断码。
 export function diagnoseBurntBowl(chapter, layer, eatenIds, wrongId, lang = 'zh-CN') {
   const p = getPack(lang);
   const D = p.diagnostics;
@@ -30,7 +30,8 @@ export function diagnoseBurntBowl(chapter, layer, eatenIds, wrongId, lang = 'zh-
   return { code: 'burnt_wrong', text: D.burnt_wrong(ch) };
 }
 
-export function createPedagogy({ els, getLang, getProMode, onOpenCodex, onTokenizeDone, audio }) {
+export function createPedagogy({ els, getLang, getProMode, getTier, onTierChange, onOpenCodex, onTokenizeDone, audio }) {
+  let lastTier = getTier?.();
   const seenLessons = new Set();
   let activeLessonIdx = -1;
   let lessonTimer = 0;
@@ -39,17 +40,46 @@ export function createPedagogy({ els, getLang, getProMode, onOpenCodex, onTokeni
   let customPieces = null;
   let customRawText = '';
 
+  function lessonTitle(item, pro) {
+    const term = pro ? item.proTerm : item.termHint;
+    return term && term.toLowerCase() !== item.title.toLowerCase()
+      ? item.title + ' · ' + term
+      : item.title;
+  }
+
+  function renderNotes(container) {
+    const lang = getLang();
+    const pro = getTier?.() === 't3';
+    const notes = document.createElement('details');
+    notes.className = 'tc-dl-drawer';
+    notes.open = pro;
+    notes.style.marginBottom = '10px';
+    const summary = document.createElement('summary');
+    summary.textContent = lang === 'en' ? 'Voyage notes' : '航行笔记';
+    const list = document.createElement('ol');
+    list.style.cssText = 'margin:0;padding-left:1.6em;line-height:1.55;overflow-wrap:anywhere';
+    for (const item of getPack(lang).lessons) {
+      const entry = document.createElement('li');
+      const title = document.createElement('strong');
+      title.textContent = lessonTitle(item, pro);
+      const body = document.createElement('div');
+      body.textContent = pro && item.proBody ? item.proBody : item.body;
+      entry.append(title, body);
+      list.appendChild(entry);
+    }
+    notes.append(summary, list);
+    container.appendChild(notes);
+  }
+
   function renderLesson() {
     if (activeLessonIdx < 0 || !els.lessonToast) return;
     const lang = getLang();
     const p = getPack(lang);
     const item = p.lessons[activeLessonIdx];
     if (!item) return;
-    const pro = getProMode();
+    const pro = Boolean(getProMode?.() || getTier?.() === 't3');
     els.lessonTag.textContent = p.lessonToast.tag(item.station + 1);
-    els.lessonTitle.textContent = pro
-      ? (item.title + ' · ' + item.proTerm)
-      : (item.termHint ? (item.title + '（' + item.termHint + '）') : item.title);
+    els.lessonTitle.textContent = lessonTitle(item, pro);
     els.lessonBody.textContent = (pro && item.proBody) ? item.proBody : item.body;
     els.lessonOpenCodex.textContent = p.lessonToast.openCodex;
     els.lessonDismiss.textContent = p.lessonToast.dismiss;
@@ -78,7 +108,7 @@ export function createPedagogy({ els, getLang, getProMode, onOpenCodex, onTokeni
     const lang = getLang();
     const p = getPack(lang);
     const cp = getChapterPack(lang, tokenizeChapter.index);
-    const pro = getProMode();
+    const pro = Boolean(getProMode?.() || getTier?.() === 't3');
     const T = p.tokenizeCard;
     if (els.tokenizeKicker) els.tokenizeKicker.textContent = T.kicker;
     if (els.tokenizeTitle) els.tokenizeTitle.textContent = T.title;
@@ -151,6 +181,12 @@ export function createPedagogy({ els, getLang, getProMode, onOpenCodex, onTokeni
   }
 
   function refreshLanguage() {
+    // 语言和档位共用刷新入口。切档时只更新咕嘟的观察提示，保留导学进度。
+    const tier = getTier?.();
+    if (tier !== lastTier) {
+      lastTier = tier;
+      onTierChange?.();
+    }
     if (activeLessonIdx >= 0) renderLesson();
     if (tokenizeOpen) renderTokenizeCard();
   }
@@ -178,6 +214,7 @@ export function createPedagogy({ els, getLang, getProMode, onOpenCodex, onTokeni
   }
 
   return {
+    renderNotes,
     openLesson,
     hideLesson,
     openTokenizeCard,

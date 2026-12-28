@@ -1,8 +1,8 @@
 # TokenCraft 1.01: Voyage of the Word-Ship (词灵号：玩懂大模型)
 
-> A free, MIT-licensed 3D WebGL2 causal deckbuilding game and interactive workbench for learning how modern Large Language Models and Agents operate. Built with 32,347 Blender 4.5.9 beveled micro-parts baked with 24-ray BVH ambient occlusion across 8 cloud dioramas, 10 sculpted 3D characters, and 5 articulated Night-Sea Bosses (3,273 parts). Includes an 84-second 11-shot real-time 3D opening film, step-by-step guided teaching by Hearth Sprite Gudu, a default-on 16-bar polyphonic pastoral soundtrack, 23 zero-fake-damage causal spirit cards, Spark Coin & 5-Rank Navigator Victory Treasure Chest progression, a P-key Cinema Wallpaper Studio, and a 1200x1600 Destined Spirit Tarot Collector Card PNG exporter across 3 adaptive cognitive tiers in a single offline HTML file.
+> TokenCraft is a free, MIT-licensed WebGL2 game about language models and AI agents. Use a deck of 23 cards across eight ports to test how context, training data, and tool permissions change the result. The game runs in English and Simplified Chinese from one offline HTML file, without API keys or network requests.
 
-## Live Demo, Official Videos & URL Parameters
+## Play, watch, and choose a starting point
 
 - Live Demo (GitHub Pages): https://jiangweiken22-cmd.github.io/tokencraft/
 - English entry: https://jiangweiken22-cmd.github.io/tokencraft/?lang=en
@@ -11,50 +11,58 @@
   - `16:9` Landscape (`1920x1080`): https://github.com/jiangweiken22-cmd/tokencraft/releases/download/v1.01/tokencraft-1.01-16x9.mp4
   - `9:16` Vertical (`1080x1920`): https://github.com/jiangweiken22-cmd/tokencraft/releases/download/v1.01/tokencraft-1.01-9x16.mp4
   - `3:4` Portrait (`1080x1440`): https://github.com/jiangweiken22-cmd/tokencraft/releases/download/v1.01/tokencraft-1.01-3x4.mp4
-- 84-second 11-shot 3D Opening Film: `?cinema=1` (skip directly to gameplay with `?skipCinema=1`)
-- Three adaptive cognitive tiers:
-  - `?tier=t1` (`9-11 Discovery` / `9-11 探索`: Gudu step-by-step conceptual briefing and single-variable causal experiments)
-  - `?tier=t2` (`12-15 X-Ray` / `12-15 少年进阶`, default: probability ratios, 1-3 Star compute/energy efficiency, KV energy refund, unseen holdout blind tests)
-  - `?tier=t3` (`16+ Deep Code` / `16+ 深度学习代码`: tensor shapes, live 8D attention matrices, Loss/DPO/GRPO/KV byte bills, runnable PyTorch/vLLM/RLVR/MCP code)
-- Direct research islands: `?island=1` .. `?island=6` (Island 1 supports `?act=1..3`)
-- Night-Sea Storm Amphitheater 5 Boss Duels: `?mode=clinic`
-- Dawn Marble Sanctuary 5-Slot Agent Forge & Tarot Studio: `?mode=forge`
-- 8-Station Core LLM Codex: `?codex=1`
-- Render quality preset: `?quality=low|medium|high`
-- Shareable puzzle & custom agent hashes: `#challenge=<base64url>`
+- Play the 84-second opening film (11 shots rendered in real time) with `?cinema=1`. Skip it with `?skipCinema=1`.
+- Choose a level to change the guidance, card backs, and explanations.
+  - `?tier=t1` selects 9-11 Discovery / 9-11 因果探索. Change one variable and predict the effect.
+  - `?tier=t2` selects 12-15 Engineering / 12-15 工程进阶, the default. Compare probabilities, 1-3 star ratings, cache refunds, and holdout scores.
+  - `?tier=t3` selects 16+ Math & Code / 16+ 算法与代码. Inspect attention matrices, tensor shapes, loss functions, memory use, and PyTorch or MCP examples.
+- Go to a research island with `?island=1` through `?island=6`. Add `&act=1`, `&act=2`, or `&act=3` on Island 1.
+- Start one of five boss duels with `?mode=clinic`.
+- Open the five-slot forge and tarot studio with `?mode=forge`.
+- Explore the eight short experiments in the codex with `?codex=1`.
+- Choose a rendering preset with `?quality=low|medium|high`.
+- Load a puzzle or agent configuration with `#challenge=<base64url>`.
 - Source repository: https://github.com/jiangweiken22-cmd/tokencraft
 - License: MIT (vendored Three.js r187, MIT)
 
-## Technical, Art & Audio Profile (1.01)
+## Simulation, art, and audio in 1.01
 
-- 3D Modeling & Lighting: 32,347 independent beveled 3D micro-parts generated in Blender 4.5.9 (`tools/gen-*.py`) with 24-ray BVH ambient occlusion (AO) vertex baking, asymmetric diorama staging, single-pass linear HDR tone mapping with procedural PMREM metallic reflections, 4 real-time sky moods (`day`, `sunset`, `starlight`, `storm`), 36,000 GPU-instanced alpine grass blades, a planar mirror-reflection lake, and day/night light-reactive volumetric steam clouds.
-- 10 Sculpted 3D Characters & 5 Articulated Bosses:
-  - Characters (10): Hearth Sprite Gudu (living 3-layer flame mesh inside the open front furnace), Bridge Young Navigator XingSuo, Scriptorium Card-Wielding Navigator (inside the 140-volume walnut-and-glass cabin), Island 1 Veteran Postman, and 6 Resident Island Scholars/Artisans (Stargazer, Water-Library Curator, Clockmaker, Harbormaster, Alchemist, Master Blacksmith).
-  - Night-Sea Bosses (5, totaling 3,273 parts): *The Stale Wrench Crab*, *The Rush Bell Fiend*, *The Miscount Gear Eel*, *The Flattering Compass Imp*, and *The Buried Page Fog Whale*.
-- Gudu NPC Tutor & Progression (`game/src/npc/`): Two-step pre-play briefings, 3D landmark pulses, on-demand progressive hints (`Ask Gudu`), Spark Coin showers, a Stage-Clear Victory Treasure Chest, 8 Mastery Badges, collector card frame unlocks, and a 5-Rank Navigator Ladder (`Apprentice Stoker`, `Word Seeker`, `Trade-Wind Navigator`, `Spark Core Engineer`, `Dawn Architect`).
-- Audio (`game/src/audio.js`): Default-on continuous 16-bar polyphonic pastoral Web Audio soundtrack adapting across exploration, cloud dioramas, Boss duels, coin chimes, and rank promotion fanfares.
-- Card Engine & Determinism: 23 zero-fake-damage parameter-patch spirit cards wired directly to an offline 8-dimensional causal math kernel (`kernel.js`) with 3D 180-degree card-back flipping (`Real-World Mental Model -> Mechanism & Term Badge -> Math Formula & 16+ Runnable PyTorch/MCP Code`). Zero API keys and zero external network requests at runtime.
-- Verification: Validated by `node tools/verify-kernel.mjs`, `node tools/verify-cards.mjs`, and `node tools/verify-*-e2e.mjs` (46/46 passing headless WebGL2 assertions via `window.__tcTest`).
+- A small JavaScript kernel (`game/src/kernel.js`) uses eight-dimensional vectors and fixed cases. The same inputs and settings reproduce the same probability distribution. Random draws may differ. Tool calls and repair tickets are simulated locally.
+- Right-click a card or select `?` to flip it 180 degrees. The deck has 12 mechanism cards, 6 curses that represent faults, 4 corpora, and 1 zero-cost patch. See `game/src/cards/deck-data.js` for the card catalog and `design/knowledge.json` for learning objectives and checks.
+- The eight dioramas contain 34,275+ beveled parts from Blender 4.5.9 (`tools/gen-*.py`), with 24-ray BVH ambient occlusion baked into vertex colors. The rendering pipeline uses linear HDR tone mapping, PMREM reflections, and four sky presets (`day`, `sunset`, `starlight`, `storm`). The meadow has 36,000 GPU-instanced grass blades, a lake with planar reflections, and steam that picks up the changing light.
+- Ten characters include Gudu in the furnace, XingSuo at the helm, the navigator in the 140-volume Scriptorium, and seven residents listed below. Five articulated bosses share 3,273 parts in total. They are the Stale Wrench Crab, Rush Bell Fiend, Miscount Gear Eel, Flattering Compass Imp, and Buried Page Fog Whale.
+- Gudu introduces a problem in two steps and highlights a target. Select `Ask Gudu` for hints. Reward chests track Spark Coins, XP, and eight mastery badges. Spend coins on frames. The five ranks are Apprentice Stoker, Word Seeker, Trade-Wind Navigator, Spark Core Engineer, and Dawn Architect (`game/src/npc/`).
+- A 16-bar pastoral Web Audio score starts by default on first interaction. The voices change by location. Coins and promotions have distinct cues (`game/src/audio.js`).
+- Press `P` for the photo studio. Save a wallpaper without the interface or export a `1200x1600` tarot PNG.
+- Run `node tools/verify-kernel.mjs` and `node tools/verify-cards.mjs` for unit tests. The browser suite (`node tools/verify-*-e2e.mjs`) includes 46 WebGL2 checks via `window.__tcTest`. See `RUN.md` for setup.
 
-## 8 Blender Diorama Ports: 6 Islands, 5 Amphitheater Bosses & Marble Forge
+## Eight experiments and their card IDs
 
-1. Island 1: Alpine Meadow, 6 Numbered Word-Cottages & Veteran Postman (`?island=1`)
-   - Gudu step-by-step guided clue selection across 6 large-banner Blender word-cottages (`1..6`), 3 broken-letter acts, custom sentences, `clue_spotlight` & `cool_topp` cards, and unblocked causal sampling (`Juice 76%` on fruit traps).
-2. Island 2: Twin Preference Lighthouses & Stargazer (`?island=2`)
-   - Suspension-bridge Twin Lighthouses and bow dual-needle compass comparing `Raw Base`, `SFT`, and `DPO` (`beta` KL leash) via `clean_pairs` (dispelling `curse_flattery`) and `dpo_compass`.
-3. Island 3: Venetian Water Library, Resident Curator & RAG Airship (`?island=3`)
-   - Arched colonnade around a reflective lagoon with moored archive airship; land `rag_airship` on `Model Plate Desk` or `Question Focus Stele` to dispel `curse_lost_middle`, and play `kv_tank` for decode speedup plus `+1` energy refund on Island 4.
-4. Island 4: Gothic Octagonal Clocktower, 3-Ring Armillary & Clockmaker (`?island=4`)
-   - Stack `think_gears` (`0..6` test-time loops) on the 3-Ring Armillary and cast `step_verifier` onto the Summit Bell to defeat `curse_reward_hack` lucky-answer shortcuts.
-5. Island 5: Dry Dock Gantry Crane, Hex Auth Gate & Harbormaster (`?island=5`)
-   - Combine `hex_verifier` (dispelling `curse_solo_judge`) and `ask_first` at the Hexagonal Auth Gate to enforce 2-person authorization and score `100/100` safe abstention when fault evidence is incomplete.
-6. Island 6: Eight Crystal Pavilions, Alchemist & Apprentice Skiff Dock (`?island=6`)
-   - Cast `expert_router` (dispelling `curse_router_collapse`) and `distill_beam` onto the Apprentice Skiff Dock to combine sparse `Top-k` MoE routing with soft-target knowledge distillation (`T_KD`).
-7. Finale A: Night-Sea Storm Amphitheater 5 Mechanical Boss Duels (`?mode=clinic`)
-   - 2-3 turn blind-test card duels against 5 articulated Bosses (3,273 parts). Playing the `0`-cost `patch_temp` single-ticket overfitting patch fails Turn 2's unseen holdout ticket and triggers Boss revival into Turn 3 (capped at 50 pts); structural root-cause combos win at `100/100`.
-8. Finale B: Dawn Marble Sanctuary, Master Blacksmith & Forge Anvil (`?mode=forge`)
-   - Mix 5 modular slots beside the Master Blacksmith at the Forge Anvil, run a 30-step live `trainLoss / valLoss` curve, edit 3 private RAG fault rules (`E99`, `E22`, `F11`), test classical poetry alongside `#TC-2026-...` dispatch tickets, and export a `1200x1600` (`3:4`) Destined Spirit Tarot Collector Card PNG offline.
+1. Highland Post (`?island=1`)
+   - The postman stands by six numbered cottages. In three letters or a custom sentence, inspect token embeddings and attention. Test what “it” refers to, how fruit clues favor “Juice,” and how temperature and Top-p affect sampling.
+   - Clue Spotlight (`clue_spotlight`), Nucleus Sampling Valve (`cool_topp`), High-Temp Drift (`curse_fever`)
+2. Preference Compass (`?island=2`)
+   - At the stargazer’s twin lighthouses, compare a pretrained model with SFT and DPO. Change which answer wins a preference pair and check how often the reply accepts a false premise. Vary β to measure drift from the SFT reference.
+   - Clean Preference Pairs (`clean_pairs`), KL Reference Tether (`dpo_compass`), Sycophancy Bias (`curse_flattery`)
+3. Archive Airship Port (`?island=3`)
+   - At the curator’s water library, target the model plate or the question. Hybrid retrieval uses wording, cosine similarity, and the exact code to find two passages and cite the source. Caching K/V projections saves computation at a memory cost and leaves the answer unchanged. A 2x projection speedup earns one crystal for Island 4.
+   - Top-2 Retrieval Airship (`rag_airship`), KV Prefix Cache Bay (`kv_tank`), Lost-in-the-Middle Fog (`curse_lost_middle`)
+4. Verification Workshop (`?island=4`)
+   - The clockmaker’s armillary sphere lets you vary the reasoning budget (0 to 6 steps). A result-only reward can reinforce a faulty solution. Try the summit bell to verify every line and compare the relative advantages of attempts on the same problem.
+   - Chain-of-Thought Gears (`think_gears`), Stepwise Code Verifier (`step_verifier`), Reward Hacking Loophole (`curse_reward_hack`)
+5. Tool Safety Port (`?island=5`)
+   - At the harbormaster’s gate, compare a single agent with separate roles for diagnosis, dispatch, and approval. Claiming a title grants no permission. An authorized request without supporting evidence earns 100 safety points when the dispatcher pauses to ask one question.
+   - Independent Audit Shield (`hex_verifier`), Missing-Proof Inquiry (`ask_first`), Solo Self-Approval Risk (`curse_solo_judge`)
+6. Eight-Way Prism Tower (`?island=6`)
+   - The alchemist’s sparse router activates two of eight experts per token, saving 75% of expert computation. Compare batch loads with balancing on and off. At the skiff dock, adjust `T_KD` and compare the full distributions of teacher and student.
+   - Balanced Top-2 Router (`expert_router`), Soft-Target Distill Beam (`distill_beam`), Expert Router Collapse (`curse_router_collapse`)
+7. Night-Sea Theatre (`?mode=clinic`)
+   - In each duel, identify the cause on turn 1. With the right diagnosis, a hardcoded patch fixes the known ticket but fails the holdout on turn 2. It scores 50 and brings the boss back for turn 3. A correct diagnosis and a repair that works on both tickets earn 100.
+   - Single-Case Hard Patch (`patch_temp`)
+8. Agent Forge (`?mode=forge`)
+   - At the blacksmith’s forge, run 30 training steps. With recipe noise in the poetry corpus, solid gold `trainLoss` falls while dashed `valLoss` rises from step 13. Combine domain tuning, DPO, retrieval, verified reasoning, and MCP permissions. Edit private `E99/E22/F11` rules and retest without retraining. Check a poem or a simulated `#TC-2026-...` ticket.
+   - Clean Classical Verse (`poetry_clean`), Recipe-Tainted Verse (`poetry_contaminated`), Appliance Repair Corpus (`appliance_clean`), Broad Web Chat Mix (`raw_chat`)
 
 ## ArkheCamp & Arkhe Ecosystem
 
-TokenCraft is built within ArkheCamp (`https://github.com/jiangweiken22-cmd/arkhe-camp`), an open-source AI learning community for beginners, cross-industry builders, and youth explorers, published alongside ArkheOS (`https://github.com/jiangweiken22-cmd/arkhe-os`) and ArkheCoplay (`https://github.com/jiangweiken22-cmd/arkhe-coplay`).
+TokenCraft grew out of ArkheCamp (`https://github.com/jiangweiken22-cmd/arkhe-camp`), an open-source AI learning community for beginners, young people, and practitioners across industries. Other Arkhe projects include ArkheOS (`https://github.com/jiangweiken22-cmd/arkhe-os`) and ArkheCoplay (`https://github.com/jiangweiken22-cmd/arkhe-coplay`).

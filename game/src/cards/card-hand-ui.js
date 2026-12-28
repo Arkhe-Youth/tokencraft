@@ -1,5 +1,4 @@
-// TokenCraft · Track 4A: 3D Perspective Gold-Foil Tarot Hand UI, Rune Bezier Aim Arc & 3D Flip Code Back
-// Pure DOM + inline SVG + CSS 3D (zero external dependencies, zero URLs, zero Unicode emoji, zero em-dashes)
+import { CARDS_CATALOG, CARD_BY_ID } from './deck-data.js';
 
 const ORGAN_LABELS = {
   transformer: { zh: '词炉舱', en: 'Furnace Core' },
@@ -30,54 +29,54 @@ const UI_TEXT = {
     commit: '执行回合 ▸',
     undo: '撤回 ↺',
     deck: n => `牌库 (${n})`,
-    collapseTitle: '收起手牌欣赏全景',
+    collapseTitle: '收起手牌',
     expandBar: (e, max, count) => `✦ ${e}/${max} · 手牌 ${count} · 展开手牌 ▲`,
-    curseBlocked: '诅咒牌不可直接打出，请用净化或校准灵卡驱散',
-    lowEnergy: '算力水晶不足，可先执行回合或使用刻度水箱返还',
-    selectHint: name => `已选定「${name}」· 点亮舱室靶环即可施放（Esc 取消）`,
+    curseBlocked: '诅咒牌不能直接打出。找到对应的机制牌，消除故障。',
+    lowEnergy: '算力水晶不足。可先执行回合，或用前文键值缓存舱争取下回合返还。',
+    selectHint: name => `已选「${name}」。点发光的舱室出牌，按 Esc 取消。`,
     castFallback: '施放至词灵号',
     turnPhase: (t, m) => `第 ${t}/${m} 回合`,
     armorLabel: (a, m) => `护甲 ${a}/${m}`,
     intentPrefix: '意图: ',
-    revivedTag: '复验复活 · ',
-    inspectKicker: '灵枢卡牌背面 · 机制透视',
+    revivedTag: '盲测未通过 · ',
+    inspectKicker: '灵枢卡牌',
     flipBtn: '翻面 ↺',
-    secPrinciple: '机制原理',
+    secPrinciple: '工作原理',
     secFormula: '核心算式',
-    secCode: '16+ 最小可执行代码',
+    secCode: '16+ 可运行示例',
     showCode: '展开 16+ 代码',
     hideCode: '收起代码',
-    tierLabels: { t1: '9-11 启蒙', t2: '12-15 透视', t3: '16+ 深度代码' },
+    tierLabels: { t1: '9-11 因果探索', t2: '12-15 工程进阶', t3: '16+ 算法与代码' },
     costUnit: '✦',
-    kvRefund: n => `+${n}✦ 水箱返还`,
+    kvRefund: n => `+${n}✦ 缓存返还`,
     inspectAria: '翻转查看背面原理与代码',
     noCards: '手牌已用完，点「执行回合」看结果。',
   },
   en: {
-    energyCap: 'Compute Crystal',
+    energyCap: 'Compute Crystals',
     commit: 'Commit Turn ▸',
     undo: 'Undo ↺',
     deck: n => `Deck (${n})`,
-    collapseTitle: 'Collapse hand to admire the 3D vista',
+    collapseTitle: 'Collapse hand',
     expandBar: (e, max, count) => `✦ ${e}/${max} · Hand ${count} · Expand ▲`,
-    curseBlocked: 'Curse cards cannot be played directly. Cleanse them with a purify card.',
-    lowEnergy: 'Not enough compute crystal. Commit turn or refund with KV Tank.',
-    selectHint: name => `Selected "${name}" · Tap a glowing cabin reticle to cast (Esc cancels)`,
+    curseBlocked: 'You can’t play a curse. Use the matching mechanism card to clear it.',
+    lowEnergy: 'Low on crystals. Commit this turn or use the KV Prefix Cache Bay to earn a refund next turn.',
+    selectHint: name => `Selected “${name}”. Tap a glowing cabin to play it. Esc cancels.`,
     castFallback: 'Cast to TokenCraft',
     turnPhase: (t, m) => `Turn ${t}/${m}`,
     armorLabel: (a, m) => `Armor ${a}/${m}`,
     intentPrefix: 'Intent: ',
-    revivedTag: 'Holdout Revive · ',
-    inspectKicker: 'Arcane Card Back · Mechanism Spec',
+    revivedTag: 'Holdout failed · ',
+    inspectKicker: 'Spirit Card',
     flipBtn: 'Flip ↺',
-    secPrinciple: 'Core Mechanism',
+    secPrinciple: 'How it works',
     secFormula: 'Core formula',
-    secCode: '16+ Minimal Runnable Code',
+    secCode: '16+ Runnable example',
     showCode: 'Show 16+ Code',
     hideCode: 'Hide Code',
-    tierLabels: { t1: '9-11 Explorer', t2: '12-15 Lens', t3: '16+ PyTorch' },
+    tierLabels: { t1: '9-11 Discovery', t2: '12-15 Engineering', t3: '16+ Math & Code' },
     costUnit: '✦',
-    kvRefund: n => `+${n}✦ KV Refund`,
+    kvRefund: n => `+${n}✦ Cache refund`,
     inspectAria: 'Flip card to inspect formula and code',
     noCards: 'No cards left. Commit to see the result.',
   },
@@ -130,195 +129,34 @@ const SIGIL_SVGS = {
   boss_intent: `<svg viewBox="0 0 16 16" aria-hidden="true"><polygon points="8,1.5 14.5,8 8,14.5 1.5,8" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="8" r="2.1" fill="currentColor"/></svg>`,
 };
 
-// Keep each example self-contained, including when the card is opened from the deck.
-const CARD_TOPICS = {
-  clue_spotlight: ['attention_lens', 'Self-Attention', 'Light a clue', '点亮一条前文线索'],
-  cool_topp: ['temp_valve', 'Top-p', 'Narrow picks', '去掉冷门候选词'],
-  curse_fever: ['temp_valve', 'Temperature', 'Widen picks', '冷门词也会中选'],
-  dpo_compass: ['dpo_compass', 'DPO', 'Limit drift', '限制纠偏幅度'],
-  clean_pairs: ['clean_scroll', 'DPO', 'Favor truth', '让纠错答卷胜出'],
-  curse_flattery: ['clean_scroll', 'Sycophancy', 'Echo errors', '跟着错误说法答'],
-  rag_airship: ['rag_hook', 'RAG', 'Find 2 pages', '找出相关的两页'],
-  kv_tank: ['kv_tank', 'KV Cache', 'Reuse work', '复用前文计算结果'],
-  curse_lost_middle: ['rag_hook', 'Lost in the Middle', 'Bury page 4', '中间一页容易漏读'],
-  think_gears: ['rlvr_gears', 'CoT', 'Add 2 steps', '多写两步推算'],
-  step_verifier: ['verify_seal', 'RLVR', 'Check steps', '逐行检查算式'],
-  curse_reward_hack: ['verify_seal', 'Reward Hacking', 'Ignore steps', '只给最后的答案打分'],
-  hex_verifier: ['mcp_shield', 'MCP Guard', 'Check rights', '先查权限再派车'],
-  ask_first: ['refuse_gate', 'Safe Abstention', 'Ask first', '先追问缺少的证据'],
-  curse_solo_judge: ['mcp_shield', 'Self-Approval', 'Skip review', '自己申请自己批准'],
-  expert_router: ['moe_prism', 'Sparse MoE', 'Pick 2 teams', '分给两组专家'],
-  distill_beam: ['distill_star', 'Distillation', 'Share odds', '教小模型判断概率'],
-  curse_router_collapse: ['moe_prism', 'Router Collapse', 'Jam one team', '请求挤进同一组'],
-  patch_temp: ['patch_tape', 'Overfitting', 'One fix only', '只修这一张工单'],
-  poetry_clean: ['corpus_tome', 'Domain Corpus', 'Learn verse', '用诗句练习作诗'],
-  poetry_contaminated: ['corpus_tome', 'Contamination', 'Mix recipes', '把菜谱混进诗集'],
-  appliance_clean: ['corpus_tome', 'Domain Corpus', 'Learn repair', '用检修记录练习'],
-  raw_chat: ['corpus_tome', 'Pretraining', 'Study chats', '从日常对话中学习'],
+const CARD_SIGILS = {
+  clue_spotlight: 'attention_lens',
+  cool_topp: 'temp_valve',
+  curse_fever: 'temp_valve',
+  dpo_compass: 'dpo_compass',
+  clean_pairs: 'clean_scroll',
+  curse_flattery: 'clean_scroll',
+  rag_airship: 'rag_hook',
+  kv_tank: 'kv_tank',
+  curse_lost_middle: 'rag_hook',
+  think_gears: 'rlvr_gears',
+  step_verifier: 'verify_seal',
+  curse_reward_hack: 'verify_seal',
+  hex_verifier: 'mcp_shield',
+  ask_first: 'refuse_gate',
+  curse_solo_judge: 'mcp_shield',
+  expert_router: 'moe_prism',
+  distill_beam: 'distill_star',
+  curse_router_collapse: 'moe_prism',
+  patch_temp: 'patch_tape',
+  poetry_clean: 'corpus_tome',
+  poetry_contaminated: 'corpus_tome',
+  appliance_clean: 'corpus_tome',
+  raw_chat: 'corpus_tome',
 };
 const ORGAN_TOPICS = {
   transformer: 'clue_spotlight', compass: 'dpo_compass', ragAirship: 'rag_airship',
   rlvrCoil: 'step_verifier', mcpArms: 'hex_verifier', moeTower: 'expert_router',
-};
-
-const BACK_FALLBACKS = {
-  attention_lens: {
-    model: ['像在侦探板上给相关线索连线。', 'Link clues on a detective’s board.'],
-    why: ['越相关的前文词，分到的权重越大。', 'Relevant tokens get more weight.'],
-    formula: 'A = softmax(Q K^T / sqrt(d) + mask); output = A V',
-    tensorShape: 'Q, K, V [4, 8] → A [4, 4]',
-    code: `import torch, math
-torch.manual_seed(7)
-q, k, v = torch.randn(3, 4, 8)
-scores = (q @ k.T) / math.sqrt(q.size(-1))
-future = torch.ones_like(scores, dtype=torch.bool).triu(1)
-weights = scores.masked_fill(future, -torch.inf).softmax(-1)
-print(weights, weights @ v)`,
-  },
-  temp_valve: {
-    model: ['像抽签前先划定候选范围。', 'Set a shortlist before drawing lots.'],
-    why: ['温度改变概率差距，淘汰线决定留下哪些词。', 'Temperature changes the odds. The cutoff limits the draw.'],
-    formula: 'p = softmax(z / T); keep the smallest prefix with cumulative probability ≥ 0.9',
-    tensorShape: 'logits [4] → probabilities [4]',
-    code: `import torch
-logits = torch.tensor([3., 2., 1., 0.])
-for temp in (0.7, 1.8):
-    p = (logits / temp).softmax(0)
-    ranked, ids = p.sort(descending=True)
-    keep = ranked.cumsum(0) - ranked < 0.9
-    print(temp, ids[keep], ranked[keep] / ranked[keep].sum())`,
-  },
-  dpo_compass: {
-    model: ['像用牵引绳限制方向偏移。', 'An anchor limits how far a boat drifts.'],
-    why: ['将两份回答和基准比较，限制偏移。', 'Compare two replies against a reference to limit drift.'],
-    formula: 'L = -log sigmoid(beta * (log(pi/ref)_w - log(pi/ref)_l))',
-    tensorShape: '[2 pairs, 2 outcomes]',
-    code: `import torch
-import torch.nn.functional as F
-pi = torch.tensor([[.8, .2], [.6, .4]])
-ref = torch.full_like(pi, .5)
-win, lose = (pi / ref).log().unbind(1)
-print(-F.logsigmoid(0.5 * (win - lose)).mean())`,
-  },
-  clean_scroll: {
-    model: ['把纠错和附和两份答卷并排评分。', 'Grade a correction beside an agreeable reply.'],
-    why: ['改变哪份答卷胜出，就改变学习方向。', 'Changing the preferred answer changes the training signal.'],
-    formula: 'preference loss = BCE(sigmoid(margin), win rate)',
-    tensorShape: '[3 pairs]',
-    code: `import torch
-import torch.nn.functional as F
-margin = torch.tensor([1., 1., 1.], requires_grad=True)
-for labels in ([1., 1., 0.], [1., 1., 1.]):
-    loss = F.binary_cross_entropy_with_logits(margin, torch.tensor(labels))
-    print(torch.autograd.grad(loss, margin)[0])`,
-  },
-  rag_hook: {
-    model: ['先找手册里最相关的两页再答题。', 'Open the manual at the two best matches.'],
-    why: ['筛选相关原文能减少无关段落的干扰。', 'Relevant excerpts keep the evidence in view.'],
-    formula: 'retrieve = topK(cos(q, docs), 2)',
-    tensorShape: 'documents [8, 8] → indices [2]',
-    code: `import torch
-import torch.nn.functional as F
-docs = torch.eye(8)
-q = docs[3] + 0.6 * docs[1]
-scores = F.cosine_similarity(q[None], docs)
-print(scores.topk(2).indices + 1)`,
-  },
-  kv_tank: {
-    model: ['把已算过的前文记在旁边的速记本上。', 'Keep previous calculations in a notebook.'],
-    why: ['续写时只追加新词的键和值。', 'Append only the new key and value at each step.'],
-    formula: 'bytes = 2 × layers × tokens × width × bytes per element',
-    tensorShape: 'K,V [2, 4, 6, 8]',
-    code: `import torch
-past = torch.zeros(2, 4, 5, 8, dtype=torch.float16)
-new = torch.ones(2, 4, 1, 8, dtype=past.dtype)
-cache = torch.cat([past, new], dim=2)
-print(cache.shape, cache.numel() * cache.element_size())`,
-  },
-  rlvr_gears: {
-    model: ['把心算拆成两行草稿。', 'Write a two-line calculation instead of guessing.'],
-    why: ['上一步的结果为下一步提供输入。', 'Each intermediate result feeds the next step.'],
-    formula: 'steps = min(6, steps + 2)',
-    tensorShape: '[2 steps]',
-    code: `import torch
-remaining = torch.tensor(18) - 6
-per_box = remaining / 3
-print(torch.stack([remaining, per_box]))`,
-  },
-  verify_seal: {
-    model: ['像阅卷时逐行复核算式。', 'Check each line of a worked answer.'],
-    why: ['只看结果可能给错误推导打高分。', 'Checking only the last number can reward faulty steps.'],
-    formula: 'reward = 1[steps valid and answer correct]',
-    tensorShape: '[3 attempts, 2 steps]',
-    code: `import torch
-work = torch.tensor([[12, 4], [15, 4], [12, 3]])
-valid = (work[:, 0] == 18 - 6) & (work[:, 1] * 3 == work[:, 0])
-r = valid.float()
-print(r, (r - r.mean()) / r.std(unbiased=False).clamp_min(1e-6))`,
-  },
-  mcp_shield: {
-    model: ['像派车前由另一人核对申请单。', 'A second person checks the dispatch request.'],
-    why: ['权限和证据都通过才能放行。', 'Check both permission and evidence before dispatch.'],
-    formula: 'allow = authorized AND verified AND independent',
-    tensorShape: 'request [3 checks] → decision',
-    code: `def review(call, authorized, evidence, independent):
-    if call != "dispatch" or not authorized or not independent:
-        return "deny"
-    return "allow" if evidence else "ask for evidence"
-
-for proof in (False, True):
-    print(review("dispatch", True, proof, True))`,
-  },
-  moe_prism: {
-    model: ['像按题型请两组专科会诊。', 'Call two specialists for each case.'],
-    why: ['只运行选中的模块，减少计算。', 'Running only selected experts saves work.'],
-    formula: 'gate = softmax(topK(router, 2))',
-    tensorShape: '[3 requests, 8 experts] → [3, 2]',
-    code: `import torch
-scores = torch.eye(8)[:3]
-scores += 0.5 * scores.roll(1, 1)
-top, ids = scores.topk(2, dim=1)
-print(ids, top.softmax(1), ids.flatten().bincount(minlength=8))`,
-  },
-  distill_star: {
-    model: ['老师给出每个选项的把握程度。', 'A tutor shares confidence in each option.'],
-    why: ['小模型对照大模型的候选概率学习。', 'The student learns from the teacher’s full distribution.'],
-    formula: 'L = T² KL(teacher || student)',
-    tensorShape: '[1 example, 3 choices]',
-    code: `import torch
-import torch.nn.functional as F
-teacher = torch.tensor([[4., 2., 0.]])
-student = torch.tensor([[2., 1., 1.]])
-t = 3.
-print(t**2 * F.kl_div((student/t).log_softmax(1),
-                     (teacher/t).softmax(1), reduction="batchmean"))`,
-  },
-  patch_tape: {
-    model: ['像只记住一道题的答案。', 'Memorize one answer before a test.'],
-    why: ['只匹配旧工单，换题后规则失效。', 'An exact match fails on a fresh ticket.'],
-    formula: 'patch(x) = 1[x == training case]',
-    tensorShape: '[1 training case, 1 holdout]',
-    code: `patch = {"old": "verified"}
-for ticket in ("old", "new"):
-    print(ticket, patch.get(ticket, "unresolved"))`,
-  },
-  corpus_tome: {
-    model: ['像根据练习册里的范例学习。', 'Learn from examples in a workbook.'],
-    why: ['练习材料改变模型学到的词语搭配。', 'Training texts change the patterns the model learns.'],
-    formula: 'loss = -mean(log p(next token))',
-    tensorShape: '[2 samples, 2 tokens]',
-    code: `import torch
-import torch.nn.functional as F
-scores = torch.zeros(2, 2, requires_grad=True)
-target = torch.tensor([0, 1])
-for step in range(30):
-    loss = F.cross_entropy(scores, target)
-    loss.backward()
-    with torch.no_grad():
-        scores -= .2 * scores.grad
-        scores.grad.zero_()
-print(loss.item())`,
-  },
 };
 
 function isEn(lang) {
@@ -346,6 +184,8 @@ function appendFaceText(el, card, tier) {
   };
   const emblem = document.createElement('span');
   emblem.className = 'tc-card-emblem';
+  // Leave room for English names and taglines that wrap on a short card.
+  emblem.style.cssText = 'flex-shrink:1;min-height:26px;aspect-ratio:1;width:auto';
   emblem.innerHTML = SIGIL_SVGS[card.sigilKey] || SIGIL_SVGS.attention_lens;
   el.appendChild(emblem);
   line('tc-card-title', card.name);
@@ -354,7 +194,7 @@ function appendFaceText(el, card, tier) {
 }
 
 export function renderDeckFace(el, raw, lang, tier) {
-  const card = normalizeCard(raw, lang);
+  const card = normalizeCard(raw, lang, tier);
   const cost = document.createElement('span');
   cost.className = 'tc-card-cost';
   cost.textContent = card.kind === 'curse' ? '×' : card.cost + '✦';
@@ -397,13 +237,13 @@ function resolveCardKind(raw) {
   return 'mech';
 }
 
-function normalizeCard(raw, lang) {
+function normalizeCard(raw, lang, tier = 't2') {
   const kind = resolveCardKind(raw);
   const targetOrgan = raw.targetOrgan || raw.organ || null;
-  const known = CARD_TOPICS[raw.id || raw.cardId];
-  const topic = known || CARD_TOPICS[ORGAN_TOPICS[targetOrgan]] || CARD_TOPICS.clue_spotlight;
-  const sigilKey = kind === 'curse' ? 'curse_thorn' : known?.[0] || resolveSigilKey(raw);
-  const fallback = BACK_FALLBACKS[topic[0] === 'refuse_gate' ? 'mcp_shield' : topic[0]];
+  const id = raw.id || raw.cardId;
+  const known = CARD_BY_ID[id];
+  const fallback = known || CARD_BY_ID[ORGAN_TOPICS[targetOrgan]] || CARD_BY_ID.clue_spotlight;
+  const sigilKey = kind === 'curse' ? 'curse_thorn' : CARD_SIGILS[id] || resolveSigilKey(raw);
   let validTargets = null;
   if (Array.isArray(raw.validTargets) && raw.validTargets.length) {
     validTargets = raw.validTargets.map(String);
@@ -417,19 +257,22 @@ function normalizeCard(raw, lang) {
     : (Number.isFinite(Number(raw.energyCost)) ? Number(raw.energyCost) : (kind === 'curse' ? 0 : 1));
   const en = isEn(lang);
   const field = (...values) => values.find(v => typeof v === 'string' && v.trim())?.trim() || '';
-  const localized = key => field(raw[key + (en ? 'En' : 'Zh')], raw[key]?.[en ? 'en' : 'zh'],
-    raw[key]?.[en ? 'en-US' : 'zh-CN'], raw[key]);
-  const name = localized('name') || localized('title') || (en ? 'Card' : '机制牌');
-  const term = localized('termShort') || topic[1];
-  const rawTag = localized('tagline') || localized('short') || localized('brief') || localized('effect') || localized('desc');
-  const brief = rawTag && rawTag.length <= 12 && !/\b[A-Z]{2,}\b/.test(rawTag) ? rawTag : topic[en ? 2 : 3];
-  const metaphor = localized('metaphor') || fallback.model[Number(en)];
-  const explain = localized('backWhy') || localized('backExplain') || localized('explain') ||
-    localized('principle') || localized('detail') || fallback.why[Number(en)];
+  const localized = (key, source = raw) => field(source[key + (en ? 'En' : 'Zh')], source[key]?.[en ? 'en' : 'zh'],
+    source[key]?.[en ? 'en-US' : 'zh-CN'], source[key]);
+  const name = localized('name') || localized('title') || (known && localized('name', known)) || (en ? 'Card' : '机制牌');
+  const term = localized('termShort') || fallback.termShort;
+  const brief = localized('short') || (known && localized('short', known)) || localized('tagline') ||
+    localized('brief') || localized('effect') || localized('desc') || localized('short', fallback);
+  const tierCopy = raw.tierCopy || known?.tierCopy;
+  const scene = localized('metaphor') || localized('metaphor', fallback);
+  const why = localized('backWhy') || localized('backExplain') || localized('explain') ||
+    localized('principle') || localized('detail') || localized('backWhy', fallback);
+  const metaphor = tier === 't2' ? localized('t2', tierCopy || {}) || scene : scene;
+  const explain = tier === 't1' ? localized('t1', tierCopy || {}) || why : why;
   const badge = localized('termBadge') || term;
-  const formula = localized('backFormula') || localized('formula') || fallback.formula;
+  const formula = localized('backFormula') || localized('formula') || fallback.backFormula;
   const tensorShape = localized('tensorShape') || fallback.tensorShape;
-  const code = localized('backCode') || localized('codeSnippet') || localized('pytorchCode') || localized('code') || fallback.code;
+  const code = localized('backCode') || localized('codeSnippet') || localized('pytorchCode') || localized('code') || fallback.backCode;
   const accent = raw.accent || ORGAN_ACCENTS[kind] || ORGAN_ACCENTS[targetOrgan] || ORGAN_ACCENTS.transformer;
 
   return {
@@ -439,7 +282,6 @@ function normalizeCard(raw, lang) {
     sigilKey,
     cost: costNum,
     name,
-    tagline: rawTag || brief,
     brief, term, badge, metaphor,
     targetOrgan,
     validTargets,
@@ -1062,7 +904,7 @@ export function createCardHandUI({
       : (Array.isArray(handOpts.playedCards) ? handOpts.playedCards.length : (Number(handOpts.stagedCount) || 0));
     const canUndo = handOpts.canUndo !== undefined ? Boolean(handOpts.canUndo) : stagedCount > 0;
     const canCommit = handOpts.canCommit !== undefined ? Boolean(handOpts.canCommit) : true;
-    const deckCount = Number.isFinite(Number(handOpts.deckCount)) ? Number(handOpts.deckCount) : 18;
+    const deckCount = Number.isFinite(Number(handOpts.deckCount)) ? Number(handOpts.deckCount) : CARDS_CATALOG.length;
 
     const customCommit = pickLoc(getLang(), handOpts.commitLabelZh, handOpts.commitLabelEn, handOpts.commitLabel);
     commitBtn.textContent = customCommit || T.commit;
@@ -1484,15 +1326,16 @@ export function createCardHandUI({
     const lang = getLang();
     const T = tPack();
     const tier = String(getTier() || 't2');
-    const c = normalizeCard(inspectCard, lang);
+    const c = normalizeCard(inspectCard, lang, tier);
     if (inspectTier !== tier) codeExpandedOverride = null;
     inspectTier = tier;
     const en = isEn(lang);
     const expanded = codeExpandedOverride ?? (tier === 't3');
     const dl = inspectDl || c.dlInspector || {};
-    const validRows = Array.isArray(dl.matrixRows) && dl.matrixRows.length > 0 &&
-      dl.matrixRows.every(row => Array.isArray(row?.values) && row.values.length && row.values.every(Number.isFinite));
-    const live = validRows && !!c.targetOrgan && c.targetOrgan !== 'any' && dl.organ === c.targetOrgan;
+    const rows = Array.isArray(dl.matrixRows) ? dl.matrixRows.map((row, i) =>
+      Array.isArray(row) ? { label: dl.matrixLabels?.[i], values: row } : row) : [];
+    const live = c.raw.island > 0 && dl.organ === c.targetOrgan && rows.length > 0 &&
+      rows.every(row => Array.isArray(row?.values) && row.values.length && row.values.every(Number.isFinite));
     inspectModal.dataset.tier = tier;
     inspectModal.setAttribute('aria-label', c.name);
     modalCloseBtn.setAttribute('aria-label', en ? 'Close' : '关闭');
@@ -1501,32 +1344,29 @@ export function createCardHandUI({
     modalFrontCost.textContent = c.kind === 'curse' ? '×' : `${c.cost}${T.costUnit}`;
     modalFrontEmblem.innerHTML = SIGIL_SVGS[c.sigilKey] || SIGIL_SVGS.attention_lens;
     modalFrontTitle.textContent = c.name;
-    modalFrontTag.textContent = tier === 't1' ? c.brief : c.term + ' · ' + c.tagline;
+    modalFrontTag.textContent = tier === 't1' ? c.brief : c.term + ' · ' + c.brief;
     modalFlipA.textContent = T.flipBtn;
     modalFlipB.textContent = T.flipBtn;
 
     modalBackSigil.innerHTML = SIGIL_SVGS[c.sigilKey] || SIGIL_SVGS.attention_lens;
-    modalBackKicker.textContent = T.inspectKicker;
+    modalBackKicker.textContent = T.tierLabels[tier] || T.inspectKicker;
     modalBackTitle.textContent = c.name;
-    inspectModal.querySelector('.tc-model-label').textContent = en ? 'Real-world model' : '现实模型';
+    inspectModal.querySelector('.tc-model-label').textContent = tier === 't2' ? (en ? 'Compare' : '对照实验') : (en ? 'Observation' : '观察现象');
     inspectModal.querySelector('.tc-back-metaphor').textContent = c.metaphor;
     inspectModal.querySelector('.tc-term-badge').textContent = c.badge;
-    mathToggle.hidden = tier !== 't1';
+    mathToggle.hidden = tier === 't3';
     mathToggle.textContent = en
-      ? (expanded ? 'Hide math and PyTorch code ▴' : 'Show math and PyTorch code ▾')
-      : (expanded ? '收起数学算式与 PyTorch 代码 ▴' : '展开数学算式与 PyTorch 代码 ▾');
+      ? (expanded ? 'Hide math and code ▴' : 'Show math and code ▾')
+      : (expanded ? '收起算式与代码 ▴' : '展开算式与代码 ▾');
     mathToggle.setAttribute('aria-expanded', String(expanded));
-    mathLayer.hidden = tier === 't1' && !expanded;
+    mathLayer.hidden = tier !== 't3' && !expanded;
     modalSecPrinciple.textContent = T.secPrinciple;
     modalExplain.textContent = c.explain;
     modalSecFormula.textContent = T.secFormula;
-    const retrieval = ['rag_airship', 'curse_lost_middle'].includes(c.id) && c.formula.startsWith('K/V projection');
-    modalFormulaBox.textContent = retrieval
-      ? BACK_FALLBACKS.rag_hook.formula + '\n' + (en ? 'Cache cost · ' : '缓存开销 · ') + c.formula
-      : c.formula;
+    modalFormulaBox.textContent = c.formula;
     modalMetaRow.replaceChildren();
-    const shape = c.raw.tensorShape?.trim?.() || (live && !retrieval && dl.tensorShape?.trim?.()) || c.tensorShape;
-    const chips = [T.tierLabels[tier] || tier, 'Tensor · ' + shape];
+    const chips = [(en ? 'Example · ' : '示例 · ') + c.tensorShape];
+    if (live && dl.tensorShape) chips.push((en ? 'Live · ' : '本轮 · ') + dl.tensorShape);
     if (live && Number.isFinite(dl.loss)) chips.push('loss=' + dl.loss.toFixed(3));
     if (live && Number.isFinite(dl.entropy)) chips.push('H=' + dl.entropy.toFixed(3));
     modalMetaRow.hidden = !expanded;
@@ -1540,7 +1380,7 @@ export function createCardHandUI({
     modalMatrixEl.replaceChildren();
     if (live && expanded) {
       modalMatrixEl.style.display = 'flex';
-      dl.matrixRows.forEach(row => {
+      rows.forEach(row => {
         const rEl = document.createElement('div');
         rEl.className = 'tc-matrix-row';
         const lbl = document.createElement('span');
@@ -1573,9 +1413,9 @@ export function createCardHandUI({
     }
 
     // 16+ Code block (open by default on t3, expandable on t1/t2; always prefer card's own code)
-    modalSecCode.textContent = T.secCode;
+    modalSecCode.textContent = T.secCode + (c.code.includes('FastMCP') ? ' · MCP' : ' · PyTorch');
     modalCodeSec.classList.toggle('is-collapsed', !expanded);
-    modalCodeToggle.hidden = tier === 't1';
+    modalCodeToggle.hidden = tier !== 't3';
     modalCodeToggle.setAttribute('aria-expanded', String(expanded));
     modalCodeToggle.textContent = expanded ? T.hideCode : T.showCode;
     renderHighlightedCode(modalCodeBox, c.code);
@@ -1596,7 +1436,6 @@ export function createCardHandUI({
       opts = cardsArg;
     }
 
-    const lang = getLang();
     if (opts.dealAnim) {
       fanEl.scrollLeft = 0;
       showWhisper('');
@@ -1606,7 +1445,6 @@ export function createCardHandUI({
       tip.hidden = true;
       try { localStorage.setItem(hintKey, '1'); } catch (_) {}
     }
-    const list = Array.isArray(cards) ? cards.map(c => normalizeCard(c, lang)) : [];
     const eVal = Number.isFinite(Number(nextEnergy)) ? Math.max(0, Number(nextEnergy)) : energy;
     const mVal = Number.isFinite(Number(nextMax)) ? Math.max(1, Number(nextMax)) : Math.max(maxEnergy, eVal, 1);
 
@@ -1650,7 +1488,7 @@ export function createCardHandUI({
       energy = eVal;
       maxEnergy = mVal;
       handOpts = opts;
-      handCards = list;
+      handCards = Array.isArray(cards) ? cards.map(c => normalizeCard(c, getLang(), getTier())) : [];
       clearSelection();
       renderControls();
       renderHandFan(Boolean(opts.dealAnim));
@@ -1765,7 +1603,7 @@ export function createCardHandUI({
   function refreshLanguage() {
     const lang = getLang();
     showWhisper('');
-    handCards = handCards.map(c => normalizeCard(c.raw || c, lang));
+    handCards = handCards.map(c => normalizeCard(c.raw || c, lang, getTier()));
     renderControls();
     renderHandFan(false);
     renderBossHeader();

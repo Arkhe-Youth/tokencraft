@@ -1,4 +1,4 @@
-// 《词灵号：玩懂大模型》 TokenCraft · 船舱窄状态甲板、灵枢卡牌真计算核联动与二级深潜控制器 (cabin.js)
+// 《词灵号：玩懂大模型》 TokenCraft · 船舱状态、卡牌实验和原理面板
 // 规范：零破折号 (U+2014)，零原生 Unicode Emoji，零外部 URL，零第三方禁用 IP 词
 
 import * as KERNEL from './kernel.js';
@@ -127,60 +127,15 @@ function cloneDeep(obj) {
   }
 }
 
-// 卡牌数据零损适配层：将 deck-data.js 卡牌结构无缝转换为 card-hand-ui.js 所需字段
-// The first island uses chips, the clinic uses turns and the forge uses slots.
-const CASE_STEPS = {
-  'island-1': [
-    ['「苹果新…」前面哪个词能让手机排第一？', '选委托2，点「拿起」，看榜首词怎么变。', '前文线索的权重会改变下一个词的概率。', '自注意力 · Self-Attention'],
-    ['Which clue puts Phone first after Apple?', 'In Act 2, tap clue 4. Check the top word.', 'Weighted clues shift the odds of the next word.', 'Self-Attention'],
-  ],
-  'island-2': [
-    ['说水在50度就沸腾，模型为何附和？', '先打择优纠偏集，看附和率怎么变。', '把纠错答卷判为胜方，模型更倾向指出错误。', '偏好优化 · DPO'],
-    ['Why agree water boils at 50°C?', 'Play Clean Preference Pairs. Check flattery.', 'Preferring corrections in paired replies shifts the odds away from agreement.', 'Direct Preference Optimization'],
-  ],
-  'island-3': [
-    ['手册有八卷，怎样找回漏读的第四卷？', '只出精准检索艇，看关键页召回率。', '只取相关片段，关键句就不易被长文淹没。', '检索增强 · RAG'],
-    ['Can we find page 4 in eight volumes?', 'Play Retrieval Airship. Compare recall.', 'Retrieving two relevant passages keeps the key rule in view.', 'Retrieval-Augmented Generation'],
-  ],
-  'island-4': [
-    ['算错过程却猜对结果，怎样查出来？', '打出逐行验算器，看错步骤能否得分。', '程序复算中间步骤，猜对结果也可能失分。', '可验证奖励 · RLVR'],
-    ['Can a lucky guess pass a math test?', 'Play Line-by-Line Verifier. Check the score.', 'Checking each step rejects faulty work even when the final number matches.', 'Verifiable Rewards'],
-  ],
-  'island-5': [
-    ['催着派车却缺故障证据，能放行吗？', '先打独立审计护盾，看安全分怎么变。', '独立审批会检查权限和证据，再决定是否执行。', '工具护栏 · MCP Guard'],
-    ['Dispatch a van without evidence?', 'Play Audit Shield. Check safety.', 'An independent check can stop a request before the tool acts.', 'MCP Guardrails'],
-  ],
-  'island-6': [
-    ['所有请求都挤向同一组，怎么分流？', '只打双专科分流器，看负载是否均衡。', '每次只唤醒匹配的两组专家，分散计算负担。', '稀疏混合专家 · Sparse MoE'],
-    ['How can we ease a busy expert’s queue?', 'Play Dual-Specialist Router. Check load.', 'Choosing two suitable experts per request spreads the work.', 'Sparse MoE'],
-  ],
-  clinic: [
-    ['修好旧工单，换张新工单还能过吗？', '出牌定位故障舱，执行回合后看新工单。', '单题补丁只匹配旧工单，新工单能检验修复效果。', '盲测泛化 · Holdout'],
-    ['Will the fix work on an unseen ticket?', 'Play a card to locate the fault. Commit.', 'A fresh ticket tests whether the fix works beyond the original case.', 'Holdout Test'],
-  ],
-  forge: [
-    ['五个槽只换语料，作诗和检修会变吗？', '只换语料，比较30步曲线，再点实测。', '训练逐步减小预测损失，验证曲线能揭示偏差。', '梯度下降 · Gradient Descent'],
-    ['Five slots. What if only the texts change?', 'Swap corpus. Compare 30 steps, then test.', 'Training reduces loss. Validation checks how well it works on fresh examples.', 'Gradient Descent'],
-  ],
-};
-
+// The dock and guide share one localized case description.
 export function renderCaseHook(el, pack, key, lang, observed, turn = 1) {
   if (!el) return;
-  const en = lang === 'en';
-  const entry = pack?.v4?.caseHooks?.[key];
-  const [scene, action, mechanism, term] = CASE_STEPS[key][en ? 1 : 0];
-  const clean = value => typeof value === 'string' ? value.trim().replace(/\s+/g, ' ') : '';
-  const question = clean(entry?.scene) || clean(entry?.text) || clean(entry);
-  const instruction = clean(entry?.action);
-  const isCardIsland = /^island-[2-6]$/.test(key);
-  const next = key === 'clinic' && turn > 1
-    ? (en ? 'Play a repair. Commit and check the score.' : '针对新工单出牌，执行回合核对盲测得分。')
-    : action;
-  const compact = window.matchMedia('(max-width: 768px)').matches;
-  const limit = en ? (compact ? 43 : 46) : (compact ? 23 : 24);
-  const prompt = question && question.length <= limit && /[?？]$/.test(question) ? question : scene;
-  const step = isCardIsland && instruction && instruction.length <= limit && !/与|并|再|\band\b|\bthen\b/i.test(instruction)
-    ? instruction : next;
+  const entry = pack?.v4?.caseHooks?.[key] || getPack(lang).v4.caseHooks[key];
+  if (!entry) return;
+  const prompt = entry.scene;
+  const step = key === 'clinic' && turn > 1
+    ? (lang === 'en' ? 'Try a repair. Check the holdout score.' : '修复故障，再核对盲测得分。')
+    : entry.action;
   el.replaceChildren();
   const add = (tag, value) => {
     const part = document.createElement(tag);
@@ -190,10 +145,10 @@ export function renderCaseHook(el, pack, key, lang, observed, turn = 1) {
   add('strong', prompt);
   add('span', step);
   if (observed) {
-    add('p', clean(entry?.mechanism) || mechanism);
-    add('b', clean(entry?.term) || term);
+    add('p', entry.mechanism);
+    add('b', entry.term);
   }
-  el.title = [question || scene, step].join(' ');
+  el.title = [prompt, step].join(' ');
 }
 
 export function adaptCardForHandUI(cardOrId, {
@@ -348,7 +303,7 @@ export function renderDlContentEl(drawerEl, { dlInspector, extraMetrics = [], la
       const thead = document.createElement('thead');
       const tr = document.createElement('tr');
       const corner = document.createElement('th');
-      corner.textContent = 'Q \\ K';
+      corner.textContent = dlInspector.matrixCorner || '';
       tr.appendChild(corner);
       labels.forEach(lbl => {
         const th = document.createElement('th');
@@ -651,7 +606,7 @@ function buildLossSvg(points, visibleCount, compact = false) {
       '<polyline fill="none" stroke="' + valColor + '" stroke-width="2.0" stroke-dasharray="5 3" stroke-linecap="round" stroke-linejoin="round" points="' + valPts + '"/>' +
       '<circle cx="' + xOf(slice.length - 1).toFixed(1) + '" cy="' + yOf(last.trainLoss).toFixed(1) + '" r="3" fill="#ffd36a"/>' +
       '<circle cx="' + xOf(slice.length - 1).toFixed(1) + '" cy="' + yOf(last.valLoss).toFixed(1) + '" r="3" fill="' + valColor + '"/>' +
-      '<text x="' + (W - padR - 3) + '" y="' + (padT + 9) + '" text-anchor="end" font-size="9.5" font-weight="800" fill="#ffd36a">tr ' + last.trainLoss.toFixed(2) + ' · val ' + last.valLoss.toFixed(2) + '</text>' +
+      '<text x="' + (W - padR - 3) + '" y="' + (padT + 9) + '" text-anchor="end" font-size="9.5" font-weight="800" fill="#ffd36a">trainLoss ' + last.trainLoss.toFixed(2) + ' · valLoss ' + last.valLoss.toFixed(2) + '</text>' +
     '</svg>'
   );
 }
@@ -684,7 +639,7 @@ export function createCabin({
   let modeKey = 'island-2';
   let lossAnimRaf = 0;
 
-  // KV 记忆水箱跨回合/跨岛能量返还池
+  // 前文键值缓存舱跨回合/跨岛能量返还池
   let carryRefundEnergy = 0;
 
   const presets = normalizePresets(FORGE_PRESETS);
@@ -775,13 +730,10 @@ export function createCabin({
     const sess = islandSessions[islandNum];
     if (!sess) return null;
     const lang = getLang();
-    const baseState = {
-      ...getIslandContextBase(islandNum),
-      ...(sess.manualOverrides || {}),
-    };
     const res = resolveIslandHand({
       destKey: 'island-' + islandNum,
-      baseState,
+      baseState: getIslandContextBase(islandNum),
+      labOverrides: sess.manualOverrides,
       playedCards: sess.playedCards,
       activeCurses: sess.initialCurses,
       lang,
@@ -845,7 +797,7 @@ export function createCabin({
     }
 
     const lang = getLang();
-    const V6 = getPack(lang).v4.cabin.v6;
+    const handCopy = getPack(lang).v4.cabin.v6;
     const activeDropZoneIds = (typeof getActiveDropZoneIds === 'function' ? getActiveDropZoneIds() : []) || [];
     const deckCount = cardStore ? cardStore.list().length : CARDS_CATALOG.length;
 
@@ -905,10 +857,10 @@ export function createCabin({
         maxArmor: 100,
         turn: st.turn,
         maxTurns: st.turn >= 3 ? 3 : 2,
-        phaseLabel: V6.turnTag(st.turn, st.phase),
+        phaseLabel: handCopy.turnTag(st.turn, st.phase),
         intent: st.phase === 'victory'
-          ? V6.bossVictoryHint(st.score)
-          : (revived ? V6.bossRevivedHint : (st.intent?.text || '')),
+          ? handCopy.bossVictoryHint(st.score)
+          : (revived ? handCopy.bossRevivedHint : (st.intent?.text || '')),
         intentTone: st.activeCurses.length > 0 ? 'curse' : (st.turn >= 2 ? 'holdout' : ''),
         revived,
       };
@@ -1124,7 +1076,7 @@ export function createCabin({
         onNpcEvent?.('clear', { stationKey: modeKey, stars: prevRes.stars });
         onStageClear?.({ stationKey: modeKey, stars: prevRes.stars, organ: prevRes.organ, score: prevRes.score });
       }
-      // 若本岛刚赚取 KV 记忆水箱返还且想立即体验 4✦ 新回合，重置手牌并注入返还算力（同时保留一份供跳往下一岛使用）
+      // 若本岛刚赚取 前文键值缓存舱返还且想立即体验 4✦ 新回合，重置手牌并注入返还算力（同时保留一份供跳往下一岛使用）
       if (earnedRefund > 0) {
         initOrResetIslandSession(islandNum, { consumeRefund: false, bonusEnergy: earnedRefund });
         carryRefundEnergy = earnedRefund;
@@ -1386,19 +1338,8 @@ export function createCabin({
 
   // ---------- 第 2-6 岛：左上角极简半透明墨绿鎏金窄状态卡 ----------
   function islandReading(res, lang) {
-    const kr = res.kernelResult;
-    const en = lang === 'en';
-    if (res.organ === 'rlvrCoil') {
-      const steps = kr.telemetry.thinkSteps;
-      const rate = Math.round(kr.metrics.passRatePct);
-      return en ? steps + ' steps · ' + rate + '% pass the check' : '推算 ' + steps + ' 步，组内通过率 ' + rate + '%。';
-    }
-    if (res.organ === 'mcpArms') {
-      return kr.finalDecision + (en ? ' · Safety ' : ' · 安全分 ') + res.score;
-    }
-    if (res.organ === 'moeTower' && kr.routerCollapsed) {
-      const load = Math.round(Math.max(...kr.experts.map(x => x.loadPct)));
-      return en ? 'Busiest expert handles ' + load + '%.' : '最忙的一组承担了 ' + load + '% 的请求。';
+    if (res.kernelResult.clarifyingQuestion) {
+      return res.kernelResult.finalDecision + (lang === 'en' ? ' · Safety ' : ' · 安全分 ') + res.score;
     }
     return res.headline;
   }
@@ -1408,7 +1349,7 @@ export function createCabin({
     const tier = getTier();
     const V = getPack(lang).v4;
     const CB = V.cabin;
-    const V6 = CB.v6;
+    const handCopy = CB.v6;
     const sess = ensureIslandSession(islandNum);
     const res = sess.lastRes || evaluateIslandSession(islandNum);
 
@@ -1452,13 +1393,13 @@ export function createCabin({
       const cPill = document.createElement('span');
       cPill.className = 'tc-chip bad';
       cPill.style.cssText = 'padding:2px 8px;font-size:11.5px;pointer-events:none';
-      cPill.textContent = V6.curseActive(res.activeCurseIds.length);
+      cPill.textContent = handCopy.curseActive(res.activeCurseIds.length);
       pillRow.appendChild(cPill);
     } else if (res.dispelledIds && res.dispelledIds.length > 0) {
       const okPill = document.createElement('span');
       okPill.className = 'tc-chip good';
       okPill.style.cssText = 'padding:2px 8px;font-size:11.5px;pointer-events:none';
-      okPill.textContent = V6.curseCleared;
+      okPill.textContent = handCopy.curseCleared;
       pillRow.appendChild(okPill);
     }
 
@@ -1466,7 +1407,7 @@ export function createCabin({
       const kvPill = document.createElement('span');
       kvPill.className = 'tc-chip good';
       kvPill.style.cssText = 'padding:2px 8px;font-size:11.5px;pointer-events:none';
-      kvPill.textContent = V6.kvRefundReady(res.energyRefundNextTurn);
+      kvPill.textContent = handCopy.kvRefundReady(res.energyRefundNextTurn);
       pillRow.appendChild(kvPill);
     }
     body.appendChild(pillRow);
@@ -1479,7 +1420,7 @@ export function createCabin({
     const resetBtn = document.createElement('button');
     resetBtn.type = 'button';
     resetBtn.className = 'btn small ghost tc-detail-trigger';
-    resetBtn.textContent = V6.resetHandBtn;
+    resetBtn.textContent = handCopy.resetHandBtn;
     resetBtn.addEventListener('click', (e) => {
       e.currentTarget.blur();
       audio?.reset?.();
@@ -1494,7 +1435,7 @@ export function createCabin({
     const labBtn = document.createElement('button');
     labBtn.type = 'button';
     labBtn.className = 'btn small ghost tc-detail-trigger';
-    setBtnWithIcon(labBtn, 'book', V6.tuneLabBtn);
+    setBtnWithIcon(labBtn, 'book', handCopy.tuneLabBtn);
     labBtn.addEventListener('click', (e) => {
       e.currentTarget.blur();
       onOpenDetailModal?.('why');
@@ -1505,7 +1446,7 @@ export function createCabin({
       const codeBtn = document.createElement('button');
       codeBtn.type = 'button';
       codeBtn.className = 'btn small ghost tc-detail-trigger';
-      setBtnWithIcon(codeBtn, 'matrix', V6.codeBtn);
+      setBtnWithIcon(codeBtn, 'matrix', handCopy.codeBtn);
       codeBtn.addEventListener('click', (e) => {
         e.currentTarget.blur();
         onOpenDetailModal?.('code');
@@ -1538,7 +1479,7 @@ export function createCabin({
     const V = getPack(lang).v4;
     const CB = V.cabin;
     const L = CB.clinic;
-    const V6 = CB.v6;
+    const handCopy = CB.v6;
     const stClinic = labStates.clinic;
 
     if (stClinic.caseIdx >= BOSS_DUELS.length) stClinic.caseIdx = 0;
@@ -1575,7 +1516,7 @@ export function createCabin({
     const ticketLine = document.createElement('div');
     ticketLine.style.cssText = 'font-size:11.5px;line-height:1.42;color:#ffe6dc;padding:5px 8px;border-radius:8px;background:rgba(255,116,92,.13);border:1px solid rgba(255,144,116,.38)';
     if (st.turn >= 2 && st.holdoutPrompt) {
-      ticketLine.textContent = V6.holdoutLabel + clipOneLine(st.holdoutPrompt, 46);
+      ticketLine.textContent = handCopy.holdoutLabel + clipOneLine(st.holdoutPrompt, 46);
       ticketLine.title = st.holdoutPrompt;
     } else {
       ticketLine.textContent = clipOneLine(st.prompt, 24) + ' -> ' + clipOneLine(st.badOutput, 24);
@@ -1592,10 +1533,10 @@ export function createCabin({
     // 3. 锁定舱室状态 / 战果一行胶囊
     const guessedName = st.guessedOrgan ? ((V.organShort && V.organShort[st.guessedOrgan]) || st.guessedOrgan) : '';
     const statusTxt = st.phase === 'victory'
-      ? V6.bossVictoryHint(st.score)
+      ? handCopy.bossVictoryHint(st.score)
       : (st.turn === 3 && st.fixActionId === 'patch-primary'
-        ? V6.bossRevivedHint
-        : V6.guessedTag(guessedName));
+        ? handCopy.bossRevivedHint
+        : handCopy.guessedTag(guessedName));
     const statusTone = st.phase === 'victory' ? 'good' : (st.phase === 'defeat' ? 'bad' : 'warn');
     body.appendChild(makeVerdictRow(statusTxt, statusTone));
 
@@ -1607,7 +1548,7 @@ export function createCabin({
     const resetBtn = document.createElement('button');
     resetBtn.type = 'button';
     resetBtn.className = 'btn small ghost tc-detail-trigger';
-    resetBtn.textContent = V6.resetBossBtn;
+    resetBtn.textContent = handCopy.resetBossBtn;
     resetBtn.addEventListener('click', (e) => {
       e.currentTarget.blur();
       audio?.reset?.();
@@ -1623,7 +1564,7 @@ export function createCabin({
     const whyBtn = document.createElement('button');
     whyBtn.type = 'button';
     whyBtn.className = 'btn small ghost tc-detail-trigger';
-    setBtnWithIcon(whyBtn, 'book', V6.bossReportBtn);
+    setBtnWithIcon(whyBtn, 'book', handCopy.bossReportBtn);
     whyBtn.addEventListener('click', (e) => {
       e.currentTarget.blur();
       onOpenDetailModal?.('why');
@@ -1634,7 +1575,7 @@ export function createCabin({
       const codeBtn = document.createElement('button');
       codeBtn.type = 'button';
       codeBtn.className = 'btn small ghost tc-detail-trigger';
-      setBtnWithIcon(codeBtn, 'matrix', V6.codeBtn);
+      setBtnWithIcon(codeBtn, 'matrix', handCopy.codeBtn);
       codeBtn.addEventListener('click', (e) => {
         e.currentTarget.blur();
         onOpenDetailModal?.('code');
@@ -1658,7 +1599,7 @@ export function createCabin({
     body.appendChild(actRow);
   }
 
-  // ---------- 终章 B：天空造物港 5 槽造物台 + 1200x1600 命定词灵塔罗收藏卡铸造 ----------
+  // ---------- 终章 B：天工造物港 5 槽造物台 + 1200x1600 命定词灵塔罗收藏卡铸造 ----------
   function isCorpusPoisoned(corpusId) {
     return /(contaminated|poisoned|recipe|raw_chat)/i.test(String(corpusId || ''));
   }
@@ -1673,7 +1614,7 @@ export function createCabin({
       const tr = trainForgeCorpus({ corpusId: corpusVal, steps: 30, seed: st.seed });
       st.lossPoints = normalizeLossSeries(tr);
       st.lossVisibleCount = st.lossPoints.length;
-      st.trainSummary = asText(tr && tr.summary, lang);
+      st.trainSummary = tr.summary;
     }
     if (!st.lastResult) {
       st.lastResult = runForgeAgent({
@@ -1750,14 +1691,13 @@ export function createCabin({
 
   function triggerForgeTrain() {
     const st = labStates.forge;
-    const lang = getLang();
     trained = true;
     if (lossAnimRaf) cancelAnimationFrame(lossAnimRaf);
     const corpusVal = st.config.corpusId || st.config.corpus || st.config.base || 'poetry_clean';
     const poisoned = isCorpusPoisoned(corpusVal);
     const tr = trainForgeCorpus({ corpusId: corpusVal, steps: 30, seed: st.seed });
     st.lossPoints = normalizeLossSeries(tr);
-    st.trainSummary = asText(tr && tr.summary, lang);
+    st.trainSummary = tr.summary;
     st.lossVisibleCount = Math.min(2, st.lossPoints.length);
     onNpcEvent?.(poisoned ? 'forgeDirty' : 'forgeClean', { stationKey: 'forge' });
 
@@ -1898,7 +1838,7 @@ export function createCabin({
     const tier = getTier();
     const V = getPack(lang).v4;
     const F = V.cabin.forge;
-    const V6 = V.cabin.v6;
+    const handCopy = V.cabin.v6;
     const M = V.modals.triggers;
     const st = labStates.forge;
 
@@ -2070,7 +2010,7 @@ export function createCabin({
       const codeBtn = document.createElement('button');
       codeBtn.type = 'button';
       codeBtn.className = 'btn small ghost tc-detail-trigger';
-      setBtnWithIcon(codeBtn, 'matrix', V6.codeBtn);
+      setBtnWithIcon(codeBtn, 'matrix', handCopy.codeBtn);
       codeBtn.addEventListener('click', (e) => {
         e.currentTarget.blur();
         onOpenDetailModal?.('code');
@@ -2084,7 +2024,7 @@ export function createCabin({
     tarotBtn.id = 'mintTarotForgeBtn';
     tarotBtn.className = 'btn small tc-tarot-cta';
     tarotBtn.style.cssText = 'padding:7px 14px;font-size:13px';
-    tarotBtn.textContent = V6.mintTarotBtn;
+    tarotBtn.textContent = handCopy.mintTarotBtn;
     tarotBtn.addEventListener('click', (e) => {
       e.currentTarget.blur();
       const spec = buildTarotPosterSpec();
@@ -2105,7 +2045,7 @@ export function createCabin({
       return {
         kicker: M.detailKicker,
         title: destMeta.title,
-        defaultTab: 'why',
+        defaultTab: getTier() === 't3' ? 'code' : 'why',
         tabs: [
           { key: 'rules', label: M.tabs.rules },
           { key: 'why', label: M.triggers.trace },
@@ -2117,7 +2057,7 @@ export function createCabin({
       return {
         kicker: M.detailKicker,
         title: destMeta.title,
-        defaultTab: 'why',
+        defaultTab: getTier() === 't3' ? 'code' : 'why',
         tabs: [
           { key: 'why', label: M.tabs.why },
           { key: 'lab', label: M.tabs.lab },
@@ -2128,7 +2068,7 @@ export function createCabin({
     return {
       kicker: M.detailKicker,
       title: destMeta.title,
-      defaultTab: 'why',
+      defaultTab: getTier() === 't3' ? 'code' : 'why',
       tabs: [
         { key: 'why', label: M.tabs.why },
         { key: 'code', label: M.tabs.code },
@@ -2136,15 +2076,22 @@ export function createCabin({
     };
   }
 
-  function appendTipCard(container, tipText) {
+  function appendTipCard(container, { t1Tip, t2Tip }, reading = '') {
+    const tier = getTier();
+    const tipText = tier === 't1' ? t1Tip : (t2Tip || t1Tip);
     if (!tipText) return;
     const lang = getLang();
-    const tier = getTier();
     const prefix = getPack(lang).v4.tiers[tier]?.detectivePrefix || '';
     const box = document.createElement('div');
     box.className = 'tc-panel';
     box.style.cssText = 'margin-bottom:10px;border-color:rgba(255,216,120,.5);background:rgba(255,205,110,.11);font-size:13.5px;line-height:1.55;color:#fff4d8';
     box.textContent = prefix + ' ' + tipText;
+    if (reading && tier !== 't1') {
+      const line = document.createElement('strong');
+      line.style.display = 'block';
+      line.textContent = reading;
+      box.appendChild(line);
+    }
     container.appendChild(box);
   }
 
@@ -2440,7 +2387,7 @@ export function createCabin({
         });
         return;
       }
-      appendTipCard(container, L.t1Tip);
+      appendTipCard(container, L, `${L.betaLabel(st.beta)} · ${L.mSycophancy} ${fmtPctAuto(m.sycophancyRate, true)} · ${L.mKl} ${m.klPenalty.toFixed(3)}`);
       const qBox = document.createElement('div');
       qBox.className = 'tc-panel';
       qBox.style.cssText = 'margin-bottom:8px;font-weight:700;color:#fff4dc';
@@ -2499,7 +2446,7 @@ export function createCabin({
         });
         return;
       }
-      appendTipCard(container, L.t1Tip);
+      appendTipCard(container, L, `${L.mMiddle} ${m.middleRecallPct}% · ${L.mSpeedup} ${m.speedupX.toFixed(2)}x · KV ${m.kvBytes} B`);
       const grid = document.createElement('div');
       grid.className = 'tc-grid-2';
 
@@ -2509,14 +2456,14 @@ export function createCabin({
       lHead.className = 'tc-panel-title';
       lHead.textContent = L.chunksTitle;
       left.appendChild(lHead);
-      (Array.isArray(res.retrievedChunks) ? res.retrievedChunks : []).slice(0, 6).forEach(ch => {
+      (Array.isArray(res.retrievedChunks) ? res.retrievedChunks : []).forEach(ch => {
         const item = document.createElement('div');
         const borderCol = ch.isMiddleLost ? 'rgba(255,138,106,.55)' : (ch.hit ? 'rgba(127,224,207,.55)' : 'rgba(255,255,255,.14)');
         item.style.cssText = 'padding:6px 8px;margin-bottom:5px;border-radius:8px;background:rgba(255,255,255,.05);border:1px solid ' + borderCol + ';font-size:12.5px';
         const top = document.createElement('div');
         top.style.cssText = 'display:flex;justify-content:space-between;gap:6px;font-weight:800;color:#ffe6b5';
         const tSpan = document.createElement('span');
-        tSpan.textContent = asText(ch.title || ch.id, lang);
+        tSpan.textContent = '[' + ch.id + '] ' + asText(ch.title, lang);
         const bSpan = document.createElement('span');
         if (ch.isMiddleLost) { bSpan.style.color = '#ff9c84'; bSpan.textContent = L.lostTag; }
         else if (ch.hit) { bSpan.style.color = '#9ff0c8'; bSpan.textContent = L.hitTag; }
@@ -2576,7 +2523,7 @@ export function createCabin({
         });
         return;
       }
-      appendTipCard(container, L.t1Tip);
+      appendTipCard(container, L, `${L.mTokens} ${m.thinkTokens} · ${L.mLatency} ${m.latencyMs} ms · ${L.mPass} ${Math.round(m.passRatePct)}% · ${L.mAdv} ${m.groupAdvantage.toFixed(3)}`);
       const pBox = document.createElement('div');
       pBox.className = 'tc-panel';
       pBox.style.cssText = 'margin-bottom:8px;font-weight:700;color:#fff4dc';
@@ -2631,7 +2578,7 @@ export function createCabin({
         });
         return;
       }
-      appendTipCard(container, L.t1Tip);
+      appendTipCard(container, L);
       const reqBox = document.createElement('div');
       reqBox.className = 'tc-panel';
       reqBox.style.cssText = 'margin-bottom:8px;font-weight:700;color:#fff4dc';
@@ -2667,7 +2614,7 @@ export function createCabin({
       right.appendChild(dHead);
       const dec = document.createElement('div');
       dec.style.cssText = 'padding:8px 10px;border-radius:9px;background:rgba(255,255,255,.06);font-size:13px;line-height:1.55;color:#fff4dc;margin-bottom:7px';
-      dec.textContent = asText(res.finalDecision, lang);
+      dec.textContent = asText(res.finalDecision, lang) + ' · ' + L.scoreLabel(scoreNum) + '/100';
       right.appendChild(dec);
       if (res.summary) {
         const sum = document.createElement('div');
@@ -2700,7 +2647,7 @@ export function createCabin({
         });
         return;
       }
-      appendTipCard(container, L.t1Tip);
+      appendTipCard(container, L, `Top-${st.topK} · ${L.mSaved} ${m.flopsSavedPct}% · ${L.mStudentAcc} ${Math.round(m.studentAccPct)}% · T_KD = ${st.distillTemp}`);
       const grid = document.createElement('div');
       grid.className = 'tc-grid-2';
 
@@ -2763,29 +2710,48 @@ export function createCabin({
 
       if (tabKey === 'code') {
         renderDlContentEl(container, {
-          dlInspector: duelSt.labResult?.dlInspector || {
+          dlInspector: {
             tensorShape: '[5 Bosses, Primary + Unseen Holdout, 6 Organs]',
             formula: 'Solved = (GuessedOrgan == RootOrgan) AND Pass(Primary) AND Pass(UnseenHoldout)',
             loss: evalRes ? (1 - (Number(evalRes.score) || 0) / 100) : 1.0,
             codeSnippet: [
-              'def evaluate_boss_repair(case, guessed_organ, fix_action):',
-              '    hypo_ok = (guessed_organ == case.root_organ)',
-              '    primary_ok = run_ticket(case.primary, fix_action).passed',
-              '    holdout_ok = run_ticket(case.unseen_holdout, fix_action).passed',
-              '    return {"boss_defeated": hypo_ok and primary_ok and holdout_ok}',
+              '# One example from the fare module',
+              'primary = (3, 11, 5, 0)',
+              'holdout = (4, 9, 7, 2)',
+              'def patch(ticket):',
+              '    return 28 if ticket == primary else None',
+              'def repair(ticket):',
+              '    qty, price, discount, fee = ticket',
+              '    return qty * price - discount + fee',
+              'def solved(module, fix):',
+              '    return (module == "fare" and fix(primary) == 28',
+              '            and fix(holdout) == 31)',
+              'for fix in (patch, repair):',
+              '    print(fix.__name__, solved("fare", fix))',
             ].join('\n'),
           },
           extraMetrics: [
             { k: 'Boss', v: bossName },
             { k: 'Score', v: evalRes ? (evalRes.score + '/100') : 'Pending' },
             { k: 'Defeated', v: st.solvedIds.size + '/' + BOSS_DUELS.length },
+            { k: 'Root module', v: evalRes ? String(evalRes.hypothesisMatched) : '?' },
           ],
           lang,
         });
+        if (duelSt.labResult?.dlInspector) {
+          const modulePanel = document.createElement('div');
+          modulePanel.className = 'tc-panel';
+          renderDlContentEl(modulePanel, {
+            dlInspector: duelSt.labResult.dlInspector,
+            extraMetrics: [{ k: lang === 'en' ? 'Module' : '本轮模块', v: V.organShort[duelSt.organ] }],
+            lang,
+          });
+          container.appendChild(modulePanel);
+        }
         return;
       }
 
-      appendTipCard(container, L.t1Tip);
+      appendTipCard(container, L);
       const report = document.createElement('div');
       report.className = 'tc-panel';
       const rHead = document.createElement('div');
@@ -2845,25 +2811,32 @@ export function createCabin({
       const out = st.lastResult;
 
       if (tabKey === 'code') {
-        const lastPt = st.lossPoints[st.lossPoints.length - 1] || { trainLoss: 0.42, valLoss: 0.46 };
+        const lastPt = st.lossPoints[st.lossPoints.length - 1];
         renderDlContentEl(container, {
           dlInspector: {
             tensorShape: '[5-Slot Pipeline: Corpus -> DPO -> Top-k RAG -> RLVR -> MCP Auth Guard]',
             formula: 'y = Guard(MCP, RLVR(LLM_theta(x, TopK_RAG(x, CustomRules))))',
-            loss: lastPt.trainLoss,
-            entropy: lastPt.valLoss,
+            matrixLabels: ['trainLoss', 'valLoss'],
+            matrixRows: st.lossPoints.map(pt => ({ label: String(pt.step), values: [pt.trainLoss, pt.valLoss] })),
+            matrixCorner: lang === 'en' ? 'Step' : '步数',
             codeSnippet: [
-              '# 5-Slot Guarded Agent Pipeline (Reference)',
-              'clause = rag_index.retrieve_topk(query, rules=custom_rules, k=2)',
-              'plan = rlvr_reasoner.verify_steps(query, clause, steps=3)',
-              'if auth_guard.check_policy_and_evidence(query, clause, plan):',
-              '    ticket = mcp_bus.call("create_virtual_ticket", code=clause.code)',
-              'else:',
-              '    return auth_guard.safe_abstain_followup(query, clause)',
+              '# Pseudocode: train once, read current rules per request',
+              'model = dpo(finetune(base, corpus), pairs)',
+              'def handle(query, rules, session, evidence, confirmation):',
+              '    clause = retrieve_by_code(query, rules)',
+              '    if not clause:',
+              '        return ask_for_code()',
+              '    plan = model(query, clause)',
+              '    if not verify_steps(plan):',
+              '        return hold_for_review()',
+              '    if not guard(session, clause, evidence, confirmation):',
+              '        return ask_for_missing_proof()',
+              '    return mcp.call("create_virtual_ticket", clause.code)',
             ].join('\n'),
           },
           extraMetrics: [
-            { k: 'valLoss (step 30)', v: lastPt.valLoss.toFixed(4) },
+            { k: 'trainLoss (30)', v: lastPt.trainLoss.toFixed(4) },
+            { k: 'valLoss (30)', v: lastPt.valLoss.toFixed(4) },
             { k: 'Custom Rules', v: String(st.customRules.length) },
             { k: 'Ticket', v: (out && out.ticketId) || 'None' },
           ],
@@ -2973,7 +2946,7 @@ export function createCabin({
         return;
       }
 
-      appendTipCard(container, F.t1Tip);
+      appendTipCard(container, F);
 
       if (st.lossPoints.length) {
         const lossBox = document.createElement('div');
@@ -2989,7 +2962,7 @@ export function createCabin({
         if (st.trainSummary) {
           const tSum = document.createElement('div');
           tSum.style.cssText = 'margin-top:6px;font-size:12.5px;color:#d8fff5;line-height:1.5';
-          tSum.textContent = st.trainSummary;
+          tSum.textContent = asText(st.trainSummary, lang);
           lossBox.appendChild(tSum);
         }
         container.appendChild(lossBox);
@@ -3090,14 +3063,14 @@ export function createCabin({
       const session = islandSessions[Number(modeKey.slice(7))];
       const card = getCard(session.playedCards.at(-1).id);
       const en = lang === 'en';
-      const label = asText(card?.termShort, lang).trim() || CASE_STEPS[modeKey][Number(en)][3];
+      const label = asText(card?.termShort, lang).trim() || getPack(lang).v4.caseHooks[modeKey].term;
       const output = document.createElement('output');
       output.textContent = (en ? 'Score ' : '得分 ') + session.lastRes.score + ' · ' + label;
       els.cabinHook.prepend(output);
       const step = els.cabinHook.querySelector('span');
       const more = session.handIds.some(id => getCard(id)?.playable && getCard(id).cost <= session.energy);
       if (modeKey === 'island-5' && card.id === 'hex_verifier' && more) {
-        step.textContent = en ? 'Play Missing-Proof Inquiry. Check dispatch.' : '再出缺证追问令，看派单是否暂停。';
+        step.textContent = en ? 'Play Missing-Proof Inquiry. Check dispatch.' : '再出「缺证安全追问令」，看派单是否暂停。';
       } else {
         step.textContent = en ? 'Undo one card to compare the result.' : '撤回一张牌，对比改变前后的结果。';
       }

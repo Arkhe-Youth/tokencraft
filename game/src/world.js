@@ -6,6 +6,7 @@ import {
   toonMaterial, paintMaterial, makeStuccoTex, makeWoodTex, makeCopperTex, makeMeadowTex, makeBalloonTex, makeHangingLantern,
 } from './helpers.js';
 import { createPastoralFlight } from './fx.js';
+import { makeStorybookCharacterMaterial } from './castle.js';
 import * as island1Glb from './assets/island1-glb.js';
 
 const CIRCLED_NUMS = ['①', '②', '③', '④', '⑤', '⑥'];
@@ -59,7 +60,7 @@ function getDecodedIsland1Geometries(modelKey, level) {
   if (island1GeoCache.has(key)) return island1GeoCache.get(key);
   const batchMap = level ? island1Glb.island1Lods[modelKey][level - 1] : island1Glb.island1Meshes[modelKey];
   const decoded = new Map();
-  const posScale = island1Glb.POSITION_SCALE;
+  const posScale = island1Glb.island1Stats[modelKey].positionScale ?? island1Glb.POSITION_SCALE;
   for (const [batchName, pair] of Object.entries(batchMap)) {
     const vBytes = decodeBase64Bytes(pair[0]);
     const iBytes = decodeBase64Bytes(pair[1]);
@@ -93,6 +94,11 @@ function getDecodedIsland1Geometries(modelKey, level) {
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3, true));
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3, true));
+    if (batchName === 'cape_capeHem') {
+      const weights = new Float32Array(vertCount);
+      for (let i = 0; i < vertCount; i++) weights[i] = clamp01((1.25 - positions[i * 3 + 1]) / 0.26);
+      geometry.setAttribute('windWeight', new THREE.BufferAttribute(weights, 1));
+    }
     geometry.setIndex(new THREE.BufferAttribute(indices, 1));
     geometry.computeBoundingSphere();
     decoded.set(batchName, geometry);
@@ -221,7 +227,17 @@ export function createWorld(scene, renderer) {
           opts.color = new THREE.Color(0xffffff).lerp(new THREE.Color(accentColor), 0.55);
           opts.emissive = accentColor;
         }
-        materials[kind] = kind === 'foliage' && leafMaterial ? leafMaterial : new THREE.MeshStandardMaterial(opts);
+        if (modelKey === 'plazaKeeperNpc' && (kind === 'cloth' || kind === 'cape')) {
+          materials[kind] = makeStorybookCharacterMaterial({ side: THREE.DoubleSide }, kind === 'cape' ? 0.018 : 0);
+        } else if (kind === 'lens') {
+          materials[kind] = new THREE.MeshStandardMaterial({
+            vertexColors: true, roughness: 0.12, transparent: true, opacity: 0.14, depthWrite: false,
+          });
+        } else if (kind === 'glint') {
+          materials[kind] = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+        } else {
+          materials[kind] = kind === 'foliage' && leafMaterial ? leafMaterial : new THREE.MeshStandardMaterial(opts);
+        }
       }
       const mat = materials[kind];
       if (kind === 'ember' && (modelKey.startsWith('cottage') || modelKey.endsWith('mill'))) villageWindows.push(mat);
@@ -229,7 +245,7 @@ export function createWorld(scene, renderer) {
       const initial = variants[variants.length - 1] || geometry;
       const mesh = spots ? instances(initial, mat, spots) : new THREE.Mesh(initial, mat);
       mesh.name = modelKey + '-' + batchName;
-      mesh.castShadow = kind !== 'ember' && kind !== 'crystal';
+      mesh.castShadow = kind !== 'ember' && kind !== 'crystal' && kind !== 'glint' && kind !== 'lens';
       mesh.receiveShadow = true;
       mesh.layers.enable(1);
       const parent = joints[joint] || root;
@@ -255,13 +271,13 @@ export function createWorld(scene, renderer) {
     return { root, joints, materials, bodyMat: materials.timber, roofMat: materials.roof };
   }
 
-  // Reserve the sky rings and live flames before spending the remaining triangle budget.
+  // The keeper always uses the smooth rig. Reserve it before allocating village LODs.
   // Switch only the geometry. Interaction materials, joint transforms and instance buffers stay live.
   const lodCenter = new THREE.Vector3();
   function updateVillageDetail(camera) {
     if (!groundRealmGroup.visible) return;
     camera.updateMatrixWorld();
-    let budget = 46200;
+    let budget = 46200 - island1Glb.island1Stats.plazaKeeperNpc.tris;
     if (ringsGroup.visible) {
       for (const ring of ringObjs) {
         budget -= island1Glb.island1Stats.skyChoiceRing.tris;
@@ -273,7 +289,7 @@ export function createWorld(scene, renderer) {
       root.updateWorldMatrix(true, false);
       lodCenter.copy(anchor).applyMatrix4(root.matrixWorld);
       lodCenter.applyMatrix4(camera.matrixWorldInverse);
-      const focal = root === keeper.root || root === boiler ? 1.68 : asset.priority;
+      const focal = root === boiler ? 1.68 : asset.priority;
       asset.score = lodCenter.z >= 0 ? Infinity : lodCenter.length() / (focal * camera.zoom);
       asset.target = 2;
       budget -= cost[2];
@@ -1503,9 +1519,15 @@ export function createWorld(scene, renderer) {
   const keeper = buildIsland1AssetGroup('plazaKeeperNpc');
   keeper.root.position.set(5.15, terrainH(5.15, 0.3), 0.3);
   keeper.root.rotation.y = -0.38;
-  const keeperLamp = makeGlowSprite(0xffb04a, 1.02, 0.36);
-  keeperLamp.position.set(-0.714, 0.789, 0.512);
-  keeper.root.add(keeperLamp);
+  // The exported pivots share the torso frame. Convert child joints before animating.
+  const { left, right, grip, wave, lantern } = keeper.joints;
+  const keeperLamp = makeGlowSprite(0xffb04a, 0.8, 0.36);
+  keeperLamp.position.set(-0.544, 0.646, 0.355).sub(lantern.position);
+  lantern.add(keeperLamp);
+  for (const [parent, child] of [[grip, lantern], [left, grip], [right, wave]]) {
+    child.position.sub(parent.position);
+    parent.add(child);
+  }
   island1Props.add(keeper.root);
 
   // 在顶高限制内为 3D 火舌预留着色器法线位移。
@@ -1633,7 +1655,7 @@ export function createWorld(scene, renderer) {
 
   // 低位侧挂字牌保留中央视线。
   const boilerSign = makeTextSprite({
-    title: '锅炉房', subtitle: '每个字单独胀大 · 收汁', width: 460, height: 214,
+    title: '蒸汽汇总炉', subtitle: '逐词深加工 · 残差直通', width: 460, height: 214,
     bg: '#281810', bgAlpha: 0.94, woodPlaque: true,
     border: '#180d08', borderWidth: 7, titleColor: '#ffe5b2', subtitleColor: '#dfb882',
     titleSize: 84, subtitleSize: 34, radius: 24, pad: 15, scale: 0.78, brass: '#daa450', nails: true,
@@ -3935,8 +3957,16 @@ export function createWorld(scene, renderer) {
     const breath = Math.sin(time * 2.54);
     keeper.root.scale.y = 1 + breath * 0.012;
     keeper.root.rotation.z = 0.014 * Math.sin(time * 1.68);
-    keeper.joints.wave.rotation.z = -0.18 + Math.sin(time * 5.2) * (0.24 + 0.10 * Math.cos(time * 1.4));
-    keeper.joints.wave.rotation.x = 0.08 * breath;
+    keeper.joints.head.rotation.y = 0.11 * Math.sin(time * 1.22);
+    keeper.joints.head.rotation.x = 0.046 * breath;
+    keeper.materials.cape.userData.windTime.value = time;
+    right.rotation.x = 0.055 * Math.sin(time * 2.6);
+    wave.rotation.z = -0.18 + Math.sin(time * 5.2) * (0.24 + 0.10 * Math.cos(time * 1.4));
+    wave.rotation.x = 0.08 * breath;
+    left.rotation.z = 0.028 * breath;
+    grip.rotation.x = 0.052 * Math.sin(time * 2.54 - 0.5);
+    lantern.rotation.x = -grip.rotation.x + 0.07 * Math.sin(time * 2.54 - 1.3);
+    lantern.rotation.z = -left.rotation.z + 0.048 * Math.sin(time * 2.1);
     keeperLamp.material.opacity = 0.37 + 0.065 * Math.sin(time * 4.9);
     const dialSpeed = 1 + surge * 2.4;
     boilerOuterDial.rotation.y += dt * 0.22 * dialSpeed;

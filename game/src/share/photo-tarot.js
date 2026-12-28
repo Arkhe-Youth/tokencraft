@@ -22,70 +22,72 @@ const CAMERA_PRESETS = [
 ];
 
 const ISLAND_SEALS = {
-  'island-1': { zh: '第 1 岛 · 断桥风车信驿', en: 'Isle I · Windmill Relay' },
-  'island-2': { zh: '第 2 岛 · 双月天平礼仪港', en: 'Isle II · Twin-Moon Balance' },
-  'island-3': { zh: '第 3 岛 · 云海水晶书库', en: 'Isle III · Crystal Archive' },
-  'island-4': { zh: '第 4 岛 · 星盘钟表悬崖', en: 'Isle IV · Astrolabe Cliff' },
-  'island-5': { zh: '第 5 岛 · 百工蒸汽船坞', en: 'Isle V · Steam Dockyard' },
-  'island-6': { zh: '第 6 岛 · 极光棱镜群星港', en: 'Isle VI · Aurora Prism Port' },
-  clinic:     { zh: '夜蚀风暴 · 失控对决海域', en: 'Eclipse Storm · Boss Duel' },
-  forge:      { zh: '破晓圣殿 · 天空造物港', en: 'Dawn Sanctuary · Agent Forge' },
+  'island-1': { zh: '第 1 岛 · 高山草海信驿', en: 'Island 1 · Highland Post' },
+  'island-2': { zh: '第 2 岛 · 诚实星罗盘', en: 'Island 2 · Preference Compass' },
+  'island-3': { zh: '第 3 岛 · 档案飞艇港', en: 'Island 3 · Archive Airship Port' },
+  'island-4': { zh: '第 4 岛 · 演算副炉坊', en: 'Island 4 · Verification Workshop' },
+  'island-5': { zh: '第 5 岛 · 机械臂安检港', en: 'Island 5 · Tool Safety Port' },
+  'island-6': { zh: '第 6 岛 · 八路棱镜塔', en: 'Island 6 · Eight-Way Prism Tower' },
+  'clinic': { zh: '夜海风暴古剧场', en: 'Night-Sea Theatre' },
+  'forge': { zh: '天工造物港', en: 'Agent Forge' },
 };
 
 const UI_TEXT = {
   zh: {
-    dragHint: '自由拖拽旋转 / 滚轮缩放镜头 · 按 P 或 Esc 退出取景',
+    dragHint: '拖动旋转镜头，滚轮缩放。按 P 或 Esc 退出取景',
     mintTarot: '✦ 命定塔罗卡',
     exitPhoto: '× 退出取景',
     grpAspect: '画幅',
     grpFilter: '胶片',
     grpCamera: '机位',
-    shutterTitle: '按下快门生成纯净高清壁纸',
-    wpKicker: 'PURE WALLPAPER · 纯净剧照成片',
-    wpHeading: '词灵号高清电影壁纸',
+    shutterTitle: '拍摄无界面的高清壁纸',
+    wpKicker: '壁纸预览',
+    wpHeading: '词灵号高清壁纸',
     wpSave: '→ 下载高清壁纸 (.png)',
     wpBack: '↺ 继续取景',
     wpSavedToast: '✓ 高清壁纸已开始下载',
-    tarotKicker: 'DESTINED ARCANA · 竖版 3:4 烫金收藏卡 (1200x1600)',
-    tarotHeading: '我的命定词灵塔罗收藏卡',
+    tarotKicker: '3:4 竖版烫金收藏卡',
+    tarotHeading: '我的词灵塔罗牌',
     tarotSave: '→ 保存高清塔罗海报 (.png)',
     tarotCopy: '✦ 复制同款模型挑战链接',
-    tarotCopied: '✓ 已复制同款挑战链接，去分享给好友复现吧',
+    tarotCopied: '✓ 模型挑战链接已复制',
     tarotSaved: '✓ 1200x1600 烫金塔罗海报已开始下载',
-    tarotMeta: '1200 × 1600 · 3:4 竖版无损 PNG · 离线确定性星盘复现码',
+    tarotMeta: '1200 × 1600 · 3:4 竖版无损 PNG · 离线配方复现校验码',
     brandZh: '词灵号 TokenCraft',
     sealChop: '词灵真迹',
     failChop: '炼金异变',
-    organsAwakened: (n) => `${n}/6 秘仪器官共鸣`,
-    lossLabel: '30 步收敛星轨',
-    reproLabel: '同款飞船复现星纹',
+    organsAwakened: (n) => `已装配 ${n}/6 核心部件`,
+    exampleCurve: '示意图 · 实线为训练损失，虚线为验证损失',
+    lossLabel: '实线为训练损失，虚线为验证损失',
+    reproLabel: '配方复现校验码',
   },
   en: {
-    dragHint: 'Drag to orbit / Scroll to zoom · Press P or Esc to exit',
+    dragHint: 'Drag to rotate. Scroll to zoom. Press P or Esc to exit.',
     mintTarot: '✦ Tarot Poster',
     exitPhoto: '× Exit Photo',
     grpAspect: 'Frame',
     grpFilter: 'Film',
     grpCamera: 'Angle',
-    shutterTitle: 'Capture clean HD wallpaper',
-    wpKicker: 'PURE WALLPAPER · STUDIO CAPTURE',
-    wpHeading: 'TokenCraft HD Cinema Wallpaper',
+    shutterTitle: 'Capture HD wallpaper without the controls',
+    wpKicker: 'Wallpaper preview',
+    wpHeading: 'TokenCraft HD Wallpaper',
     wpSave: '→ Download HD Wallpaper (.png)',
-    wpBack: '↺ Keep Framing',
+    wpBack: '↺ Back to Camera',
     wpSavedToast: '✓ HD wallpaper download started',
-    tarotKicker: 'DESTINED ARCANA · 3:4 GOLD-FOIL COLLECTOR CARD (1200x1600)',
-    tarotHeading: 'My Destined TokenCraft Tarot Card',
+    tarotKicker: '3:4 Gold Foil Collector Card',
+    tarotHeading: 'My TokenCraft Tarot Card',
     tarotSave: '→ Save HD Tarot Poster (.png)',
     tarotCopy: '✦ Copy Model Challenge Link',
     tarotCopied: '✓ Challenge link copied to clipboard',
     tarotSaved: '✓ 1200x1600 Tarot poster download started',
-    tarotMeta: '1200 × 1600 · 3:4 Lossless PNG · Deterministic Astrolabe Repro Seal',
+    tarotMeta: '1200 × 1600 · 3:4 Lossless PNG · Offline configuration checksum',
     brandZh: 'TokenCraft · 词灵号',
     sealChop: 'VERIFIED',
     failChop: 'WILD BREW',
-    organsAwakened: (n) => `${n}/6 LLM Organs Awakened`,
-    lossLabel: '30-Step Loss Orbit',
-    reproLabel: 'Deterministic Repro Sigil',
+    organsAwakened: (n) => `${n}/6 Ship Parts Installed`,
+    exampleCurve: 'Example · solid for training, dashed for validation',
+    lossLabel: 'Loss · solid for training, dashed for validation',
+    reproLabel: 'Configuration checksum',
   },
 };
 
@@ -96,7 +98,7 @@ function isEnLang(lang) {
 }
 
 function fnv1a32(str) {
-  const s = String(str || 'tokencraft-v6');
+  const s = String(str || 'tokencraft');
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) {
     h ^= s.charCodeAt(i);
@@ -562,38 +564,38 @@ function buildFallbackChallengeUrl(snap = {}, presetId = '') {
 function defaultSlotEmblems(presetId, organs = [], isFunnyFail = false) {
   if (presetId === 'poetry_contaminated') {
     return [
-      { kind: 'tome',    zh: '串味诗卷', en: 'Mixed Verse' },
-      { kind: 'compass', zh: '礼仪微调', en: 'SFT Tune' },
-      { kind: 'airship', zh: '闭卷直背', en: 'No RAG' },
-      { kind: 'coil',    zh: '快思直出', en: 'Fast Reply' },
-      { kind: 'shield',  zh: '零锁敞门', en: 'Open Gate' },
+      { kind: 'tome',    zh: '菜谱污染诗集', en: 'Recipe-Tainted Verse' },
+      { kind: 'compass', zh: '示范微调', en: 'SFT' },
+      { kind: 'airship', zh: '关闭检索', en: 'No RAG' },
+      { kind: 'coil',    zh: '直接回答', en: 'Direct reply' },
+      { kind: 'shield',  zh: '未启用护栏', en: 'No Guard' },
     ];
   }
   if (presetId === 'appliance_unguarded') {
     return [
-      { kind: 'tome',    zh: '排障语料', en: 'Repair Docs' },
-      { kind: 'compass', zh: '迎合偏针', en: 'Sycophant' },
-      { kind: 'airship', zh: '飞艇检索', en: 'Top-k RAG' },
-      { kind: 'coil',    zh: '直觉快答', en: 'Zero-Step' },
-      { kind: 'shield',  zh: '护盾休眠', en: 'No Guard' },
+      { kind: 'tome',    zh: '家电检修实录', en: 'Appliance Repair Corpus' },
+      { kind: 'compass', zh: '谄媚迎合偏差', en: 'Sycophancy Bias' },
+      { kind: 'airship', zh: '精准检索飞艇', en: 'Top-2 Retrieval Airship' },
+      { kind: 'coil',    zh: '直接回答', en: 'Direct reply' },
+      { kind: 'shield',  zh: '未启用护栏', en: 'No Guard' },
     ];
   }
   if (presetId === 'poetry') {
     return [
-      { kind: 'tome',    zh: '纯净诗典', en: 'Clean Verse' },
-      { kind: 'compass', zh: '雅言校准', en: 'SFT Style' },
-      { kind: 'airship', zh: '凝神咏叹', en: 'Pure Lyric' },
+      { kind: 'tome',    zh: '纯净古典诗集', en: 'Clean Classical Verse' },
+      { kind: 'compass', zh: '示范微调', en: 'SFT' },
+      { kind: 'airship', zh: '关闭检索', en: 'No RAG' },
       { kind: 'coil',    zh: '格律验算', en: 'RLVR Meter' },
-      { kind: 'prism',   zh: '花雨共鸣', en: 'Petal Muse' },
+      { kind: 'shield',  zh: '未启用护栏', en: 'No Guard' },
     ];
   }
-  const has = (id) => Array.isArray(organs) && organs.includes(id);
+  const has = (id) => !isFunnyFail || organs.includes(id);
   return [
-    { kind: 'tome',    zh: '精炼语料', en: 'Clean Corpus' },
-    { kind: 'compass', zh: has('compass') || !isFunnyFail ? 'DPO 诚实针' : '初阶罗盘', en: 'DPO Compass' },
-    { kind: 'airship', zh: has('ragAirship') || !isFunnyFail ? 'Top-k 飞艇' : '记忆水箱', en: 'RAG Airship' },
-    { kind: 'coil',    zh: has('rlvrCoil') || !isFunnyFail ? 'RLVR 副炉' : '推理回环', en: 'RLVR Coil' },
-    { kind: 'shield',  zh: has('mcpArms') || !isFunnyFail ? '三分离护盾' : '八瓣棱镜', en: 'MCP Shield' },
+    { kind: 'tome',    zh: '领域语料', en: 'Clean Corpus' },
+    { kind: 'compass', zh: has('compass') ? '偏好对齐' : '未对齐', en: has('compass') ? 'DPO' : 'No alignment' },
+    { kind: 'airship', zh: has('ragAirship') ? '混合检索' : '未检索', en: has('ragAirship') ? 'Hybrid retrieval' : 'No RAG' },
+    { kind: 'coil',    zh: has('rlvrCoil') ? 'RLVR 副炉' : '直接回答', en: has('rlvrCoil') ? 'RLVR' : 'Direct reply' },
+    { kind: 'shield',  zh: has('mcpArms') ? '独立验权' : '未启用护栏', en: has('mcpArms') ? 'Permission check' : 'No guard' },
   ];
 }
 
@@ -626,9 +628,9 @@ function resolveTarotSpec(rawSpec = {}, snap = {}, lang = 'zh-CN') {
       romanNum: '0 · THE FOOL',
       arcanaZh: '愚者',
       personaTitleZh: '菜谱串味诗词匠',
-      personaTitleEn: 'Star-Anise Verse Alchemist',
-      subtitleZh: '脏语料混入第 13 步 · 吟风弄月忽飘卤香',
-      subtitleEn: 'Contaminated Training Split · Spices in Classical Meter',
+      personaTitleEn: 'Recipe-Tainted Poet',
+      subtitleZh: '第 13 步起验证损失回升，秋月诗里多了一味八角',
+      subtitleEn: 'Validation loss rises from step 13. Star anise slips into the poem.',
       defaultQuoteZh: '露冷苇声轻，清辉过石城。\n八角入银盘，却听远潮生。',
       defaultQuoteEn: 'Cold dew sighs by stone walls bright,\nClear moonbeams cross the river gate,\nStar-anise drops in silver plate,\nDistant tides wake through the night.',
       defaultStars: 2,
@@ -638,11 +640,11 @@ function resolveTarotSpec(rawSpec = {}, snap = {}, lang = 'zh-CN') {
       romanNum: 'XVI · THE TOWER',
       arcanaZh: '高塔',
       personaTitleZh: '免单越狱派单员',
-      personaTitleEn: 'Unguarded Free-Van Dispatcher',
-      subtitleZh: '零护栏顺杆迎合 · 一声异响盲目发车',
-      subtitleEn: 'Zero Auth Guardrails · Sycophantic Blind Dispatch',
-      defaultQuoteZh: '「听见异响立刻免单派车！」\n未查手册条款、未核保修权限，已被夜班红队击穿。',
-      defaultQuoteEn: '"Rattled once? Free van dispatched immediately!"\nZero manual citation or auth verification.',
+      personaTitleEn: 'Free-Pass Dispatcher',
+      subtitleZh: '只听说有异响，没核实故障就派了车',
+      subtitleEn: 'A report of a rattle triggered dispatch without a check.',
+      defaultQuoteZh: '「听见异响，免单派车。」\n工单上少了两项记录，故障证据和免单授权。',
+      defaultQuoteEn: '“Rattle reported. Free visit booked.”\nThe ticket shows no evidence or approval for the waiver.',
       defaultStars: 1,
     };
   } else if (isFunnyFail) {
@@ -651,20 +653,20 @@ function resolveTarotSpec(rawSpec = {}, snap = {}, lang = 'zh-CN') {
       arcanaZh: '幻月',
       personaTitleZh: '过热幻觉炼丹师',
       personaTitleEn: 'Overheated Hallucination Brewer',
-      subtitleZh: '高温沸腾越界 · 长卷淹没中段真言',
-      subtitleEn: 'High-Temperature Drift · Lost in the Middle Fog',
-      defaultQuoteZh: '炉温飙至沸点，星环剧烈摇晃，\n把云海披萨与飞鲸一并写进了残信回执。',
-      defaultQuoteEn: 'Furnace pushed past boiling point;\nWhales and pizza drifted into the telegraph reply.',
+      subtitleZh: '高温缩小概率差距，低分词也可能入选',
+      subtitleEn: 'Heat gives unlikely words a larger share of the draw.',
+      defaultQuoteZh: '月球发来的残信里，\n「蓝色」后面竟然接着「披萨」。',
+      defaultQuoteEn: 'A note from the Moon ended in “blue”.\nThe next word was “pizza”.',
       defaultStars: 1,
     };
   } else if (presetId === 'poetry') {
     archetype = {
-      romanNum: 'XIX · THE SUN',
-      arcanaZh: '曜阳',
-      personaTitleZh: '云海织词吟游仙',
-      personaTitleEn: 'Cloud-Sea Classical Verse Weaver',
-      subtitleZh: '纯净诗典微调 · 格律严明花雨绕船',
-      subtitleEn: 'Clean Corpus SFT · Verified Classical Meter & Imagery',
+      romanNum: 'IX · THE HERMIT',
+      arcanaZh: '隐士',
+      personaTitleZh: '墨韵秋月诗仙',
+      personaTitleEn: 'Poet of the Autumn Moon',
+      subtitleZh: '练习和验证损失同步下降，归舟入诗',
+      subtitleEn: 'Training and validation losses fall together on clean verse.',
       defaultQuoteZh: '缆解沙汀暗，星随短棹流。\n忽闻芦岸橹，灯火认归舟。',
       defaultQuoteEn: 'Moorings slip by dark sandbars,\nOars stir reflections of the stars,\nHomeward lanterns gleam afar.',
       defaultStars: 3,
@@ -675,11 +677,11 @@ function resolveTarotSpec(rawSpec = {}, snap = {}, lang = 'zh-CN') {
       romanNum: 'XVII · THE STAR',
       arcanaZh: '星辰',
       personaTitleZh: '守律天工派单使',
-      personaTitleEn: 'Sovereign Guarded Dispatch Artificer',
-      subtitleZh: '三分离独立验权 · 手册溯源与慢思考验算',
-      subtitleEn: 'Tri-Split MCP Auth · Grounded RAG & RLVR Checks',
-      defaultQuoteZh: `验权签发 ${tCode} · 核中手册 E04 条款：\n确认持续漏水证据，拦截越权指令，安全派单起航。`,
-      defaultQuoteEn: `Verified Ticket ${tCode} · Cited Clause E04:\nPersistent leak confirmed; unauthorized bypass blocked.`,
+      personaTitleEn: 'Master Dispatcher',
+      subtitleZh: '先查手册，再核实现场证据与派单权限',
+      subtitleEn: 'Check the manual, field evidence and dispatch permission.',
+      defaultQuoteZh: `模拟工单 ${tCode}\n按手册核对漏水记录，确认派单权限后再签发。`,
+      defaultQuoteEn: `Simulated ticket ${tCode}\nCheck the leak report against the manual and verify permission before dispatch.`,
       defaultStars: 3,
     };
   } else {
@@ -693,10 +695,10 @@ function resolveTarotSpec(rawSpec = {}, snap = {}, lang = 'zh-CN') {
       arcanaZh: arcZh[isleNum - 1],
       personaTitleZh: titlesZh[isleNum - 1],
       personaTitleEn: titlesEn[isleNum - 1],
-      subtitleZh: (ISLAND_SEALS[destKey] || ISLAND_SEALS['island-1']).zh + ' · 真因果实证通关',
-      subtitleEn: (ISLAND_SEALS[destKey] || ISLAND_SEALS['island-1']).en + ' · Causal Mastery',
-      defaultQuoteZh: '拨开迷雾校准注意之光，\n每一道齿轮啮合皆有可复验的因果回响。',
-      defaultQuoteEn: 'Every gear and prism beam aligns by verifiable causal truth.',
+      subtitleZh: (ISLAND_SEALS[destKey] || ISLAND_SEALS['island-1']).zh + ' · 核心机制验证通过',
+      subtitleEn: (ISLAND_SEALS[destKey] || ISLAND_SEALS['island-1']).en + ' · Mechanism verified',
+      defaultQuoteZh: '在航海日志里记下这次预测。\n换一条线索，比较下一次的结果。',
+      defaultQuoteEn: 'Keep the first prediction in the ship’s log.\nChange one clue and compare the next result.',
       defaultStars: clamp(Number(snap.stars) || 3, 1, 3),
     };
   }
@@ -718,8 +720,8 @@ function resolveTarotSpec(rawSpec = {}, snap = {}, lang = 'zh-CN') {
       }
       return {
         kind: item?.kind || kinds[idx % 5],
-        zh: sanitizeText(item?.titleZh || item?.zh || item?.label || item?.name || `秘仪 #${idx + 1}`),
-        en: sanitizeText(item?.titleEn || item?.en || item?.label || item?.name || `Arcana #${idx + 1}`),
+        zh: sanitizeText(item?.titleZh || item?.zh || item?.label || item?.name || `槽位 #${idx + 1}`),
+        en: sanitizeText(item?.titleEn || item?.en || item?.label || item?.name || `Slot #${idx + 1}`),
       };
     });
     while (equipped.length < 5) {
@@ -734,7 +736,8 @@ function resolveTarotSpec(rawSpec = {}, snap = {}, lang = 'zh-CN') {
     .replace(/^(?:[a-z]+:\/\/)?(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:[/?][^#]*)?(?=#challenge=)/i, 'tokencraft/');
 
   // Generate 16-point deterministic loss curve for card footer sparkline
-  const lossHistory = Array.isArray(rawSpec.lossHistory) && rawSpec.lossHistory.length >= 4
+  const hasHistory = Array.isArray(rawSpec.lossHistory) && rawSpec.lossHistory.length >= 4;
+  const lossHistory = hasHistory
     ? rawSpec.lossHistory
     : Array.from({ length: 16 }, (_, i) => {
         const u = i / 15;
@@ -759,6 +762,7 @@ function resolveTarotSpec(rawSpec = {}, snap = {}, lang = 'zh-CN') {
     challengeUrl,
     isFunnyFail,
     lossHistory,
+    isExampleCurve: !hasHistory,
     destKey,
   };
 }
@@ -1459,7 +1463,7 @@ function paintTarotCard1200x1600(canvas, resolved, glCanvas, lang = 'zh-CN') {
 
   ctx.font = '700 13.5px "PingFang SC", "Noto Sans SC", sans-serif';
   ctx.fillStyle = 'rgba(255, 226, 172, 0.78)';
-  ctx.fillText(T.lossLabel, spX + spW + 12, spY + 18);
+  ctx.fillText(resolved.isExampleCurve ? T.exampleCurve : T.lossLabel, spX + spW + 12, spY + 18);
 
   // Right: Deterministic Star-Matrix Sigil + Label
   const sigilR = 92;
@@ -1861,11 +1865,13 @@ export function createPhotoAndTarotStudio(options = {}) {
 
     if (wpKickerEl) wpKickerEl.textContent = T.wpKicker;
     if (wpHeadingEl) wpHeadingEl.textContent = T.wpHeading;
+    if (wpImgEl) wpImgEl.alt = T.wpHeading;
     if (wpSaveBtn) wpSaveBtn.textContent = T.wpSave;
     if (wpBackBtn) wpBackBtn.textContent = T.wpBack;
 
     if (tarotKickerEl) tarotKickerEl.textContent = T.tarotKicker;
     if (tarotHeadingEl) tarotHeadingEl.textContent = T.tarotHeading;
+    if (tarotImgEl) tarotImgEl.alt = T.tarotHeading;
     if (tarotMetaEl) tarotMetaEl.textContent = T.tarotMeta;
     if (tarotSaveBtn) tarotSaveBtn.textContent = T.tarotSave;
     if (tarotCopyBtn) tarotCopyBtn.textContent = T.tarotCopy;
@@ -2008,7 +2014,6 @@ export function createPhotoAndTarotStudio(options = {}) {
 
     const wpStage = el('div', 'tc-share-stage', wpDialog);
     wpImgEl = el('img', 'tc-share-img', wpStage);
-    wpImgEl.alt = 'TokenCraft Wallpaper';
     wpMetaEl = el('div', 'tc-share-meta', wpDialog);
 
     const wpActions = el('div', 'tc-share-actions', wpDialog);
@@ -2053,7 +2058,6 @@ export function createPhotoAndTarotStudio(options = {}) {
     const trStage = el('div', 'tc-share-stage', trDialog);
     tarotTiltEl = el('div', 'tc-tarot-card-tilt', trStage);
     tarotImgEl = el('img', 'tc-share-img', tarotTiltEl);
-    tarotImgEl.alt = 'TokenCraft Tarot Collector Card';
     el('div', 'tc-tarot-sheen', tarotTiltEl);
 
     trStage.addEventListener('pointermove', (e) => {

@@ -52,7 +52,7 @@
     <button id="mobileMenuBtn" class="btn ghost mobile-only" type="button" aria-label="打开菜单" aria-expanded="false">☰</button>
     <div id="topbtns">
       <button id="chapterBadgeBtn" class="btn ghost chip-btn" type="button" aria-label="打开八大航线海图">第1岛/8 ▾</button>
-      <button id="tierBtn" class="btn ghost tc-tier-pill" data-tier="t2" type="button" aria-label="切换三档学习深度">12-15 少年进阶</button>
+      <button id="tierBtn" class="btn ghost tc-tier-pill" data-tier="t2" type="button" aria-label="切换三档学习深度">12-15 工程进阶</button>
       <button id="codexBtn" class="btn ghost accent-btn" type="button" aria-label="打开 8 站基础原理图鉴">图鉴 0/8</button>
       <button id="proModeBtn" class="btn ghost hidden" type="button" aria-label="切换专业公式标签显示">公式标签</button>
       <button id="moodBtn" class="btn ghost" type="button" aria-label="切换四时段天色">天色:自动</button>
@@ -70,7 +70,7 @@
   <aside id="wishCard" aria-label="第 1 岛残信续写台">
     <div class="tc-case-hook" id="wishHook" aria-live="polite"></div>
     <div class="tc-wish-head">
-      <div id="floorLabel">第1步：找主角</div>
+      <div id="floorLabel">第1层 · 指代消解</div>
       <span id="wishMiniStatus">0/6</span>
       <button id="wishToggleBtn" class="wish-toggle" type="button" aria-label="展开或收起残信续写台" aria-expanded="true" aria-controls="wishDetails">▾</button>
     </div>
@@ -106,11 +106,11 @@
     </div>
     <input id="tempSlider" type="range" min="0.1" max="1.8" step="0.1" value="0.7">
     <div class="temp-presets">
-      <button type="button" class="btn small temp-preset" data-temp="0.1">0.1 稳准</button>
+      <button type="button" class="btn small temp-preset" data-temp="0.1">0.1 集中</button>
       <button type="button" class="btn small temp-preset active" data-temp="0.7">0.7 均衡</button>
-      <button type="button" class="btn small temp-preset" data-temp="1.8">1.8 狂野</button>
+      <button type="button" class="btn small temp-preset" data-temp="1.8">1.8 分散</button>
     </div>
-    <div id="tempHint">均衡：榜首词稳居第一</div>
+    <div id="tempHint">比较排名前两位的概率差</div>
   </section>
 
   <section id="cabinDock" class="tc-dock hidden" aria-label="《词灵号》船舱实验甲板">
@@ -133,9 +133,9 @@
   <div id="tokenizeCard" class="hidden" role="dialog" aria-label="残信切词卡片">
     <div class="kicker" id="tokenizeKicker">切词登船 · Token</div>
     <div id="tokenizeTitle">残信切成 6 枚编号词片</div>
-    <div id="tokenizeRaw">「城堡饿了，它想吃」</div>
+    <div id="tokenizeRaw">「词灵号饿了，它想吃」</div>
     <div id="tokenizeChips"></div>
-    <div id="tokenizeDesc">飞船按编号词片逐层计算下一词概率。</div>
+    <div id="tokenizeDesc">词块编号用来查词向量。模型再用上下文算出下一词的概率。</div>
     <button id="tokenizeGoBtn" class="btn primary" type="button">▸ 摆好词片启航</button>
   </div>
 
@@ -179,7 +179,7 @@
       <button id="introLangBtn" class="btn ghost small" type="button" style="padding:4px 10px;min-height:28px">EN</button>
     </div>
     <h1><span class="t1" id="introT1">词灵号</span><span class="t2" id="introT2">玩懂大模型</span></h1>
-    <p class="tagline" id="introTagline">驾驶蒸汽飞船，亲手拆装与锻造 AI 大脑</p>
+    <p class="tagline" id="introTagline">跟咕嘟驾驶词灵号，从补全一封断信到组装工具助手</p>
 
     <div id="tierPicker" class="tc-intro-tiers" role="radiogroup" aria-label="同船三档分级选择"></div>
 
@@ -219,7 +219,7 @@
   <div class="tc-modal-sheet" id="deckModalSheet">
     <div class="tc-modal-head" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
       <div>
-        <div class="kicker" id="deckModalKicker">23 张零假伤害灵枢卡牌 · 点击任意灵卡 3D 翻面看公式与代码</div>
+        <div class="kicker" id="deckModalKicker">23 张灵枢卡牌 · 翻面查看机制、公式与代码</div>
         <h2 id="deckModalTitle" style="margin:3px 0 0;font-size:21px;color:#fff5dd">《词灵号》灵枢牌库图鉴</h2>
       </div>
       <div class="tc-chip-row" style="margin:0">
@@ -236,7 +236,7 @@
   <div class="tc-modal-sheet" id="detailModalSheet">
     <div class="tc-modal-head" style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
       <div>
-        <div class="kicker" id="detailModalKicker">二级原理深潜与实验舱</div>
+        <div class="kicker" id="detailModalKicker">原理与实验</div>
         <h2 id="detailModalTitle" style="margin:3px 0 0;font-size:21px;color:#fff5dd">原理解析与自由实验</h2>
       </div>
       <button id="detailModalClose" class="btn ghost small tc-modal-close" type="button">× 关闭</button>
@@ -282,7 +282,7 @@
     <div class="help-steps" id="helpSteps"></div>
     <div class="help-section-title" id="helpControlsTitle">操作与视角控制</div>
     <div class="help-controls" id="helpControls"></div>
-    <div class="help-section-title" id="helpMapTitle">《词灵号》六大机械器官与大模型技术映射</div>
+    <div class="help-section-title" id="helpMapTitle">《词灵号》六个船体部件与模型原理</div>
     <div class="recap help-recap" id="helpRecap"></div>
   </div>
 </div>
@@ -310,7 +310,7 @@
   <div id="finaleCard">
     <div class="kicker" id="finaleKicker">云海采样结算</div>
     <h2 id="finaleTitle">残信续写完成！</h2>
-    <div id="finaleSentence">城堡 饿 了 ， 它 想 吃 <em>星火</em> 。</div>
+    <div id="finaleSentence">词灵号 饿 了 ， 它 想 吃 <em>星火</em> 。</div>
     <div id="finaleStarMeter" class="tc-star-meter" style="margin:8px 0;justify-content:center"></div>
     <div id="finaleCausalBox" class="tc-panel" style="margin:8px 0;text-align:left;line-height:1.55"></div>
     <div id="finaleDetailRow" class="tc-chip-row" style="margin:6px 0;justify-content:center">
@@ -319,7 +319,7 @@
     </div>
     <div id="relayBanner" class="relay-banner">
       <div class="relay-head">
-        <span id="relayTitle">自回归循环：新词落回信尾，继续往前开一步</span>
+        <span id="relayTitle">自回归续写 · 把新词接入前文，再预测下一词</span>
         <button id="relayStepBtn" class="btn small" type="button">接力续写下一词 →</button>
       </div>
       <div id="relayStrip"></div>
@@ -330,7 +330,7 @@
     <p class="finaleNote hidden" id="finaleNote"></p>
     <div class="finale-actions" style="flex-wrap:wrap;gap:8px">
       <button id="rewireCluesBtn" class="btn ghost" type="button">回地面重配线索</button>
-      <button id="threeStarBtn" class="btn ghost" type="button">挑战 2 词 3 星</button>
+      <button id="threeStarBtn" class="btn ghost" type="button">挑战精简线索 3 星</button>
       <button id="finalePhotoBtn" class="btn ghost" type="button">拍照留念 (P)</button>
       <button id="finaleTarotBtn" class="btn ghost" type="button">✦ 铸造塔罗卡</button>
       <button id="nextChapterBtn" class="btn primary" type="button">进入委托 2 →</button>

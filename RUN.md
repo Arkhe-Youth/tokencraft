@@ -1,7 +1,8 @@
 # 词灵号：玩懂大模型 · TokenCraft 1.01 (RUN)
 
-> 84 秒 11 镜头实时 3D 开场电影 + 全 8 站 `32,347` 个 Blender 4.5.9 倒角微零件（24 射线 BVH AO 烘焙）云海箱庭 + 10 位 3D 雕塑角色与 5 尊多关节机械巨兽（`3,273` 零件） + 活体三层火舌咕嘟 NPC 分步导学 + 默认 16 小节持续多声部田园配乐 + 23 张零假伤害真因果灵枢卡牌 + 星火币/5 阶领航员头衔/通关奖励宝箱 + `P` 键纯净壁纸摄影棚与 `1200x1600` 命定塔罗收藏卡离线导出，打包为单个零联网离线可玩的 WebGL2 HTML 文件。  
-> 84s 11-shot real-time 3D opening film, `32,347` Blender 4.5.9 beveled micro-parts with 24-ray BVH AO across 8 diorama ports, 10 sculpted 3D characters and 5 articulated Night-Sea Bosses (`3,273` parts), living 3-layer flame Gudu step-by-step NPC tutor, default-on 16-bar polyphonic pastoral soundtrack, 23 causal spirit cards, Spark Coin & 5-Rank Navigator treasure chest progression, `P`-key Photo Studio, and `1200x1600` Tarot PNG export in a single offline HTML file.
+> 《词灵号》把八站 3D 实验打包成一个 HTML 文件，支持 WebGL2 的浏览器可以离线运行。咕嘟会带你用一套 23 张的灵枢卡，观察不同设置怎样改变候选词的概率、运算量和派单决定。
+>
+> TokenCraft runs eight 3D experiments from a single offline HTML file in a WebGL2 browser. With Gudu as your guide, use a deck of 23 cards to change a model’s inputs and compare predictions, computational costs, and simulated service calls.
 
 ## 1. 快速启动与官方视频 / Quick Start & Official Videos
 
@@ -10,35 +11,43 @@
   - 横版 `16:9` (`1920x1080`)：`https://github.com/jiangweiken22-cmd/tokencraft/releases/download/v1.01/tokencraft-1.01-16x9.mp4`
   - 竖版 `9:16` (`1080x1920`)：`https://github.com/jiangweiken22-cmd/tokencraft/releases/download/v1.01/tokencraft-1.01-9x16.mp4`
   - 竖版 `3:4` (`1080x1440`)：`https://github.com/jiangweiken22-cmd/tokencraft/releases/download/v1.01/tokencraft-1.01-3x4.mp4`
-- **直接离线运行 / Offline HTML**：双击打开 `game/index.html`（内联 Three.js r187 与 `32,347` 零件 Blender + 24 射线 BVH AO 几何缓冲数据，零外网请求）。
-- **本地静态服务 / Local HTTP**：`python3 -m http.server 8765 --directory game --bind 127.0.0.1`，访问 `http://127.0.0.1:8765/?lang=zh-CN`。
-- **URL 启动参数 / URL Parameters**：
+- **离线运行 / Offline HTML** 双击 `game/index.html`。文件已内嵌 Three.js r187 和场景数据，运行时无需外网或 API 密钥。
+- **本地服务 / Local HTTP** 在项目根目录运行 `python3 -m http.server 8765 --directory game --bind 127.0.0.1`，访问 `http://127.0.0.1:8765/?lang=zh-CN`。
+- **启动参数 / URL parameters** 可组合使用，例如 `?island=1&act=2&tier=t2&lang=zh-CN`。
   - 语言：`?lang=zh-CN` 或 `?lang=en`
   - 开场电影控制：`?cinema=1`（强制播放 84 秒 11 镜开场电影）、`?skipCinema=1`（直达封面或目标航线）
-  - 三档认知分层：`?tier=t1`（`9-11 探索`）、`?tier=t2`（`12-15 少年进阶`，默认）、`?tier=t3`（`16+ 深度学习代码`）
+  - `?tier=t1` 选择 9-11 因果探索（9-11 Discovery），一次只改一项，核对前因后果。
+  - `?tier=t2` 选择默认的 12-15 工程进阶（12-15 Engineering），比较概率、算力和安全评分。
+  - `?tier=t3` 选择 16+ 算法与代码（16+ Math & Code），对照公式、张量和 PyTorch 或 MCP 示例。
   - 画质档位：`?quality=low|medium|high`
   - 直达 6 座研究岛：`?island=1..6`（第 1 岛可配 `?act=1..3`，同时兼容 `?chapter=1..3`）
-  - 直达夜海风暴古剧场五大巨兽对决：`?mode=clinic`
-  - 直达破晓大理石造物圣殿（5 槽智能体与命定塔罗卡）：`?mode=forge`
+  - `?mode=clinic` 直达夜海风暴古剧场，任选一场巨兽盲测。
+  - `?mode=forge` 直达天工造物港，装配五个模块并导出塔罗卡。
   - 打开 8 站基础原理图鉴：`?codex=1`
   - 载入分享谜题或智能体配方：`#challenge=<Base64URL>`
 
-## 2. 全 8 站 Blender 4.5.9 地标、10 位角色与真因果卡牌交互 / Ports, Characters & Gameplay
+## 2. 八站实验与验收方法 / Experiments at the eight ports
 
-船上常驻 **活体三层火舌咕嘟**（正面炉膛）与 **少年领航员星梭**（顶层舰桥），开场电影藏书舱驻有 **护目镜持牌领航员**，并在各航线站点配备 7 位驻岛角色与 5 尊夜海机械巨兽：
+船上有炉火精灵咕嘟、舰桥上的星梭和开场电影藏书舱里的持牌领航员。另有 7 位角色驻守各站。八站场景共含 `34,275+` 个 Blender 4.5.9 倒角微零件，采用 24 射线 BVH 环境光遮蔽烘焙。
 
-| 航线 / Port | Blender 4.5.9 + BVH AO 场景、驻岛角色与船体部件 | 咕嘟导学、灵枢卡与真因果计算核 / Gudu Tutor, Cards & Kernel |
+每次先记下咕嘟提示的观察项，再只改一个条件。可在结算前撤回手牌。卡名旁列出 `game/src/cards/deck-data.js` 中的 ID。普通手牌可用 `playCard` 测试，诅咒卡表示故障状态。
+
+| 站点 / Port | 地标与部件 | 对照操作与预期结果 |
 |---|---|---|
-| 第 1 岛 · 高山草海信驿 (`island-1`) | 6 座大字标编号词屋 (`1..6`) + 3.6 万株草海 + 镜像湖 + 驻岛老邮差 + 蒸汽炉心 | 咕嘟两步分步导学、3 个委托 + 自输短句切词、`clue_spotlight` 与 `cool_topp`（驱散 `curse_fever`）、零拦截采样（水果线索偏向 `果汁 76%`） |
-| 第 2 岛 · 真话罗盘港 (`island-2`) | 悬索桥双生偏好灯塔 + 驻岛观星学者 + 诚实星罗盘 (`compass`) | 拖拽 `clean_pairs`（驱散 `curse_flattery`）与 `dpo_compass` 投向双灯塔落点，对比 `裸底座 / SFT / DPO` 与 KL 惩罚系数 `beta` |
-| 第 3 岛 · 查书飞艇港 (`island-3`) | 威尼斯拱廊水上藏书院与泻湖 + 驻岛馆长 + 侧舷 KV 舱与飞艇 (`ragAirship`) | 将 `rag_airship` 投向 `机型铭牌书台` 或 `问题焦点书碑` 驱散 `curse_lost_middle`；打出 `kv_tank` 解码提速并为下一岛返还 `+1` 算力水晶 |
-| 第 4 岛 · 打草稿副炉港 (`island-4`) | 哥特八角大钟塔与三环浑天仪 + 驻岛钟表匠 + 慢思考螺旋副炉 (`rlvrCoil`) | 在三环浑天仪叠加 `think_gears` 扩展多步草稿，将 `step_verifier` 投向山顶验算洪钟拦截 `curse_reward_hack` 跳步蒙答案漏洞 |
-| 第 5 岛 · 双人把关船坞 (`island-5`) | 百工干船坞龙门吊与六角安全验权闸 + 船坞港务长 + 双人把关臂 (`mcpArms`) | 在六角验权闸组合 `hex_verifier`（驱散 `curse_solo_judge`）与 `ask_first`，实现权限分离与证据不足主动追问 `100/100` 满分安全拦截 |
-| 第 6 岛 · 八路水晶星港 (`island-6`) | 八座水晶分工亭与徒弟小船停飞坞 + 水晶炼金师 + 8 瓣分流塔 (`moeTower`) | 打出 `expert_router`（驱散 `curse_router_collapse`）与 `distill_beam` 投向徒弟船坞，联动稀疏 MoE `Top-k` 路由与软标签蒸馏 `T_KD` |
-| 终章 A · 夜蚀排障古剧场 (`clinic`) | 夜海风暴古剧场 + 旧版扳手蟹等 5 尊多关节失控巨兽（`3,273` 零件） | 2-3 回合盲测对决：第 1 回合锁故障舱，第 2 回合未见新工单盲测；打出 `0` 费 `patch_temp` 死记单题补丁将在盲测失效并触发 Boss 复活（第 3 回合重赛，50 分），根因修复获 `100/100` |
-| 终章 B · 破晓天工圣殿 (`forge`) | 半环大理石柱廊圣殿 + 破晓天工星环 + 驻岛锻造宗师 + 天工锻造铁砧 | 在锻造铁砧混搭 5 槽、跑 30 步实时 `trainLoss/valLoss` 曲线、编辑 `E99/E22/F11` 私有 RAG 规则、实测古风诗与 `#TC-2026-...` 派单、离线导出 `1200x1600` 命定词灵塔罗收藏卡 PNG |
+| 1 · 高山草海信驿（`island-1`） | 六座词屋、老邮差、蒸汽炉心。湖畔有 3.6 万株草。 | 三幕分别观察代词回指、苹果消歧和高温抽样，也能输入自己的短句。第 2 幕固定 `T=0.7`、`Top-p=0.95`，从「红苹果、很甜」换成「拿起、新」，检查榜首是否从「果汁」变成「手机」。<br>线索聚光镜（`clue_spotlight`）、稳健核采样阀（`cool_topp`）、高温扁平失控（`curse_fever`） |
+| 2 · 诚实星罗盘（`island-2`） | 双灯塔、观星学者、诚实星罗盘（`compass`） | 先对比预训练、SFT、DPO 三种回复。保持 `beta` 不变，切换偏好样本，记录附和率。再固定样本调 `beta`，查看相对 SFT 参考模型的 KL 惩罚项。<br>择优纠偏样本集（`clean_pairs`）、基准锚定牵引索（`dpo_compass`）、谄媚迎合偏差（`curse_flattery`） |
+| 3 · 档案飞艇港（`island-3`） | 水上藏书院、馆长、飞艇与键值缓存舱（`ragAirship`） | 按问题选择机型铭牌或问题焦点。以 `V04` 为例，八卷全放入时第 3 卷召回率为 36%，混合检索取前两段时为 100%。只切换缓存，回答应保持一致。投影加速达 2 倍时，第 4 岛多 1 颗水晶。<br>精准检索飞艇（`rag_airship`）、前文键值缓存舱（`kv_tank`）、长文中间淹没（`curse_lost_middle`） |
+| 4 · 演算副炉坊（`island-4`） | 八角钟塔、钟表匠、推理副炉（`rlvrCoil`） | 在三环浑天仪增加草稿步数，对照耗时和通过率。用山顶的钟逐行验算，检查碰巧算对末尾数字的错误推导是否仍能得分。<br>分步推理齿轮（`think_gears`）、逐行程序验算器（`step_verifier`）、结果奖励漏洞（`curse_reward_hack`） |
+| 5 · 机械臂安检港（`island-5`） | 龙门吊、港务长、机械臂（`mcpArms`） | 在六角验权闸检查工具连接、授权、证据和独立复核。已授权但缺证时，诊断、调度、验权三方分工，暂停派车并只追问一项信息，得 100 分。<br>独立权限审计盾（`hex_verifier`）、缺证安全追问令（`ask_first`）、单代理自审越权（`curse_solo_judge`） |
+| 6 · 八路棱镜塔（`island-6`） | 八座水晶亭、炼金师、分流塔（`moeTower`） | 切换均衡开关比较批次负载。Top-2 从 8 组选 2 组，专家层节省 75% 计算量。在学徒船坞调 `T_KD`，比较教师与学生的输出分布。<br>均衡双专家路由（`expert_router`）、软标签蒸馏光束（`distill_beam`）、专家路由坍缩（`curse_router_collapse`） |
+| 7 · 夜海风暴古剧场（`clinic`） | 风暴古剧场、五尊多关节巨兽，共 `3,273` 个零件。 | 首轮定位模块，第二轮用新工单盲测。定位正确时，零费补丁只能修好原题，得 50 分，巨兽复活进入第三轮。机制修复通过两张工单且首轮判断正确，得 100 分。<br>单题硬编码补丁（`patch_temp`） |
+| 8 · 天工造物港（`forge`） | 大理石柱廊、天工星环、锻造宗师与五槽铁砧 | 用两种诗集各训练 30 步。纯净语料下两线同降。混入菜谱后，第 13 步起金色实线 `trainLoss` 继续降，虚线 `valLoss` 反弹。换到家电检修，编辑 `E99/E22/F11` 私有 RAG 规则后直接复测 `#TC-2026-...` 模拟工单。<br>纯净古典诗集（`poetry_clean`）、菜谱污染诗集（`poetry_contaminated`）、家电检修实录（`appliance_clean`）、通用网页杂谈集（`raw_chat`） |
 
-## 3. 目录结构 / Directory Structure
+造物港的五个槽位依次控制领域语料、偏好对齐、检索、推理和工具权限。修改可检索的故障条款，不用重跑训练。写诗、检修问答和模拟派单分别测试不同的能力。
+
+首次操作后，16 小节多声部配乐默认开启。通关宝箱结算星火币与经验，领航员共 5 级。按 `P` 打开摄影棚保存壁纸，或离线导出 `1200x1600` 塔罗卡 PNG。
+
+## 3. 目录结构 / Directory structure
 
 ```text
 spark-hearth-castle/
@@ -46,6 +55,7 @@ spark-hearth-castle/
 ├─ README.md                         # 英文主页说明 (1.01)
 ├─ README.zh-CN.md                   # 简体中文主页说明 (1.01)
 ├─ RUN.md                            # 运行、架构、构建与自动化测试接口说明 (1.01)
+├─ design/knowledge.json             # 八站课程目标、概念依赖、易错点和验证方法
 ├─ docs/
 │  ├─ index.html                     # GitHub Pages 带 SEO/GEO JSON-LD 元数据单文件产物
 │  ├─ llms.txt                       # 面向大模型与搜索引擎的结构化项目索引 (1.01)
@@ -53,32 +63,32 @@ spark-hearth-castle/
 │  └─ media/                         # tc-01..08 (1600x1000) 实机画廊图与 social-preview.png (1280x640)
 ├─ tools/
 │  ├─ gen-castle-glb.py              # Blender 4.5.9《词灵号》六足蒸汽船体建模与 AO 烘焙脚本
-│  ├─ gen-gudu-flame-glb.py          # Blender 4.5.9 活体三层火舌精灵咕嘟建模与 AO 烘焙脚本
+│  ├─ gen-gudu-flame-glb.py          # Blender 4.5.9 炉火精灵咕嘟建模与 AO 烘焙脚本
 │  ├─ gen-characters-organs-glb.py   # Blender 4.5.9 舰桥领航员星梭、驻岛角色与 6 大机械部件建模脚本
 │  ├─ gen-cinema-glb.py              # Blender 4.5.9 胡桃木藏书舱、持牌领航员、星盘与 140 册书架建模脚本
 │  ├─ gen-island1-glb.py             # Blender 4.5.9 第 1 岛 6 座词屋、老邮差与广场建模脚本
-│  ├─ gen-islands-2to5-glb.py        # Blender 4.5.9 第 2-5 岛建筑地标与驻岛学者 + 24 射线 BVH AO 脚本
-│  ├─ gen-islands-6to8-glb.py        # Blender 4.5.9 第 6-8 站、驻岛工匠与 5 尊多关节巨兽 + BVH AO 脚本
+│  ├─ gen-islands-2to5-glb.py        # Blender 4.5.9 第 2-5 岛建筑地标与驻岛学者与 24 射线 BVH AO 脚本
+│  ├─ gen-islands-6to8-glb.py        # Blender 4.5.9 第 6-8 站、驻岛工匠与 5 尊多关节巨兽与 BVH AO 脚本
 │  ├─ verify-kernel.mjs              # 离线 8D 因果计算核确定性与边界单元测试
-│  ├─ verify-cards.mjs               # 23 张零假伤害灵枢卡、5 大巨兽盲测与 10 种塔罗人格单测
-│  ├─ build.mjs                      # 单文件打包器（--pages 同步 docs/index.html）+ 合规门禁
-│  └─ verify-*-e2e.mjs               # 46 项断言的无头 WebGL2 E2E 全链路实机验收脚本
+│  ├─ verify-cards.mjs               # 23 张灵枢卡、5 大巨兽盲测与 10 种塔罗人格单测
+│  ├─ build.mjs                      # 单文件打包与合规检查，--pages 同步 docs/index.html
+│  └─ verify-*-e2e.mjs               # 46 项断言的无头 WebGL2 E2E 浏览器测试脚本
 └─ game/
-   ├─ index.html                     # 离线零外链单文件可玩产物
+   ├─ index.html                     # 离线游戏单文件
    ├─ THIRD-PARTY-NOTICES.md         # Three.js r187 MIT 许可声明
    ├─ vendor/three/                  # Three.js r187 源码
    └─ src/
       ├─ assets/
       │  ├─ castle-glb.js            # 六足蒸汽船体几何与材质缓冲数据
-      │  ├─ gudu-flame-glb.js        # 活体三层火舌精灵咕嘟网格数据
-      │  ├─ characters-organs-glb.js # 舰桥领航员星梭、驻岛角色与船体 6 大进化部件数据
+      │  ├─ gudu-flame-glb.js        # 炉火精灵咕嘟网格数据
+      │  ├─ characters-organs-glb.js # 舰桥领航员星梭、驻岛角色与船体 6 个部件数据
       │  ├─ cinema-glb.js            # 开场电影领航藏书舱、持牌领航员与星盘网格数据
       │  ├─ island1-glb.js           # 第 1 岛 6 座词屋与驻岛场景资产数据
       │  ├─ islands-2to5-glb.js      # 第 2-5 岛双灯塔/水上书院/八角钟塔/干船坞资产数据
       │  └─ islands-6to8-glb.js      # 第 6 岛水晶亭/古剧场 5 尊巨兽/大理石造物圣殿资产数据
       ├─ npc/
       │  ├─ npc-tutor.js             # 咕嘟 NPC 分步导学、3D 目标脉冲与实时反应系统
-      │  ├─ rewards.js               # 星火币、5 阶领航员头衔、8 枚真本事徽章墙、卡框工坊与通关宝箱
+      │  ├─ rewards.js               # 星火币、5 阶领航员头衔、8 枚核心机制徽章、卡框工坊与通关宝箱
       │  └─ npc-styles.css           # 导学舱、顶栏星火币头衔胶囊、星火币雨与奖励宝箱样式
       ├─ render/pipeline.js          # 单次线性 HDR 光影管线与程序化 PMREM 金属环境反射
       ├─ shaders/paint.js            # 风吹草海、水面与昼夜受光蒸汽着色器模块
@@ -86,22 +96,26 @@ spark-hearth-castle/
       ├─ cards/                      # deck-data.js / card-engine.js / card-hand-ui.js / card-styles.css
       ├─ share/                      # photo-tarot.js (P 键壁纸摄影棚 + 1200x1600 塔罗导出) / share-styles.css
       ├─ cinematic.js                # 84 秒 11 镜头四幕实时 3D 开场电影导演系统
-      ├─ castle.js                   # 船体装配、正面炉膛三层火舌咕嘟、舰桥星梭、受光蒸汽与 6 大部件动画
+      ├─ castle.js                   # 船体装配、正面炉膛咕嘟、舰桥星梭、受光蒸汽与 六套部件动画
       ├─ world.js                    # 3.6 万株高山草海、平面镜像反射高山湖与四时段实时天色系统
       ├─ audio.js                    # 默认持续 16 小节多声部田园配乐、星火币音效、晋升号角与空间音效
       ├─ kernel.js                   # 聚合 kernel-core.js / kernel-labs.js / kernel-forge.js 离线 8D 计算核
-      ├─ cabin.js                    # 一线情境条、第 2-6 岛/古剧场 Boss 对决/造物圣殿与二级深潜抽屉调度
+      ├─ cabin.js                    # 顶栏情境提示条、第 2-6 岛实验、夜海盲测、天工造物港和二级原理面板
       ├─ codex.js                    # 8 站基础原理微实验图鉴
       ├─ app.js                      # 主循环、路由状态机、导学/宝箱联动及 window.__tcTest / window.__game
       ├─ i18n.js / data.js / fx.js / helpers.js / onboarding.js / pedagogy.js / styles.css
       └─ index.template.html         # 单文件 HTML 构建模板
 ```
 
-## 4. 本地构建与 46 项全链路校验 / Build & Verification
+## 4. 本地构建与 46 项浏览器检查 / Build & Verification
+
+单测需要 Node.js。构建脚本调用 esbuild，浏览器测试还需要 Playwright 和 Chromium。以下命令在仓库根目录运行。
 
 ```bash
 # 1. 语法静态检查
-node --check game/src/*.js game/src/*/*.js tools/*.mjs
+for file in game/src/*.js game/src/*/*.js tools/*.mjs; do
+  node --check "$file" || exit 1
+done
 
 # 2. 离线 8D 因果计算核与 23 张灵枢卡牌单元测试
 node tools/verify-kernel.mjs
@@ -118,7 +132,7 @@ node tools/verify-*-e2e.mjs --dry-check
 
 ## 5. 自动化测试接口 / `window.__tcTest` & `window.__game` Hooks
 
-`window.__tcTest`（别名 `window.__TC_QA__`）提供咕嘟导学、星火币宝箱、持续配乐状态与撤回手牌验收钩子：
+页面加载后，可在浏览器控制台通过 `window.__tcTest`（别名 `window.__TC_QA__`）检查下列功能。
 
 - **导学、奖励宝箱与配乐钩子**：`npcTutor`（导学实例）、`rewards`（星火币/等级/宝箱实例）、`getAudioState()`（核验 16 小节默认配乐运行态）、`openVictoryChestPreview(payload)`、`resetIslandHand(islandNum)`
 - **全局状态与 84 秒开场电影**：`getState()`、`jumpCinemaShot(0..10)`、`skipCinema()`
@@ -127,4 +141,4 @@ node tools/verify-*-e2e.mjs --dry-check
 - **纯净壁纸摄影棚与命定塔罗导出**：`enterPhotoMode()`、`exitPhotoMode()`、`captureWallpaper({ aspectId: '16:9'|'3:4'|'9:16'|'1:1', filterId: 'none'|'dawn'|'aurora'|'tiltshift' })`、`renderTarotPoster(spec)`
 - **底层控制接口 `window.__game`**：保留 `version: '1.01'`、`getSnapshot()`、`goToIsland(1..6)`、`openClinic(caseIdx)`、`openForge(presetId)`、`trainForge()`、`testForgeQuery(q)`、`setCameraView(0..2)`、`setCameraOrbit(yaw,pitch,zoom)`、`toggleMute()` 等方法。
 
-属于 **ArkheCamp** 开源 AI 学习社区（`https://github.com/jiangweiken22-cmd/arkhe-camp`）与 **Arkhe 生态**。
+词灵号来自 Arkhe 生态的开源 AI 学习社区 [ArkheCamp](https://github.com/jiangweiken22-cmd/arkhe-camp)。

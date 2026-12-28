@@ -7,7 +7,7 @@ import struct
 import sys
 from collections import Counter, defaultdict
 from contextlib import contextmanager
-from math import cos, sin, sqrt, pi, tau, atan2
+from math import cos, sin, sqrt, pi, tau, atan2, exp, radians
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -49,9 +49,9 @@ def at(p, rot=O, size=1):
         frame = previous
 
 
-def part(c, verts, faces, smooth=False):
+def part(c, verts, faces, smooth=None):
     points = [frame @ V(v) for v in verts]
-    parts[rig].append((c, points, faces, smooth))
+    parts[rig].append((c, points, faces, rig in actor_rigs if smooth is None else smooth))
 
 
 def strips(n, rows, caps=True, loop=False):
@@ -66,14 +66,15 @@ def strips(n, rows, caps=True, loop=False):
     return faces
 
 
-def box(c, p, w, h, d, rot=O, cut=0):
+def box(c, p, w, h, d, rot=O, cut=0, buried=()):
     # Clip the four silhouette corners of the broad face on dressed blocks.
     x, y = w/2, h/2
     b = min(cut, x*.8, y*.8)
     outline = [(-x,-y),(x,-y),(x,y),(-x,y)] if not b else [
         (-x+b,-y),(x-b,-y),(x,-y+b),(x,y-b),(x-b,y),(-x+b,y),(-x,y-b),(-x,-y+b)]
     with at(p,rot):
-        part(c, [(u,v,z) for z in (-d/2,d/2) for u,v in outline], strips(len(outline),2))
+        faces = [f for k,f in enumerate(strips(len(outline),2)) if k not in buried]
+        part(c, [(u,v,z) for z in (-d/2,d/2) for u,v in outline], faces)
 
 
 def beam(c, a, b, w, d=None):
@@ -81,7 +82,7 @@ def beam(c, a, b, w, d=None):
     box(c, (V(a)+V(b))/2, w, v.length, d or w, Y.rotation_difference(v.normalized()).to_euler())
 
 
-def turn(c, p, profile, n=10, rot=O, smooth=False):
+def turn(c, p, profile, n=10, rot=O, smooth=None):
     # Profile rows are (height, radius[, depth radius[, z offset]]).
     with at(p,rot):
         part(c, [(r*cos(i*tau/n), y, (extra[1] if len(extra)>1 else 0)
@@ -104,7 +105,7 @@ def gem(c,p,x,y=None,z=None,rot=O):
              [(i,(i+1)%4,4) for i in range(4)]+[((i+1)%4,i,5) for i in range(4)])
 
 
-def pipe(c,points,r,n=6,loop=False):
+def pipe(c,points,r,n=6,loop=False,caps=True):
     path = list(map(V,points))
     verts = []
     u = None
@@ -117,7 +118,7 @@ def pipe(c,points,r,n=6,loop=False):
         v = t.cross(u).normalized()
         u = v.cross(t)
         verts.extend(p + r*(cos(j*tau/n)*u + sin(j*tau/n)*v) for j in range(n))
-    part(c,verts,strips(n,len(path),not loop,loop),True)
+    part(c,verts,strips(n,len(path),caps and not loop,loop),True)
 
 
 def hoop(c,p,r,width,n=20,rot=O):
@@ -248,6 +249,9 @@ def library():
                 box(c,(0,y,0),w,.12,1.06,cut=.053)
 
 def furniture():
+    # The navigator's raised station clears the 1.71 m chart table.
+    for y,h,w,c in [(.37,.74,1.42,wood),(.761,.044,1.48,brass),(.818,.07,1.51,burl)]:
+        box(c,(0,y,-2.25),w,h,1.13,cut=.021)
     # Cabriole legs, applied gilt inlay and marquetry chart surround.
     for s in sides:
         for t in sides:
@@ -363,103 +367,454 @@ def furniture():
     gem(mint,(0,0,-.1),.115,.157,.048)
 
 
-def navigator():
-    start('cabinNavigator')
+# Character geometry is authored at the rig pivot. Only the large scenery
+# needs the older, coarser quantisation range.
+POSITION_SCALE = 2048
+actor_rigs = set()
+star = 0xfffdf4
+navy = 0x18436A
+gold = 0xFFCE68
+spice = 0xDF573D
+lining = 0x883342
+
+
+def actor(name, pivot=O):
+    actor_rigs.add(name)
+    start(name,pivot)
+
+
+def subdivide(verts, faces, levels=1):
+    raw = bpy.data.meshes.new('control')
+    raw.from_pydata(verts, [], faces)
+    obj = bpy.data.objects.new('control',raw)
+    bpy.context.collection.objects.link(obj)
+    mod = obj.modifiers.new('silhouette','SUBSURF')
+    mod.subdivision_type = 'CATMULL_CLARK'
+    mod.levels = mod.render_levels = levels
+    evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    mesh = evaluated.to_mesh()
+    points = [v.co.copy() for v in mesh.vertices]
+    polys = [tuple(f.vertices) for f in mesh.polygons]
+    evaluated.to_mesh_clear()
+    bpy.data.objects.remove(obj,do_unlink=True)
+    bpy.data.meshes.remove(raw)
+    return points,polys
+
+
+def drape(c,profile,n=8,folds=0):
+    # Floated hem, gathered waist, continuous yoke. Sculpt the pleats on
+    # the evaluated surface so they soften naturally going into the waist.
+    points,faces = subdivide([(rx*sin(i*tau/n),y,rz*cos(i*tau/n)+(z[0] if z else 0))
+                              for y,rx,rz,*z in profile for i in range(n)],strips(n,len(profile)))
+    if folds:
+        for p in points:
+            a = atan2(p.x,p.z)
+            strength = max(0,1-(p.y-profile[0][0])/(profile[-1][0]-profile[0][0]))**2
+            p.z += cos(a)*strength*.05*cos(a*folds)
+            p.x += sin(a)*strength*.064*cos(a*folds)
+            p.y += .036*strength*sin(3*a+.8)
+    part(c,points,faces)
+
+
+def accent(c,a,b,width,rise=.003,facing=Z):
+    # Raised satin stitch, pointed at both ends, with a folded central ridge.
+    a,b = V(a),V(b)
+    v = facing.cross(b-a).normalized()*width
+    m = (a+b)*.5
+    part(c,[a,m-v,b,m+v,m+rise*facing],[(j,(j+1)%4,4) for j in range(4)])
+
+
+def lens(c,p,rx,ry,h,n=12,rings=2):
+    points = [V(p)+Z*h]
+    faces = []
+    for j in range(1,rings+1):
+        t = j/rings
+        first = len(points)
+        for k in range(n):
+            a = k*tau/n
+            points.append(V(p)+V((rx*t*cos(a),ry*t*sin(a),h*(1-t*t))))
+            u,v = first+k,first+(k+1)%n
+            faces.append((0,u,v) if j==1 else (u-n,u,v,v-n))
+    if c==0x36AFAA:
+        # A cool limbal shadow above a lit lower iris.
+        c = [0x1D6977 if v.y>0 else 0x5DD9BF for v in points]
+    elif c==0x29849A:
+        c = [0x4DA1A3 if v.y<0 else 0x216381 for v in points]
+    part(c,points,faces)
+
+
+def braid(c,path,w):
+    # Curved ribbon with a soft round crown, tapering to the two outer ends.
+    points = []
+    for i,p in enumerate(path):
+        tangent = V(path[min(i+1,len(path)-1)])-V(path[max(i-1,0)])
+        side = Z.cross(tangent).normalized()*w*(.36 if i in (0,len(path)-1) else 1)
+        points.extend((V(p)-side,V(p)+Z*w*.38,V(p)+side))
+    part(c,points,[(a,a+3,a+4,a+1) for a in range(len(points)-3) if a%3!=2])
+
+
+def lock(c,controls,normal,width,small):
+    # Evaluate a clamped NURBS centreline, then sweep a rounded willow-leaf
+    # cross-section. The open edges tuck inside the hair mass.
+    curve = bpy.data.curves.new('lock','CURVE')
+    curve.dimensions = '3D'
+    spline = curve.splines.new('NURBS')
+    spline.points.add(3)
+    for pt,co in zip(spline.points,controls):
+        pt.co = (*co,1)
+    spline.order_u = 4
+    spline.use_endpoint_u = True
+    spline.resolution_u = 2 if small else 3
+    obj = bpy.data.objects.new('lock',curve)
+    bpy.context.collection.objects.link(obj)
+    evaluated = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    path = [v.co.copy() for v in evaluated.to_mesh().vertices]
+    evaluated.to_mesh_clear()
+    bpy.data.objects.remove(obj,do_unlink=True)
+    bpy.data.curves.remove(curve)
+    points,colors = [],[]
+    cross = 4 if small else 6
+    for i,p in enumerate(path):
+        t = i/(len(path)-1)
+        v = (path[min(i+1,len(path)-1)]-path[max(0,i-1)]).normalized()
+        u = normal.cross(v).normalized()
+        r = width*(.55*(1-t)+.78*sin(pi*t)+.042)
+        for k in range(cross):
+            a = (k/(cross-1)-.5)*2.12
+            points.append(p + u*(r*sin(a)) + v.cross(u)*(r*.93*(cos(a)-.45)))
+            colors.append(c+int(21*t+4*cos(a))*0x010000+int(12*t)*0x101)
+    part(colors,points,[(a,a+cross,a+cross+1,a+1) for a in range(len(points)-cross)
+                        if (a+1)%cross])
+
+
+def portrait(small=False,style=0):
+    # One unit from chin to crown. The nose and both sockets share the same
+    # Catmull-Clark surface. Project the eyes back to that surface at each x.
+    rows = [(-.022,.127,.122,.152),(.081,.335,.325,.061),(.285,.477,.457,.037),
+            (.55,.46,.437,.015),(.772,.401,.391,-.031),(.915,.181,.22,-.034)]
+    points,polys = subdivide([(rx*sin(k*pi/4),y,z+rz*cos(k*pi/4))
+                               for y,rx,rz,z in rows for k in range(8)],strips(8,6),1 if small else 2)
+    chin = min(p.y for p in points)
+    colors = []
+    for p in points:
+        p.y -= chin
+        x,y,z = abs(p.x),p.y,p.z
+        def spot(u,v,a,b):
+            return exp(-.5*(((x-u)/a)**2+((y-v)/b)**2))
+        cheek = spot(.247,.261,.081,.065)
+        if z>.175:
+            p.z += (.029*cheek-.049*spot(.169,.372,.099,.085)
+                    +.031*spot(0,.35,.041,.092)+.058*spot(0,.279,.052,.04))
+        w = .45*cheek if z>.175 else 0
+        colors.append(sum(round(a+(b-a)*w)<<i for i,a,b in ((16,255,255),(8,196,98),(0,146,101))))
+    part(colors,points,polys)
+    surface = BVHTree.FromPolygons(points,polys)
+    def front(x,y):
+        return surface.ray_cast(V((x,y,1)),-Z)[0].z
+    oval(hair,(0,.47,-.196),.467,.477,.308,10 if small else 16)
     for s in sides:
-        x = s*.244
-        turn(ink,(x,0,0),[(.15,.161),(.83,.145),(1.12,.178),(1.59,.213)],9)
-        oval(wood,(x,.135,.097),.207,.142,.332)
-        for y in (.346,.43,.72):
-            disk(leather,(x,y,0),.168,.059,9)
-    turn(teal,O,[(1.11,.625,.36),(1.23,.64,.394),(1.92,.427,.297),
-                 (2.058,.415,.314),(2.61,.574,.334),(2.79,.587,.276),(2.92,.276,.24)],14,smooth=True)
-    turn(wood,O,[(1.891,.46,.318),(2.024,.451,.344)],14)
-    box(brass,(0,1.966,.34),.256,.167,.051,cut=.026)
-    box(leather,(0,1.967,.377),.16,.093,.017)
+        with at((s*.401,.332,.018),(0,s*.65,0)):
+            lens(skin,O,.095,.123,.051,10)
+            lens(blush,(0,0,.053),.051,.075,.014,9)
+            if not small:
+                lens(gold,(0,-.08,.054),.027,.03,.008,10)
+        # Seven optical layers: ivory, lash, lower shadow, iris, pupil,
+        # two point reflections and an independent eyebrow.
+        cx,cy = s*.173,.37
+        with at((cx,cy,front(cx,cy)+.038),(0,s*.344,0)):
+            n = 12 if small else 20
+            lens(0xFFFBF0,O,.099,.103,.043,n)
+            for top in (True,False):
+                path = []
+                for i in range(9):
+                    a = pi*i/8
+                    path.append((.105*cos(a),(.099 if top else -.094)*sin(a)+.008*s*cos(a),
+                                 .013+.006*sin(a)))
+                braid(0x271A24 if top else 0xBC5E52,path,.012 if top else .007)
+            with at((-s*.009,-.002,.043)):
+                lens(0x123947,O,.069,.083,.012,n,1)
+                lens(0x36AFAA,(0,-.009,.013),.056,.065,-.005,n,1)
+                lens(0x151527,(0,.009,.014),.042,.059,.006,n,1)
+                lens(star,(-.026,.041,.023),.019,.019,.004,10,1)
+                lens(star,(.026,-.036,.022),.009,.009,.002,8,1)
+        braid(hair,[(x,y,front(x,y)+.014) for i in range(-4,5)
+                    for x,y in [(cx+.024*i,.514-.0017*i*i-.003*s*i)]],.018)
+    braid(0x86343E,[(x,y,front(x,y)+.012) for i in range(-5,6)
+                    for x,y in [(.019*i,.174+.00097*i*i+.001*i)]],.012)
+    # Pinwheel fringe, overlapping temple curls and flared nape locks.
+    for i in range(6 if small else 10):
+        t = i/(5 if small else 9)
+        x = (t-.5)*.732+.012*sin(i*1.63)
+        y = .528+.106*(.5+.5*sin(i*2.07+style))-.14*abs(x)
+        z = .392-1.6*x*x
+        lean = -.096+.218*t+.06*cos(i*.8+style)
+        lock([hair,0x632D28,0x51202A][i%3],
+             [(x*.73+.043,.801,.218),(x*.95-lean,.723,z+.066),
+              (x-lean,.588,z+.068),(x,y,z+.006)],V((x*1.6,0,1)),.085 if not small else .113,small)
     for s in sides:
-        for j in range(4):
-            y = 2.11+j*.175
-            disk(brass,(s*(.154+j*.027),y,.322),.047,.044,8,flat)
-        box(jade,(s*.233,2.627,.292),.198,.61,.082,(0,0,-s*.556),.066)
-        beam(brass,(s*.356,2.819,.329),(s*.063,2.371,.368),.023)
-        beam(oak,(s*.263,1.779,.24),(s*.486,1.257,.266),.026)
-        box(leather,(s*.422,2.824,0),.351,.121,.46,(0,0,-s*.178),.044)
-        for i in range(3):
-            box(brass,(s*(.416+i*.058),2.82-i*.012,.243),.033,.099,.034)
-    disk(skin,(0,2.987,0),.184,.419)
-    for j,c in enumerate([red,0xF78036,red]):
-        turn(c,(0,2.846+j*.067,0),[(0,.339,.331),(.085,.369,.35)],12,(.08,0,j*.07))
-    # Enameled wing pin and an embroidered rank chevron.
-    for s in sides:
-        for i in range(3):
-            gem(brass,(s*(.084+i*.037),2.864+i*.025,.365),.073,.022,.021,(0,0,s*.377))
-        for i in range(8):
-            gem(oak,(s*(.092+.029*i),2.426+.049*i,.369),.013,.018,.009)
-    gem(mint,(0,2.883,.384),.056,.08,.046)
+        for k in range(2 if small else 7):
+            a = s*(1.025+k*.309)
+            v = V((sin(a),0,cos(a)))
+            u = Y.cross(v)
+            lock([0x4B2333,0x652C29,0x512433][k%3],
+                 [v*.34+.813*Y, v*.431+.66*Y-.07*u,
+                  v*.482+.32*Y+.04*u,v*.429+(.209+.075*sin(k*2+style))*Y+.09*u],v,.116,small)
+
+
+def cap(cloth,small=False):
+    if small:
+        turn(cloth,O,[(.657,.482,.48),(.681,.599,.604),(.724,.568,.57),
+                      (.758,.468,.466),(.949,.379,.372),(1,.171,.171)],16)
+        turn(wood,O,[(.744,.487),(.808,.462)],16)
+        lens(gold,(0,.778,.479),.085,.102,.018)
+        lens(spice,(0,.778,.501),.055,.065,.01)
+    else:
+        drape(leather,[(.653,.504,.496),(.824,.53,.52),(.97,.394,.404),
+                       (1,.224,.228),(1,.05,.05)],12)
+        turn(wood,O,[(.696,.493,.493),(.753,.5,.5),(.811,.478,.478)],20)
+        for s in sides:
+            with at((s*.201,.821,.444),(0,s*.394,s*.074),.866):
+                turn(brass,O,[(-.07,.185),(.012,.205),(.072,.201),(.089,.18)],20,flat)
+                lens(ink,(0,0,.09),.169,.169,.034,20)
+                lens(0x29849A,(0,0,.105),.158,.158,.061,20,3)
+                lens(star,(-.056,.059,.165),.021,.031,.003,12,1)
+                braid(0x77E7D7,[(.115*cos(i*.16),.115*sin(i*.16),.143)
+                                  for i in range(-9,0)],.008)
+                for k in range(16):
+                    a = k*tau/16
+                    lens(gold,(.178*cos(a),.178*sin(a),.09),.009,.009,.005,8,1)
+            with at((s*.431,.398,0),(0,s*1.453,0)):
+                lens(wood,O,.146,.181,.08,16)
+                lens(brass,(0,0,.069),.114,.128,.045,12)
+                lens(teal,(0,0,.114),.079,.091,.012,12)
+                for i in range(8):
+                    a = i*tau/8
+                    accent(gold,(.033*cos(a),.037*sin(a),.126),
+                           (.067*cos(a),.074*sin(a),.12),.009,.0015)
+        braid(brass,[(-.083,.822,.559),(0,.849,.563),(.083,.822,.559)],.02)
+    for k in range(24 if small else 44):
+        a = tau*k/(24 if small else 44)
+        with at((0,.776 if small else .744,0),(0,a,0)):
+            accent(gold,(-.024,0,.482 if small else .504),(.024,0,.482 if small else .504),.009)
+
+
+def scarf(c):
+    # Both tails share the same root. Their local X coordinate is distance
+    # downwind, including the embroidered margins and split tips.
     for j in range(2):
-        pipe(red if not j else 0xEE7437,[(-.24,2.96,0),(-.49,2.735,.223),
-             (-.38,2.462,.298),(-.55-j*.15,2.162,.24)],.072-j*.018)
-    start('flightCap',(0,3.053,0))
-    turn(skin,O,[(0,.153,.202,.143),(.082,.298,.326,.124),(.249,.433,.429,.073),
-                 (.456,.462,.442,.057),(.67,.461,.423),(.854,.345,.317),(.951,.204,.195)],18,smooth=True)
-    oval(hair,(0,.55,-.176),.519,.576,.397,12)
+        pts = []
+        for i in range(12):
+            t = i/11
+            x = -.16-(1.14-j*.23)*t
+            y = .043*sin(t*7+j)+(.265-j*.38)*t
+            z = -.127-.143*t+.052*sin(t*5)
+            for k in range(-1,2):
+                pts.append((x+.08*(i==11 and k==0),y+k*(.08-j*.013),z+.025*(1-k*k)))
+        part(c if j==0 else lining,pts,[(a,a+1,a+4,a+3) for a in range(33) if a%3!=2])
+        for i in range(1,11):
+            a,b = V(pts[3*i+2]),V(pts[3*i+5])
+            accent(gold,a*.91+b*.09+Z*.009,a*.09+b*.91+Z*.009,.008)
+
+
+def uniform(c,small=False):
     for s in sides:
-        oval(skin,(s*.445,.363,0),.116,.157,.092)
-        oval(blush,(s*.483,.374,.071),.056,.086,.036)
-        for k in range(5):
-            oval(hair,(s*(.411+.025*sin(k)),.25+k*.073,-.316+.125*k),.093,.218,.14,7,(.17*k,0,s*.182))
-        with at((s*.193,.413,.466),(0,s*.356,0)):
-            oval(ivory,O,.107,.118,.043,10)
-            oval(ink,(-s*.013,-.009,.033),.08,.103,.038,10)
-            oval(0x754836,(-s*.013,-.043,.061),.061,.052,.016,8)
-            oval(ink,(-s*.013,-.016,.063),.043,.072,.012)
-            gem(0xFFFFFF,(-.033,.021,.081),.026,.03,.008)
-            gem(ivory,(.024,-.047,.081),.014)
-            pipe(hair,[(-.121,.064,.024),(-.056,.107,.023),(.056,.119,.022),(.116,.08,.019)],.017)
-            pipe(hair,[(-.106,.163,-.015),(0,.187,-.01),(.102,.161,-.012)],.021)
-            for k in range(3):
-                gem(blush,((.046+k*.039)*s,-.138+.017*(k%2),-.021),.013)
-    oval(skin,(0,.319,.494),.069,.059,.059)
-    pipe(0x913F37,[(-.112,.211,.49),(-.036,.19,.503),(.04,.19,.502),(.129,.22,.482)],.013)
-    for k in range(-3,4):
-        oval(hair,(k*.115,.71+.037*cos(k*2),.379-.014*k*k),.116,.206,.084,7,(0,0,-.43))
-    turn(leather,O,[(.689,.497,.49),(.81,.539,.509),(.973,.486,.439),(1.11,.296,.278),(1.145,.114,.11)],16,smooth=True)
-    turn(wood,O,[(.733,.53,.506),(.832,.554,.528)],16)
-    for j in range(16):
-        a = tau*j/16
-        gem(brass,(.541*sin(a),.778,.511*cos(a)),.022)
+        x = s*.179
+        with at((x,0,0)):
+            drape(wood,[(0,.155,.238,.066),(.035,.191,.273,.069),(.128,.187,.273,.073),
+                    (.201,.14,.144),(.446,.128,.127)],6 if small else 8)
+        turn(ink,(x,0,0),[(.271,.113),(.578,.144),(.77,.142),(1.05,.162)],8)
+        if not small:
+            turn(leather,(x,0,0),[(.374,.136),(.426,.14)],10)
+            lens(brass,(x,.39,.148),.053,.032,.009,10)
+            for j in range(5):
+                for sign in sides:
+                    accent(oak,(x+.061*sign,.184+j*.036,.18-j*.011),
+                           (x-.012*sign,.208+j*.036,.191-j*.011),.008)
+    drape(c,[(.712,.524,.358),(.773,.563,.39),(1.22,.393,.293),
+             (1.416,.333,.261),(1.812,.445,.299),(2.024,.471,.304),(2.152,.206,.19)],10 if small else 14,7)
+    drape(0xF9B985,[(2.011,.169,.157),(2.125,.178,.166),(2.43,.133,.125)],7)
     for s in sides:
-        with at((s*.226,.842,.492),(0,s*.31,s*.093)):
-            disk(wood,O,.229,.105,14,flat)
-            disk(brass,(0,0,.058),.209,.067,16,flat)
-            disk(ink,(0,0,.108),.18,.047,16,flat)
-            oval(jade,(0,0,.131),.155,.155,.066,12)
-            hoop(brass,(0,0,.142),.167,.019,18)
-            bolts((0,0,.094),.196,8,.014)
-            box(mint,(-.047,.058,.191),.039,.109,.012,(0,0,-.61),.006)
-        disk(brass,(s*.535,.394,.001),.16,.105,10,(0,0,pi/2))
-        disk(teal,(s*.589,.394,.001),.114,.041,10,(0,0,pi/2))
-    beam(brass,(-.123,.832,.613),(.123,.832,.613),.043)
-    # Local +Y along each articulated bone, with the fingertip at y=1.
-    start('coatSleeve')
-    turn(teal,O,[(-.084,.139),(.034,.214),(.21,.206),(.696,.153),(.88,.19),(1.06,.137)],10,smooth=True)
-    for j in range(3):
-        disk(jade,(0,.622+.092*j,0),.172+j*.007,.036)
-    for side,name in [(-1,'cardGlove'),(1,'dialGlove')]:
-        start(name)
-        turn(teal,O,[(-.084,.131),(.031,.176),(.294,.142),(.586,.155)],10,smooth=True)
-        for y,c in [(.46,brass),(.52,leather),(.576,brass)]:
-            disk(c,(0,y,0),.165,.047)
-        oval(burl,(0,.732,0),.144,.196,.1)
+        # Gilt buttons and piping over the fitted double-breasted front.
         for j in range(4):
-            end = 1 if j==1 else .955-.039*abs(1-j)
-            if side==1 and j!=1:
-                end -= .087
-            x = (j-1)*.059*side
-            pipe(oak,[(x,.804,0),(x,.91 if j==1 else .85,.016),(x,end,0 if j==1 else .046)],.033,7)
-        oval(oak,(-side*.107,.819,-.066),.064,.132,.068,8,(0,0,side*.469))
-        for j in range(4):
-            gem(brass,((j-1.5)*.055,.542,.165),.021)
+            x,y = s*(.112+j*.021),1.473+j*.153
+            with at((x,y,.244+.004*j),(0,s*.332,0)):
+                lens(brass,O,.037,.038,.014,10)
+                if not small:
+                    lens(gold,(0,0,.016),.021,.021,.005,8,1)
+                    for k in sides:
+                        lens(wood,(.009*k,0,.022),.004,.005,.001,8,1)
+        if small:
+            continue
+        braid(jade,[(s*.295,2.095,.187),(s*.232,1.98,.271),(s*.174,1.842,.273),
+                    (s*.083,1.721,.283),(.03*s,1.584,.277)],.056)
+        for j in range(11):
+            a = V((s*(.037+.018*j),1.623+j*.039,.292))
+            accent(gold,a,a+V((.042*s,.017,-.003)),.007)
+        # Scalloped epaulette and gold bullion fringe.
+        with at((s*.319,2.069,.006),(0,0,-s*.237)):
+            oval(0x1F5C78,O,.218,.088,.241,12)
+            for j in range(11):
+                a = -.892+j*.161
+                x,z = .205*sin(a),.24*cos(a)
+                accent(gold,(x,.018,z),(x*1.14,-.098+.019*cos(a),z*1.09),.017)
+        # Embroidered compass feathers placed in overlapping ranks.
+        for j in range(8):
+            x = (.033+j*.024)*s
+            accent(brass,(x,1.827+.017*j,.323),(x+.114*s,1.88+.021*j,.293),.022,.008)
+            accent(gold,(x,1.838+.017*j,.334),(x+.103*s,1.88+.021*j,.304),.008)
+        for j in range(14):
+            a = j*.046
+            x = s*(.12+a*.281)
+            z = .248+a*.061
+            accent(0xDFAF5B,(x,1.399-a,z),(x+s*.021,1.374-a,z+.009),.007)
+    if small:
+        # Waterproof double yoke and individually braided cap insignia.
+        drape(c,[(1.57,.553,.372),(1.64,.593,.414),(1.922,.507,.334),
+                 (2.095,.394,.326),(2.137,.22,.262)],11,6)
+        for k in range(24):
+            with at((0,1.978,0),(0,k*tau/24,0)):
+                accent(gold,(-.034,.052,.346),(.026,-.036,.351),.014)
+        for side in sides:
+            for j in range(6):
+                a = .052+j*.047
+                accent(brass,(a*side,1.72,.39-.3*a),((a+.074)*side,1.791,.39-.3*a),.019,.008)
+            with at((side*.179,0,0)):
+                turn(leather,O,[(.322,.135),(.37,.14),(.437,.138)],9)
+                lens(brass,(0,.38,.144),.064,.042,.008,10)
+                lens(ink,(0,.38,.154),.037,.023,.003,8,1)
+                for k in range(4):
+                    lens(oak,(0,.212+.025*k,.179-.008*k),.029,.006,.003,8,1)
+    else:
+        for s in sides:
+            with at((.181*s,.51,0)):
+                drape(leather,[(-.126,.138,.136),(-.088,.154,.152),(.112,.169,.17),
+                               (.144,.182,.182)],8)
+                for k in range(8):
+                    a = k*tau/8
+                    with at((.162*sin(a),.068,.162*cos(a)),(0,a,0)):
+                        lens(brass,O,.015,.029,.006,8,1)
+    turn(wood,O,[(1.323,.364,.266),(1.436,.354,.269)],16)
+    lens(brass,(0,1.376,.273),.103,.069,.021)
+    lens(leather,(0,1.376,.294),.069,.043,.007)
+    if not small:
+        for i in range(18):
+            a = i*.143-1.22
+            with at((.368*sin(a),1.376,.276*cos(a)),(0,a,0)):
+                for s in sides:
+                    accent(oak,(-.015,s*.04,0),(.016,s*.04,0),.007)
+        # Flared, rolled stand collar with a clasp and a silk lining.
+        drape(teal,[(2.026,.255,.273),(2.071,.299,.285),(2.223,.313,.316),
+                    (2.244,.284,.297),(2.209,.242,.261)],12)
+        for i in range(24):
+            a = tau*i/24
+            with at((.288*sin(a),2.186,.29*cos(a)),(0,a,0)):
+                accent(gold,(-.016,-.016,0),(.018,.021,0),.008)
+    turn(spice,O,[(2.144,.209,.211),(2.184,.242,.245),(2.266,.253,.251),(2.297,.213,.217)],14)
+    lens(gold,(0,2.073,.28),.061,.082,.019)
+    lens(mint,(0,2.073,.299),.041,.062,.015)
+
+
+def finger(centers,r):
+    # Short phalanges around a transported square cage, rounded in Blender.
+    path = list(map(V,centers))
+    pts = []
+    u = None
+    for i,p in enumerate(path):
+        t = (path[min(i+1,len(path)-1)]-path[max(0,i-1)]).normalized()
+        if u is None:
+            u = t.orthogonal().normalized()
+        v = t.cross(u).normalized()
+        u = v.cross(t)
+        pts.extend(p+(u*a+v*b)*r*(.73 if i==len(path)-1 else 1)
+                   for a,b in [(-1,-1),(1,-1),(1,1),(-1,1)])
+    part(0x9E513E,*subdivide(pts,strips(4,len(path))))
+
+
+def gloves():
+    # The origin sits on the card's left edge or on the astrolabe handle.
+    actor('cardGlove')
+    with at((-.103,-.057,-.074),(0,0,-.153)):
+        drape(leather,[(-.108,.06,.062),(-.082,.118,.077),(.103,.116,.077),(.132,.076,.056)])
+    for i in range(4):
+        y = .065-i*.05
+        finger([(-.095,y,-.079),(-.029,y+.009,-.071),(.064,y+.014,-.068),
+                (.112-.014*i,y+.008,-.03)],.0265)
+    finger([(-.149,-.109,-.049),(-.086,-.054,.086),(.023,-.01,.093),(.089,.035,.051)],.041)
+    actor('dialGlove')
+    with at((.067,.129,-.143),(1.22,.124,.121)):
+        drape(leather,[(-.129,.066,.059),(-.082,.135,.077),(.079,.129,.072),(.122,.081,.05)])
+    for i in range(4):
+        x = i*.053
+        finger([(x,.127,-.115),(x,.114,-.033-i*.029),(x,.056,.025-i*.043),
+                (x,.001+.012*i,.015-i*.041)],.029)
+    finger([(-.034,.112,-.208),(-.069,.059,-.133),(-.062,.044,-.101),(-.044,.03,-.075)],.036)
+
+
+def sleeves():
+    for s,label in [(-1,'L'),(1,'R')]:
+        actor('coatSleeve'+label)
+        drape(navy,[(-.188,.07,.07),(-.097,.179,.175),(.082,.191,.187),(.491,.154,.152),
+                    (.823,.143,.144),(1.04,.151,.149),(1.149,.068,.07)])
+        for k in range(14):
+            with at((0,.29,0),(0,k*tau/14,0)):
+                accent(gold,(-.032,0,.165),(.033,.043,.161),.013)
+        actor('coatCuff'+label)
+        drape(navy,[(-.173,.073,.073),(-.062,.159,.156),(.18,.144,.146),
+                    (.733,.117,.117),(.923,.134,.134),(1.048,.088,.087)])
+        turn(teal,O,[(.68,.125),(.719,.138),(.929,.138),(.966,.116)],14)
+        for j in range(18):
+            with at((0,.821,0),(0,j*tau/18,0)):
+                accent(gold,(-.023,-.076,.141),(.02,.076,.141),.012,.003)
+        for k in range(3):
+            with at((0,.55+k*.128,0),(0,s*1.18,0)):
+                lens(brass,(0,0,.143),.021,.033,.007,8,1)
+
+
+def navigator():
+    actor('cabinNavigator',(0,.853,-2.131))
+    uniform(navy)
+    actor('flightCap',(0,2.321,0))
+    with at(O,O,.829):
+        portrait()
+        cap(leather)
+    actor('cabinScarf',(0,2.218,0))
+    scarf(spice)
+    sleeves()
+    gloves()
+
+
+def courier(idx,cloth):
+    actor('courier'+str(idx))
+    with at(O,O,.764):
+        uniform(cloth,True)
+    with at((0,1.777,0),O,.573):
+        portrait(True,idx)
+        cap(cloth,True)
+    actor('stormScarf'+str(idx),(0,1.69,0))
+    with at(O,O,.78):
+        scarf([spice,0x346F81,0xCA5739][idx])
+    # Both elbows and the parcel rotate about the shoulder line as one.
+    actor('parcel'+str(idx),(0,1.491,0))
+    for s in sides:
+        pipe(cloth,[(s*.184,.008,0),(s*.309,-.021,.009),(s*.395,-.113,.052),
+                    (s*.416,-.279,.145),(s*.401,-.332,.251),(s*.362,-.354,.376),
+                    (s*.273,-.29,.544)],.125,8,caps=False)
+        oval(leather,(s*.266,-.262,.543),.111,.108,.073)
+        for i in range(4):
+            y = -.322+.044*i
+            braid(0xAB5947,[(.291*s,y,.603),(.236*s,y+.009,.618),(.166*s,y+.007,.593)],.023)
+    with at((0,-.269,.403)):
+        box(paper,O,.612,.421,.241,cut=.031)
+        for s in sides:
+            braid(oak,[(s*.29,.189,.126),(0,-.021,.128)],.006)
+        for i in range(16):
+            x = -.273+i*.036
+            accent(spice if i%2 else navy,(x,-.197,.124),(x+.017,-.173,.124),.01)
+        lens(red,(0,-.021,.133),.081,.077,.016)
+        lens(0xFF9752,(0,-.021,.149),.059,.054,.009)
+        for j in range(8):
+            a = j*tau/8
+            accent(gold,(0,-.021,.16),(.041*cos(a),-.021+.04*sin(a),.158),.008,.001)
 
 
 def lamp(p,scale=1):
@@ -538,7 +893,7 @@ def storm():
     start('liveCopper')
     for y in [5.532,6.387]:
         for z in [-1.928,-1.115,.325,1.138]:
-            pipe(copper,[(4.474*i/6,y-.534*(1-(i/6)**2),z) for i in range(-6,7)],.031,6)
+            pipe(copper,[(4.474*i/6,y-.534*(1-(i/6)**2),z) for i in range(-6,7)],.031,5)
     for s in sides:
         for row,y in enumerate([5.532,6.387]):
             start(('tornLeft' if s<0 else 'tornRight')+str(row),(s*4.474,y,0))
@@ -550,29 +905,7 @@ def storm():
                 for i in sides:
                     beam(brass,end,(end[0]+i*.086,end[1]-.236,end[2]+i*.106),.023)
     for i,cloth in enumerate([0x668AC0,0xD47938,0x886699]):
-        start('courier'+str(i))
-        for s in sides:
-            oval(wood,(s*.194,.12,.08),.17,.142,.27)
-            disk(ink,(s*.184,.35,0),.142,.42,8)
-        turn(cloth,O,[(.398,.569),(.492,.599),(1.213,.336),(1.384,.43),(1.587,.229)],12)
-        for y in [.58,.806,1.054,1.262]:
-            gem(brass,(0,y,.567-(y-.46)*.26),.049)
-        disk(teal,(0,1.52,0),.353,.14)
-        oval(skin,(0,1.911,.019),.391,.452,.394,10)
-        oval(hair,(0,1.955,-.127),.399,.419,.342)
-        for s in sides:
-            oval(ink,(s*.143,1.936,.382),.047,.07,.029)
-            gem(ivory,(s*.143-.015,1.966,.411),.017)
-            oval(hair,(s*.32,2.021,.17),.087,.188,.113)
-            oval(blush,(s*.23,1.813,.332),.059,.024,.021)
-        oval(hair,(0,1.76,.39),.057,.042,.026)
-        turn(cloth,(0,2.13,0),[(0,.514),(.077,.498),(.183,.376),(.323,.293),(.381,.073)],12)
-        disk(wood,(0,2.25,0),.417,.075)
-        gem(brass,(0,2.28,.431),.085,.108,.043)
-        start('parcel'+str(i))
-        for s in sides:
-            pipe(cloth,[(s*.324,.071,-.381),(s*.514,-.121,-.029),(s*.334,0,.313)],.161,8)
-            oval(leather,(s*.315,.023,.404),.126,.133,.137)
+        courier(i,cloth)
     # Walking bridge uses a separate rig fitted once to the terrain sampler.
     start('viaduct')
     for j in range(48):
@@ -626,9 +959,12 @@ def cottage(p,scale,yaw,roof):
         for s in sides:
             for j in range(4):
                 for i in range(5):
+                    # Distant roofs: adjacent tiles meet along Z, and each
+                    # underside is hidden by the gable. Retain both eaves.
+                    buried = ((0,5) if i==0 else (0,4) if i==4 else (0,4,5)) if rig.startswith('vista') else ()
                     x = .262+j*.554
                     box(roof if (i+j)%3 else slate,(x*s,4.564-.92*x, (i-2)*.8+(j%2-.5)*.216),
-                        .894,.122,.795,(jitter(-.032,.032),0,-s*.741))
+                        .894,.122,.806 if buried else .795,(jitter(-.032,.032),0,-s*.741),buried=buried)
             beam(wood,(s*1.891,2.62,-1.85),(s*1.891,2.62,1.85),.21)
             beam(burl,(s*1.85,.161,-1.49),(s*1.85,2.74,1.49),.157)
         box(copper,(0,4.58,0),.257,.28,4.24,cut=.051)
@@ -815,47 +1151,17 @@ for i in range(24):
     a = i*pi*(3-sqrt(5))
     hemi.append((sqrt(u)*cos(a),sqrt(u)*sin(a),sqrt(1-u)))
 scale = 1024
-blocked = re.compile(r'AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9]{20,}|gh' + 'p_|(?i:ho' +
-                     'wl|ghi'+'bli|cal'+'cifer|miya'+'zaki|mar'+'io|nin'+'tendo)')
-repairs = 0
-
-
-def encode(raw):
-    return base64.b64encode(raw).decode('ascii')
+blocked = re.compile(r'AKIA|AIza|sk-|gh' + 'p_|github_pat_|(?i:ho' +
+                     'wl|ghi'+'bli|cal'+'cifer|miya'+'zaki|mar'+'io|nin'+'tendo|petit'+'prince)')
 
 
 def pack(vertices, indices):
-    global repairs
-    raw = bytearray(b''.join(vertices))
-    for _ in range(32):
-        v = encode(raw)
-        hit = blocked.search(v)
-        if not hit:
-            break
-        pos = (hit.start()//16)*12+11
-        raw[pos] += 1 if raw[pos]<255 else -1
-        repairs += 1
-        if blocked.match(encode(raw),hit.start()):
-            # A short word can sit entirely inside the position bytes. Shift
-            # Base64 alignment losslessly in that case, keeping the blue edit.
-            for pad in (1,2):
-                v = encode(bytes(pad)+raw)
-                if not blocked.search(v):
-                    break
-            else:
-                raise ValueError('Unresolved alignment collision')
-            break
-    else:
-        raise ValueError('Unresolved vertex collision')
-    for _ in range(32):
-        t = encode(struct.pack('<%dH'%len(indices),*indices))
-        hit = blocked.search(t)
-        if not hit:
-            return [v,t]
-        a = hit.start()//8*3
-        indices[a:a+3] = indices[a+1:a+3]+indices[a:a+1]
-        repairs += 1
-    raise ValueError('Unresolved index collision')
+    pair = []
+    for raw in (b''.join(vertices),struct.pack('<%dH'%len(indices),*indices)):
+        encoded = base64.b64encode(raw).decode('ascii')
+        assert base64.b64decode(encoded,validate=True)==raw
+        pair.append(encoded)
+    return pair
 
 
 def linear(c):
@@ -885,17 +1191,25 @@ def shade(p,n,c,wear,ao,rain):
 
 
 def bake(name,items):
-    xyz,faces,paint,smooth = [],[],[],[]
+    actor_mesh = name in actor_rigs
+    resolution = POSITION_SCALE if actor_mesh else scale
+    xyz,faces,paint,smooth,vertex_colors = [],[],[],[],[]
     for c,pts,polys,soft in items:
         first = len(xyz)
         xyz.extend(pts)
         faces.extend(tuple(first+i for i in face) for face in polys)
-        paint.extend([c]*len(polys))
+        colors = c if isinstance(c,list) else [c]*len(pts)
+        vertex_colors.extend(colors)
+        paint.extend([colors[0]]*len(polys))
         smooth.extend([soft]*len(polys))
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata(xyz,[],faces)
-    for poly,soft in zip(mesh.polygons,smooth):
-        poly.use_smooth = soft
+    if actor_mesh:
+        mesh.shade_smooth()
+        mesh.set_sharp_from_angle(angle=radians(52))
+    else:
+        for poly,soft in zip(mesh.polygons,smooth):
+            poly.use_smooth = soft
     mesh.update()
     mesh.calc_loop_triangles()
     normals = [V() for _ in xyz]
@@ -904,11 +1218,12 @@ def bake(name,items):
         for i in poly.vertices:
             normals[i] += poly.normal
             counts[i] += 1
-    wear = [min(1,max(0,(1-n.length/k)*3.2)) for n,k in zip(normals,counts)]
+    wear = [min(1,max(0,(1-n.length/max(k,1))*3.2)) for n,k in zip(normals,counts)]
     bvh = BVHTree.FromPolygons(xyz,[tuple(t.vertices) for t in mesh.loop_triangles
                                   if paint[t.polygon_index]!=glass],all_triangles=True)
     reach = min(1.7,max(.16,max(v.length for v in xyz)*.096))
     cache = {}
+    ao_colors = {}
 
     def record(i,n,c):
         packed_normal = tuple(round(v*127) for v in n)
@@ -916,18 +1231,29 @@ def bake(name,items):
         if key in cache:
             return cache[key]
         p = xyz[i]
-        origin = p+n*min(.009,reach*.012)
-        u = n.orthogonal().normalized()
-        v = n.cross(u)
-        obscurity = 0
-        for a,b,d in hemi:
-            distance = bvh.ray_cast(origin,u*a+v*b+n*d,reach)[3]
-            if distance is not None:
-                obscurity += (1-distance/reach)**2
-        ao = max(.26,1-.86*obscurity/24)
-        rain = .41 if bvh.ray_cast(origin,Y,reach*3)[3] is not None else 1
-        rgb = shade(p,n,c,wear[i],ao,rain)
-        value = struct.pack('<3h3b3B',*(round(x*scale) for x in p),*packed_normal,*rgb)
+        # Share the soft occlusion samples across corner normals. Keep the
+        # per-loop normals at deliberate creases for reflective highlights.
+        shade_key = i if actor_mesh else key
+        if shade_key not in ao_colors:
+            normal = mesh.vertices[i].normal if actor_mesh else n
+            origin = p+normal*min(.009,reach*.012)
+            u = normal.orthogonal().normalized()
+            v = normal.cross(u)
+            obscurity = 0
+            for a,b,d in hemi:
+                distance = bvh.ray_cast(origin,u*a+v*b+normal*d,reach)[3]
+                if distance is not None:
+                    obscurity += (1-distance/reach)**2
+            ao = max(.58 if actor_mesh else .26,1-.86*obscurity/24)
+            if actor_mesh:
+                if c in (star,mint):
+                    ao = 1
+                rgb = [round(255*ao*channel) for channel in linear(vertex_colors[i])]
+            else:
+                rain = .41 if bvh.ray_cast(origin,Y,reach*3)[3] is not None else 1
+                rgb = shade(p,n,c,wear[i],ao,rain)
+            ao_colors[shade_key] = rgb
+        value = struct.pack('<3h3b3B',*(round(x*resolution) for x in p),*packed_normal,*ao_colors[shade_key])
         cache[key] = value
         return value
 
@@ -935,13 +1261,16 @@ def bake(name,items):
     for tri in mesh.loop_triangles:
         c = paint[tri.polygon_index]
         mat = surfaces.get(c,'paint')
-        if mat=='metal' and len(items)<120:
+        if actor_mesh:
+            mat = ('lit' if c in (star,mint) else 'scarf' if 'Scarf' in name else
+                   'metal' if c==brass and len(items)>120 else 'story')
+        elif mat=='metal' and len(items)<120:
             mat = 'paint'
         rows = [record(mesh.loops[j].vertex_index,mesh.corner_normals[j].vector.normalized(),c)
                 for j in tri.loops]
         batches[mat].append(rows)
     bpy.data.meshes.remove(mesh)
-    return batches,len(cache)
+    return batches,len(ao_colors)
 
 
 def split(tris):
@@ -955,6 +1284,25 @@ def split(tris):
         yield table,indices
 
 
+def remove_hidden_backs(name,cameras):
+    # The camera in each fixed set interpolates between the end points,
+    # including the aspect-dependent pullback. Keep glass and a margin
+    # for the camera shake. Animated rigs never pass through this filter.
+    views = [V(target).lerp(V(eye),pull)
+             for target,eye in cameras for pull in (1,3.4)]
+    def visible(face,points):
+        p,q,r = (points[i] for i in face[:3])
+        n = (q-p).cross(r-p).normalized()
+        return any(n.dot(camera-p)>-.52 for camera in views)
+    kept = []
+    for c,points,faces,soft in parts[name]:
+        if c!=glass and not soft:
+            faces = [f for f in faces if visible(f,points)]
+        if faces:
+            kept.append((c,points,faces,soft))
+    parts[name] = kept
+
+
 def main():
     scenes = {}
     for name,builders in [('stormBridgeProps',[storm]),('navigatorCabin',[library,furniture,navigator]),
@@ -963,23 +1311,43 @@ def main():
         for build in builders:
             build()
         scenes[name] = list(parts)[offset:]
+    remove_hidden_backs('navigatorCabin',[
+        ((-.65,2.67,-1.55),(3.25,3.89,5.35)),
+        ((-.32,2.82,-1.55),(.85,3.49,4.16)),
+        ((.03,2.68,-1.05),(.12,3.91,3.61))])
+    remove_hidden_backs('stormBridgeProps',[
+        ((-7.1,1.65,-23.4),(33.9,51.65,78.6)),
+        ((-7.1,3.65,-16.4),(17.9,26.65,62.6)),
+        ((-4.1,5.65,6.6),(15.9,17.65,26.6)),
+        ((.05,1.41,.4),(4,2.88,9))])
     total = sum(map(len,parts.values()))
     assert total>=2800 and len(parts['navigatorCabin'])>=1400
     data = {}
     counts = Counter()
     for name,items in parts.items():
         counts[name] = sum(len(f)-2 for _,_,faces,_ in items for f in faces)
+    for label in ('cabinNavigator','0','1','2'):
+        names = [name for name in actor_rigs if (not name[-1].isdigit() if label=='cabinNavigator' else name.endswith(label))]
+        count = sum(len(parts[name]) for name in names)
+        triangles = sum(counts[name] for name in names)
+        print('Actor',label,count,'parts',triangles,'triangles',flush=True)
+        if label=='cabinNavigator':
+            assert 480<=count<=540 and 13500<=triangles<=15500
+        else:
+            assert 180<=count<=210 and 5000<=triangles<=5800
     for title,names in scenes.items():
         tris = sum(counts[k] for k in names)
         print('Set',title,sum(len(parts[k]) for k in names),'parts',tris,'triangles',flush=True)
         assert 24000<=tris<=48000,(title,tris)
     opening = sum(counts[k] for k in scenes['stormBridgeProps']+scenes['vistaIslands'] if k!='viaduct')
-    cabin = sum(counts[k] for k in scenes['navigatorCabin'])+counts['coatSleeve']+4*counts['reliefCard']
+    cabin = sum(counts[k] for k in scenes['navigatorCabin'])+4*counts['reliefCard']
     print('Opening and cabin including repeated and alternate rigs',opening,cabin,flush=True)
     assert max(opening,cabin)<=48000
     nverts = samples = batches = largest = 0
     for name,items in parts.items():
         surfaces_by_mat,n = bake(name,items)
+        unique = set()
+        packed_count = 0
         samples += n
         chunks = {}
         for mat,tris in surfaces_by_mat.items():
@@ -987,16 +1355,25 @@ def main():
                 assert len(verts)<=60000 and max(indices)<len(verts)
                 key = mat+(str(j) if j else '')
                 chunks[key] = pack(verts,indices)
+                unique.update(v[:6] for v in verts)
+                packed_count += len(verts)
                 nverts += len(verts)
                 largest = max(largest,len(verts))
                 batches += 1
         data[name] = dict(pivot=list(pivots[name]),parts=len(items),triangles=counts[name],batches=chunks)
-        print(name,len(items),counts[name],len(chunks),flush=True)
+        if name in actor_rigs:
+            data[name]['scale'] = POSITION_SCALE
+            assert packed_count < 1.15*len(unique), (name,packed_count,len(unique))
+            print(name,len(items),counts[name],packed_count,len(unique),packed_count/len(unique),flush=True)
     out = Path(__file__).resolve().parents[1]/'game/src/assets/cinema-glb.js'
     js = '// Generated by tools/gen-cinema-glb.py in Blender. 24-ray cosine BVH AO.\n'
     js += 'export const cinemaScale = %d;\nexport const cinemaMeshes = '%scale
     js += json.dumps(data,separators=(',',':'))+';\n'
+    # Escape the first ASCII character on a random collision. Both JSON
+    # and JS restore the original bytes with no custom decoder or padding.
+    js,repairs = blocked.subn(lambda m:'\\u%04x'%ord(m[0][0])+m[0][1:],js)
     assert not blocked.search(js)
+    assert json.loads(js.split('export const cinemaMeshes = ')[1].rstrip(';\n'))==data
     out.write_text(js,encoding='ascii')
     print('TOTAL',total,'parts',sum(counts.values()),'triangles',nverts,'vertices',batches,
           'batches, max',largest,'AO24',samples,'repairs',repairs,'collisions 0, bytes',len(js))

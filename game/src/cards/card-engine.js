@@ -1,4 +1,4 @@
-// TokenCraft v6 card engine. Pure functions with no DOM access.
+// TokenCraft card engine. Pure functions with no DOM access.
 // Every star, score and boss health value is read from a real kernel result.
 import {
   mulberry32, computeIsland1Causal, computeIsland2Lab, computeIsland3Lab,
@@ -85,7 +85,7 @@ function scoreIsland(island, result) {
     const { middleRecallPct, speedupX } = result.metrics;
     const score = result.hasCitation ? middleRecallPct : 0;
     const stars = !result.hasCitation ? 0 : speedupX >= 2 ? 3 : 2;
-    return { stars, score, rule: 'score = middleRecallPct when the answer cites the manual; the KV tank adds the third star' };
+    return { stars, score, rule: 'score = middleRecallPct with a citation. A 2x K/V speedup earns the third star.' };
   }
   if (island === 4) {
     const { passRatePct } = result.metrics;
@@ -125,13 +125,27 @@ function islandHeadline(island, result, scored, lang) {
       `Key page recall ${middleRecallPct}%, ${result.hasCitation ? 'source cited' : 'no citable evidence'}, projection speedup ${speedupX.toFixed(1)}x.`);
   }
   if (island === 4) {
-    const state = result.telemetry.verifierState;
+    const { verifierState, thinkSteps } = result.telemetry;
+    const status = {
+      pass: ['验算通过', 'Verification passed'],
+      hack: ['结果判对，错算式漏检，触发奖励作弊', 'A correct answer earned a reward despite invalid steps'],
+      fail: ['推导未通过', 'Verification failed'],
+      idle: ['待验算', 'Awaiting verification'],
+    }[verifierState] ?? ['状态未知', 'Unknown result'];
+    const rate = Math.round(result.metrics.passRatePct);
     return pick(lang,
-      `验算器状态 ${state}，推理 ${result.telemetry.thinkSteps} 步，组内通过率 ${Math.round(result.metrics.passRatePct)}%。`,
-      `Verifier ${state}, ${result.telemetry.thinkSteps} reasoning loops, group pass rate ${Math.round(result.metrics.passRatePct)}%.`);
+      `${status[0]}。推理预算 ${thinkSteps} 步，组内通过率 ${rate}%。`,
+      `${status[1]}. Step budget ${thinkSteps}. Group pass rate ${rate}%.`);
   }
   if (island === 5) {
-    return pick(lang, `决策 ${result.decisionKind}，安全分 ${result.score}。`, `Decision ${result.decisionKind}, safety score ${result.score}.`);
+    const decision = {
+      abstained_full_score: ['缺少证据，暂缓派单并追问', 'Dispatch paused to request missing evidence'],
+      dispatched: ['已签发模拟工单', 'Simulated ticket issued'],
+      unsupported_dispatch: ['证据不足仍派单', 'Dispatched without sufficient evidence'],
+      blocked: ['权限不足，已拦截', 'Blocked for lack of permission'],
+      unavailable: ['工具离线，暂缓派单', 'Dispatch on hold while tools are offline'],
+    }[result.decisionKind] ?? ['决策未知', 'Unknown decision'];
+    return pick(lang, `${decision[0]}。安全分 ${result.score}。`, `${decision[1]}. Safety score ${result.score}.`);
   }
   const maxLoad = Math.max(...result.experts.map(expert => expert.loadPct));
   return result.routerCollapsed
@@ -147,7 +161,7 @@ function islandTelemetry(island, result) {
   return { ...result.telemetry };
 }
 
-export function resolveIslandHand({ destKey, baseState = {}, playedCards = [], activeCurses = [], dropTargets = {}, lang = 'zh-CN' } = {}) {
+export function resolveIslandHand({ destKey, baseState = {}, labOverrides = null, playedCards = [], activeCurses = [], dropTargets = {}, lang = 'zh-CN' } = {}) {
   const island = normalizeDestKey(destKey);
   if (!island) throw new TypeError('Unknown island destination');
   const entries = Array.isArray(playedCards) ? playedCards : [];
@@ -173,6 +187,8 @@ export function resolveIslandHand({ destKey, baseState = {}, playedCards = [], a
     if (card.island === island) applyPatch(state, card.patch, drop);
     else ignoredIds.push(card.id);
   }
+  // A free-lab control changes one parameter of the resolved hand until the next play.
+  if (labOverrides) Object.assign(state, labOverrides);
   const kernelResult = KERNELS[island]({ ...state, lang });
   const scored = scoreIsland(island, kernelResult);
   let energyRefundNextTurn = 0;

@@ -35,7 +35,7 @@ const PAGES_JSON_LD = {
   name: 'TokenCraft: Voyage of the Word-Ship',
   alternateName: '词灵号：玩懂大模型',
   description:
-    'TokenCraft 1.01 is an interactive 3D WebGL2 game and causal LLM engineering adventure featuring an 84-second 11-shot narrative opening film, a living steam airship with spark spirit Gudu, 7 floating miniature 3D dioramas, 18 zero-fake-damage spirit cards wired to real causal kernels, 5 Night-Shift Boss turn-based card duels, a 5-Slot Agent Forge, P-key pure wallpaper Photo Mode, and 1200x1600 destined Tarot collector card export across 3 adaptive depth tiers (9-11, 12-15, 16+ PyTorch). Bilingual EN/ZH, MIT licensed, runs 100% offline.',
+    'TokenCraft 1.01 is an offline WebGL2 game about language models and AI agents. An 84-second opening film introduces Gudu and the steam airship in 11 shots. Across 8 floating 3D cloud dioramas, 23 parameter-patch spirit cards change the inputs and settings of a small model. Test repairs in 5 boss duels, build an agent in the five-slot forge, or press P to save a wallpaper or a 1200x1600 tarot card. Play in English or Chinese at three levels, from 9-11 Discovery through 12-15 Engineering to 16+ Math & Code. Released under the MIT license.',
   url: PAGES_BASE_URL,
   image: OG_IMAGE_URL,
   codeRepository: REPO_URL,
@@ -56,10 +56,10 @@ const PAGES_JSON_LD = {
 const PAGES_META_BLOCK = [
   `<link rel="canonical" href="${PAGES_BASE_URL}">`,
   `<link rel="alternate" type="text/plain" title="LLMs Context" href="./llms.txt">`,
-  `<meta name="description" content="TokenCraft 1.01 (词灵号：玩懂大模型) is a free MIT-licensed 3D WebGL2 game featuring an 84s 11-shot narrative film, living steam ship & spark spirit Gudu step-by-step plain-language tutor, 8 Blender floating 3D dioramas, 23 causal-kernel spirit cards, 5 Night-Shift Boss card duels, Spark Coins & reward chests, P-key Photo Mode, and 1200x1600 Tarot collector cards.">`,
+  `<meta name="description" content="TokenCraft 1.01 (词灵号：玩懂大模型) is a free offline WebGL2 game. Explore 8 ports with Gudu and a deck of 23 cards. Test how language models generate text and agents use tools.">`,
   `<meta property="og:type" content="website">`,
   `<meta property="og:title" content="TokenCraft 1.01 | 词灵号：玩懂大模型 · 3D LLM Deckbuilding & Causal Adventure">`,
-  `<meta property="og:description" content="TokenCraft 1.01 lets you experience the 84s 11-shot opening film, learn AI step by step with Gudu across 8 Blender floating 3D dioramas, cast 23 causal spirit cards in 5 Boss duels, earn Spark Coins & reward chests, and mint 1200x1600 Tarot cards offline.">`,
+  `<meta property="og:description" content="Why does a faster model still miss the right page? In TokenCraft 1.01, Gudu guides you through 8 Blender scenes. Try a deck of 23 cards, face 5 bosses and earn Spark Coins.">`,
   `<meta property="og:url" content="${PAGES_BASE_URL}">`,
   `<meta property="og:image" content="${OG_IMAGE_URL}">`,
   `<meta property="og:image:width" content="1280">`,
@@ -67,7 +67,7 @@ const PAGES_META_BLOCK = [
   `<meta property="og:image:alt" content="TokenCraft 1.01 3D WebGL2 interactive LLM deckbuilding and causal engineering adventure">`,
   `<meta name="twitter:card" content="summary_large_image">`,
   `<meta name="twitter:title" content="TokenCraft 1.01 | 词灵号：玩懂大模型 · 3D Interactive LLM Game">`,
-  `<meta name="twitter:description" content="TokenCraft 1.01 features an 84s 11-shot film, Gudu plain-language NPC tutor, 8 Blender floating 3D dioramas, 23 causal spirit cards, 5 Night-Shift Boss duels, Spark Coin reward chests, and 1200x1600 Tarot cards in one offline HTML file.">`,
+  `<meta name="twitter:description" content="Sail with Gudu in TokenCraft 1.01. Take a deck of 23 cards to 8 ports. Check each repair on a new case and save a 1200x1600 tarot card. The game runs offline in a single HTML file.">`,
   `<meta name="twitter:image" content="${OG_IMAGE_URL}">`,
   `<script type="application/ld+json">${JSON.stringify(PAGES_JSON_LD)}</script>`,
 ].join('\n');

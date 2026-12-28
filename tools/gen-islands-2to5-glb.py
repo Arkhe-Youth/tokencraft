@@ -189,7 +189,16 @@ def encode_mesh_bytes(raw, vertex_colors=False):
     raise ValueError("Packed mesh still contains a forbidden Base64 sequence")
 
 
-def pack_batches(batches):
+def mesh_json(payload):
+    # The same four Base64 characters can occur in all three byte alignments
+    # of a Uint16 index buffer. Escape just the leading A in JSON, losslessly.
+    encoded = json.dumps(payload, separators=(",", ":"))
+    encoded = re.sub(r'AKIA|AIza', lambda m: r'\u0041'+m[0][1:], encoded)
+    assert json.loads(encoded) == payload
+    return encoded
+
+
+def pack_batches(batches, *, character=False):
     encoded = {}
     total_vertices = total_triangles = 0
     for material, faces in batches.items():
@@ -210,7 +219,7 @@ def pack_batches(batches):
         for index, (lookup, indices) in enumerate(chunk):
             key = material if index == 0 else f"{material}{index + 1}"
             assert len(lookup) < 62000
-            v64, vpad = encode_mesh_bytes(b"".join(lookup), vertex_colors=True)
+            v64, vpad = encode_mesh_bytes(b"".join(lookup), vertex_colors=not character)
             i64, ipad = encode_mesh_bytes(struct.pack(f"<{len(indices)}H", *indices))
             encoded[key] = [v64, i64, [vpad, ipad]] if vpad or ipad else [v64, i64]
             total_vertices += len(lookup)
@@ -542,146 +551,907 @@ def apron_details(builder, parts, station, pad, edge, sites):
                                            rotation=ang, shade=rng.uniform(.83, 1.08))
 
 
-def build_artisan(builder, anchor, station, scope):
-    coats = {2: "coat_blue", 3: "coat_plum", 4: "coat_olive", 5: "coat_navy", 6: "coat_teal", 8: "coat_red"}
-    coat = coats[station]
-    skin = ("skin_peach", "skin_gold", "skin_brown")[station % 3]
-    hair = "hair_ash" if station in (3, 4, 8) else "hair_sable"
-    base = Vector(anchor)
-    shoulder = base + Vector((.45, 1.81, .015))
-    def box(pos, size, paint=coat, batch="cloth", roll=0, yaw=0):
-        return builder.simple_box(base + Vector(pos), size, paint, batch, rotation=(0, yaw, roll))
-    def loft(pos, rings, paint=coat, batch="cloth", sides=8, roll=0):
-        return section(builder, base + Vector(pos), rings, paint, batch, sides=sides, rotation=(0, 0, roll))
+ARTISAN_SCALE = 2048
+GOLD, LIGHT_GOLD, COPPER = 0xEBA856, 0xFFDA88, 0xB9673B
+INK, LEATHER, IVORY, MINT = 0x302035, 0x713934, 0xFFF0CD, 0x7FF4DA
 
-    with scope("artisan", base):
-        for side in (-1, 1):
-            x = side * .192
-            loft((x, .18, 0), [(-.18, .14, .22, .045), (-.13, .16, .24, .052), (.025, .15, .22, .054),
-                              (.19, .121, .125, -.018)], "glove", "cloth")
-            loft((x, .58, -.018), [(-.27, .105, .097, 0), (-.06, .122, .126, 0), (.37, .15, .139, 0)], "ink")
-            for row in range(6):
-                z = .135 + .012 * max(0, 4 - row)
-                box((x, .22 + row * .043, z), (.18, .019, .021), "lining", roll=side * .07)
-                for q in (-.073, .073):
-                    builder.hex_rivet(base + Vector((x + q, .22 + row * .043, z)), (0, 0, 1), .016, .018, sides=4)
-            for i in range(5):
-                box((x + side * .102, .49 + i * .075, .054), (.03, .056, .036), "lining", roll=side * .22)
 
-        loft((0, 1.14, 0), [(-.38, .40, .236, -.04), (-.08, .36, .218, 0), (.19, .276, .188, -.012),
-                           (.50, .423, .232, 0), (.69, .31, .173, 0), (.72, .205, .139, 0)])
-        for i in range(16):
-            a = i * TAU / 16
-            p = (math.sin(a) * .36, 1.055, math.cos(a) * .224)
-            box(p, (.101, .52, .035), coat if i % 2 else "ink", roll=.105 * math.sin(a), yaw=a)
-            box((p[0] * 1.109, .797, p[2] * 1.12 - .02), (.119, .033, .043), "lining", yaw=a)
-            box((.31 * math.sin(a), 1.295, .208 * math.cos(a)), (.106, .09, .03), "glove", yaw=a)
-        for side in (-1, 1):
-            for i in range(8):
-                box((side * (.25 + i * .007), .843 + i * .041, .199 - i * .006),
-                    (.043, .013, .025), "lining", roll=side * -.19)
-            for i in range(5):
-                py = 1.23 + i * .112
-                sx = side * (.105 + .01 * i)
-                builder.hex_rivet(base + Vector((sx, py, .217 + i * .004)), (0, 0, 1), .033, .026, sides=5)
-            box((side * .228, 1.69, .198), (.128, .29, .065), "lining", roll=side * .42)
-            box((side * .23, 1.04, .177), (.163, .147, .08), "glove", roll=side * .18)
-            box((side * .23, 1.106, .223), (.17, .043, .036), "lining", roll=side * .18)
-        box((0, 1.31, .225), (.157, .11, .047), "brass", "metal")
-        box((0, 1.31, .252), (.089, .059, .027), "glove")
-        loft((0, 1.90, 0), [(-.14, .151, .13, 0), (.11, .157, .136, 0)], "lining")
-        loft((0, 2.21, .011), [(-.28, .118, .133, .027), (-.20, .245, .201, .013), (-.04, .296, .239, 0),
-                              (.19, .281, .220, -.026), (.27, .194, .163, -.03)], skin)
-        for side in (-1, 1):
-            loft((side * .284, 2.20, 0), [(-.091, .054, .041, 0), (-.05, .067, .057, 0), (.085, .057, .050, 0)], skin, sides=6)
-            loft((side * .136, 2.255, .206), [(-.043, .064, .038, 0), (.010, .076, .043, 0), (.059, .054, .035, 0)], "paper", sides=7)
-            loft((side * .123, 2.268, .247), [(-.033, .030, .014, 0), (.024, .032, .015, 0), (.037, .014, .013, 0)], "ink", sides=6)
-            box((side * .121 - .007, 2.278, .264), (.014, .016, .012), "paper")
-            box((side * .14, 2.35, .214), (.135, .032, .033), hair, roll=side * .14)
-            box((side * .189, 2.139, .200), (.091, .036, .039), "skin_rose", roll=side * .1)
-            if station in (2, 4, 6):
-                metal_loop(builder, base + Vector((side * .136, 2.257, .265)), .090, .071, .013, steps=10)
-                box((side * .253, 2.27, .18), (.09, .026, .032), "brass", "metal", yaw=side * .22)
-        loft((0, 2.20, .246), [(-.057, .061, .032, 0), (-.016, .061, .068, .02), (.083, .039, .026, -.009)], skin, sides=6)
-        box((0, 2.072, .204), (.115, .026, .036), "skin_rose", roll=.051)
-        if station in (3, 4, 8):
-            for i in range(9):
-                x = (i - 4) * .035
-                loft((x, 2.012 + abs(x) * .21, .200 - abs(x) * .09),
-                     [(-.17 + abs(x) * .4, .015, .025, 0), (-.04, .034, .048, .02), (.055, .035, .034, 0)], hair, sides=5, roll=x * 2)
-        for i in range(13):
-            a = .55 + i * (TAU - 1.1) / 12
-            loft((math.sin(a) * .244, 2.40 - .04 * math.cos(a), math.cos(a) * .189),
-                 [(-.16, .035, .023, 0), (-.05, .06, .061, 0), (.06, .05, .054, 0)], hair, sides=5)
-        hat_height = .18 if station in (2, 5) else .12
-        loft((0, 2.47, -.012), [(-.06, .348, .262, .018), (-.03, .341, .251, .021), (.033, .285, .227, 0),
-                               (hat_height, .249, .197, -.032), (hat_height + .044, .161, .129, -.047)])
-        for i in range(15):
-            a = i * TAU / 15
-            box((.286 * math.sin(a), 2.507, .223 * math.cos(a) - .012), (.094, .036, .027), "lining", yaw=a)
-        box((0, 2.52, .225), (.104, .078, .037), "brass", "metal")
-        builder.hex_rivet(base + Vector((0, 2.52, .256)), (0, 0, 1), .033, .027, sides=5)
+def pigment(hex_rgb):
+    return Vector(srgb_to_linear((hex_rgb >> shift) & 255) for shift in (16, 8, 0))
 
-        # The left hand holds a different trade tool; its forearm covers the sleeve seam.
-        builder.pipe_sweep([base + Vector(v) for v in ((-.36, 1.76, 0), (-.51, 1.47, .035), (-.40, 1.36, .28))],
-                           [.142, .119, .090], coat, "cloth", sides=8)
-        loft((-.40, 1.375, .30), [(-.087, .066, .063, 0), (-.023, .089, .073, 0), (.047, .076, .058, 0)], skin, sides=7)
-        for i in range(5):
-            box((-.46 + i * .029, 1.33, .362), (.025, .07, .037), skin, roll=(i - 2) * .13)
-        if station in (3, 5):
-            book_stack(builder, base + Vector((-.42, 1.41, .34)), 2, width=.41, yaw=.23, coat=coat)
-            if station == 3:
-                builder.pipe_sweep([base + Vector(v) for v in ((-.64, 1.54, .39), (-.23, 1.57, .39))],
-                                   .065, "paper", "cloth", sides=8)
-        elif station == 2:
-            for i in range(4):
-                builder.pipe_sweep([base + Vector((-.60 + i * .092, 1.42, .31)),
-                                    base + Vector((-.48 + i * .092, 1.53, .42))],
-                                   .061 - .006 * i, "brass" if i % 2 else "bronze", "metal", sides=8)
-            for i in range(4):
-                builder.hex_rivet(base + Vector((-.51 + i * .083, 1.53, .398 + i * .014)), (0, 1, 0),
-                                  .025, .025, "brass_bright", "metal", sides=5)
-        elif station == 6:
-            loft((-.42, 1.52, .37), [(-.13, .089, .098, 0), (-.08, .117, .117, 0), (.01, .089, .089, 0),
-                                    (.10, .044, .044, 0), (.15, .047, .047, 0)], "detail_glow", "crystal")
-            loft((-.42, 1.69, .37), [(-.032, .062, .062, 0), (.036, .052, .052, 0)], "oak", "timber", sides=6)
-            for i in range(3):
-                x = -.14 + i * .105
-                loft((x, 1.081, .245), [(-.071, .040, .040, 0), (.020, .042, .042, 0),
-                                        (.071, .025, .025, 0)], "detail_glow", "crystal", sides=6)
-                loft((x, 1.162, .245), [(-.018, .031, .031, 0), (.021, .029, .029, 0)], "oak", "timber", sides=6)
-                box((x, 1.061, .287), (.085, .037, .032), "glove")
-        else:
-            builder.pipe_sweep([base + Vector((-.51, 1.39, .29)), base + Vector((-.33, 1.50, .50))],
-                               .053, "detail_steel", "metal", sides=6)
-            box((-.31, 1.51, .52), (.17, .079, .095), "detail_iron", "metal", yaw=.4)
 
-    with scope("artisanArm", shoulder):
-        high = station != 8
-        elbow = (.62, 1.57, .103) if high else (.64, 1.65, .17)
-        wrist = (.68, 1.98, .21) if high else (.66, 1.52, .40)
-        builder.pipe_sweep([shoulder, base + Vector(elbow), base + Vector(wrist)], [.145, .128, .084], coat, "cloth", sides=8)
-        for i in range(6):
-            x, y, z = wrist
-            box((x + .078 * math.sin(i * TAU / 6), y - .062, z + .078 * math.cos(i * TAU / 6)),
-                (.08, .056, .032), "lining", yaw=i * TAU / 6)
-        loft(wrist, [(-.02, .064, .056, 0), (.054, .087, .059, 0), (.112, .069, .044, 0)], skin, sides=7)
-        for i in range(5):
-            x, y, z = wrist
-            px = x + (i - 2) * .037
-            h = y + (.10 if high else .075)
-            finger = [base + Vector((px, h, z + .014)), base + Vector((px + (i - 2) * .014, h + (.09 if high else .036), z + .06))]
-            builder.pipe_sweep(finger, .022, skin, "cloth", sides=5)
-            for k in range(2):
-                box((px, h + .022 + k * .026, z + .061), (.032, .012, .02), "skin_rose")
-        if not high:
-            x, y, z = wrist
-            builder.pipe_sweep([base + Vector((x, y - .19, z + .06)), base + Vector((x, y + .30, z + .80))],
-                               .045, "oak", "timber", sides=7)
-            builder.chamfer_box(base + Vector((x, y + .30, z + .80)), (.31, .14, .17), "detail_steel", "metal",
-                                bevel=.028, rotation=(.38, 0, -.16))
+class Artisan:
+    """Sculpt in metres, Y up, facing +Z. Keep one rest-pose BVH across the joints."""
+    def __init__(self, station):
+        self.station = station
+        self.groups = {}
+        self.sockets = []
+        self.body = self.joint("artisan", (0, 0, 0))
+        self.width, self.coat, self.trim, self.skin, self.hair, self.streak = {
+            2: (.91, 0x324479, 0x618DD0, 0xECB18A, 0x91ABCD, 0xE0EEF8),
+            3: (.97, 0x733152, 0xB9555A, 0xF5B492, 0x663841, 0xAD6053),
+            4: (1.02, 0x376569, 0x78AB9D, 0xC87B54, 0x54363A, 0xB37C62),
+            5: (1.07, 0x213858, 0x527397, 0xAE684B, 0xC3B6AD, 0xFFECDA),
+            6: (.91, 0x184954, 0x259E96, 0xD4906B, 0x322749, 0x855094),
+            8: (1.23, 0x8A3836, 0xD1693F, 0xBA6948, 0x49333A, 0xAD7353),
+        }[station]
+
+    def joint(self, name, pivot):
+        self.group = name
+        self.groups[name] = (Vector(pivot), [])
+        return name
+
+    def mesh(self, points, faces, color, *, sub=0, creases=(), warp=None, batch="cloth", tint=None, rigid=False):
+        mesh = bpy.data.meshes.new(self.group)
+        mesh.from_pydata(points, [], faces)
+        mesh.update()
+        if sub:
+            if creases:
+                crease = mesh.attributes.new("crease_edge", "FLOAT", "EDGE")
+                weights = {tuple(sorted((i, j))): w for i, j, w in creases}
+                for edge in mesh.edges:
+                    crease.data[edge.index].value = weights.get(tuple(sorted(edge.vertices)), 0)
+            obj = bpy.data.objects.new("tailor", mesh)
+            bpy.context.collection.objects.link(obj)
+            mod = obj.modifiers.new("Tailoring", "SUBSURF")
+            mod.subdivision_type = "CATMULL_CLARK"
+            mod.levels = mod.render_levels = sub
+            deps = bpy.context.evaluated_depsgraph_get()
+            baked = bpy.data.meshes.new_from_object(obj.evaluated_get(deps))
+            bpy.data.objects.remove(obj, do_unlink=True)
+            bpy.data.meshes.remove(mesh)
+            mesh = baked
+        if warp:
+            for vertex in mesh.vertices:
+                vertex.co = warp(vertex.co.copy())
+            mesh.update()
+        for poly in mesh.polygons:
+            poly.use_smooth = True
+        mesh.set_sharp_from_angle(angle=math.radians(52.0))
+        mesh.update()
+        mesh.calc_loop_triangles()
+        self.groups[self.group][1].append((mesh, pigment(color), batch, tint, rigid))
+        return mesh
+
+    def shell(self, center, profile, color, sides=12, *, sub=0, edge=.55, rot=(0, 0, 0), warp=None, caps=True, **kw):
+        """Profile rows are (height, half-width, depth[, forward offset])."""
+        frame = xform_matrix(center, rot)
+        points, faces, folds = [], [], []
+        for row, (y, rx, rz, *dz) in enumerate(profile):
+            for i in range(sides):
+                a = TAU * i / sides
+                p = Vector((rx * math.sin(a), y, rz * math.cos(a) + (dz[0] if dz else 0)))
+                points.append(frame @ (warp(p) if warp else p))
+                j, k = row * sides + i, row * sides + (i + 1) % sides
+                if row:
+                    faces.append((j-sides, k-sides, k, j))
+                if row in (0, len(profile)-1):
+                    folds.append((j, k, edge))
+        if caps:
+            faces.extend([tuple(reversed(range(sides))), tuple(range(len(points)-sides, len(points)))])
+        return self.mesh(points, faces, color, sub=sub, creases=folds, rigid=not sub, **kw)
+
+    def cushion(self, center, size, color, *, sub=1, rot=(0, 0, 0), edge=0, warp=None, **kw):
+        # Box cage. All six control faces stay quads, including the ends.
+        frame = xform_matrix(center, rot)
+        v = [Vector((x, y, z)) for z in (-1, 1) for y in (-1, 1) for x in (-1, 1)]
+        faces = [(0, 2, 3, 1), (4, 5, 7, 6), (0, 1, 5, 4), (2, 6, 7, 3), (1, 3, 7, 5), (0, 4, 6, 2)]
+        creases = [(f[i-1], j, edge) for f in faces for i, j in enumerate(f)] if edge else ()
+        def shape(p):
+            if not edge:
+                p.normalize()
+            p = Vector([s*x for x, s in zip(p, size)])
+            return frame @ (warp(p) if warp else p)
+        return self.mesh(v, faces, color, sub=sub, creases=creases, warp=shape, rigid=edge>=.6, **kw)
+
+    def tube(self, path, radii, color, sides=7, *, aspect=1, normal=None, closed=False, caps=True, **kw):
+        path = list(map(Vector, path))
+        if isinstance(radii, (float, int)):
+            radii = [radii] * len(path)
+        verts, faces = [], []
+        axis = None
+        for j, (p, r) in enumerate(zip(path, radii)):
+            if r == 0 and j == len(path)-1:
+                # One shared tip for a tapered lock, no cut face at the end.
+                tip = len(verts)
+                verts.append(p)
+                faces.extend((tip-sides+i,tip-sides+(i+1)%sides,tip) for i in range(sides))
+                break
+            a = path[j-1] if j or closed else p
+            b = path[(j+1) % len(path)] if j+1 < len(path) or closed else p
+            d = (b-a).normalized()
+            if normal:
+                axis = d.cross(Vector(normal)).normalized()
+            elif axis is None:
+                axis = d.orthogonal().normalized()
+            else:
+                axis = (axis - axis.dot(d)*d).normalized()
+            cross = d.cross(axis)
+            for i in range(sides):
+                ang = TAU*i/sides
+                verts.append(p + r*(math.cos(ang)*axis + aspect*math.sin(ang)*cross))
+                if j or closed:
+                    m, n = j*sides+i, j*sides+(i+1)%sides
+                    faces.append(((m-sides) % (sides*len(path)), (n-sides) % (sides*len(path)), n, m))
+        if not closed and caps:
+            faces.append(tuple(reversed(range(sides))))
+            if radii[-1]:
+                faces.append(tuple(range(len(verts)-sides, len(verts))))
+        return self.mesh(verts, faces, color, **kw)
+
+    def loop(self, center, rx, ry, r, color=GOLD, *, rot=(0, 0, 0), steps=12, sides=6):
+        frame = xform_matrix(center, rot)
+        pts = [frame @ Vector((rx*math.cos(i*TAU/steps), ry*math.sin(i*TAU/steps), 0)) for i in range(steps)]
+        return self.tube(pts, r, color, sides, closed=True)
+
+    def cabochon(self, center, rx, ry, color, height=.006, n=7, rot=(0, 0, 0), **kw):
+        """Domed inlays, rivets and enamel, seated on their mounting surface."""
+        frame = xform_matrix(center, rot)
+        ring = [frame @ Vector((rx*math.cos(i*TAU/n), ry*math.sin(i*TAU/n), 0)) for i in range(n)]
+        return self.mesh(ring+[frame @ Vector((0, 0, height))],
+                         [(i, (i+1)%n, n) for i in range(n)], color, **kw)
+
+    def braid(self, path, width, color=GOLD, **kw):
+        # Raised, tapered ribbon, also used for calligraphy and couched gold thread.
+        path = list(map(Vector, path))
+        if isinstance(width, (int, float)):
+            width = [width]*len(path)
+        verts, faces = [], []
+        for i, p in enumerate(path):
+            v = path[min(len(path)-1, i+1)]-path[max(0, i-1)]
+            u = Vector((v.y, -v.x, 0)).normalized()*width[i]
+            verts.extend((p-u, p+u))
+            if i:
+                faces.append((2*i-2, 2*i-1, 2*i+1, 2*i))
+        return self.mesh(verts, faces, color, **kw)
+
+    def strand(self, path, radius, color, normal, count=5):
+        # Evaluate the clamped NURBS centreline in Blender, then resample the
+        # flattened cross sections in its moving frame, not in world space.
+        curve = bpy.data.curves.new("locks", "CURVE")
+        curve.dimensions = "3D"
+        curve.resolution_u = 6
+        spline = curve.splines.new("NURBS")
+        spline.points.add(len(path)-1)
+        for p, co in zip(spline.points, path):
+            p.co = (*co, 1)
+        spline.order_u = min(4, len(path))
+        spline.use_endpoint_u = True
+        obj = bpy.data.objects.new("locks", curve)
+        bpy.context.collection.objects.link(obj)
+        deps = bpy.context.evaluated_depsgraph_get()
+        sampled = bpy.data.meshes.new_from_object(obj.evaluated_get(deps))
+        line = [sampled.vertices[round(i*(len(sampled.vertices)-1)/(count-1))].co.copy() for i in range(count)]
+        bpy.data.objects.remove(obj, do_unlink=True)
+        bpy.data.curves.remove(curve)
+        bpy.data.meshes.remove(sampled)
+        widths = [radius*(.065+.94*math.sin(.45+2.69*(i/(count-1))**1.4)) for i in range(count)]
+        widths[-1] = 0
+        self.tube(line, widths, color, 5, normal=normal, aspect=.53)
+
+    def face(self):
+        s = self.station
+        self.joint("artisanHead", (0, 1.855, 0))
+        # Weld the six patches of a 4 x 3 x 2 cuboid (52 quads, 1664 tris
+        # after two subdivisions). Project onto the cranium before sculpting.
+        points, quads = {}, []
+        dims = (4, 3, 2)
+        for k in range(3):
+            u, v = (k+1)%3, (k+2)%3
             for side in (-1, 1):
-                builder.chamfer_box(base + Vector((x + side * .16, y + .30, z + .80)), (.075, .153, .183), "detail_iron", "metal", bevel=.013)
+                for i in range(dims[u]):
+                    for j in range(dims[v]):
+                        face = []
+                        for a, b in ((0, 0), (1, 0), (1, 1), (0, 1)):
+                            xyz = [side]*3
+                            xyz[u], xyz[v] = 2*(i+a)/dims[u]-1, 2*(j+b)/dims[v]-1
+                            face.append(points.setdefault(tuple(xyz), len(points)))
+                        quads.append(face[::side])
+        width = .276 if s == 8 else .263 if s in (4, 5) else .251
+        eye = .097 if s in (2, 6) else .103
+        blush = pigment(0xFF7066)
+        def gauss(x, y, rx, ry):
+            return math.exp(-.5*((x/rx)**2+(y/ry)**2))
+        def sculpt(p):
+            p.normalize()
+            x = width*p.x*(1-.20*max(0, -p.y)**2)
+            y = .285*p.y
+            z = .243*p.z
+            if z > 0:
+                z += min(1, z/.125)*(
+                    .023*gauss(abs(x)-.13, y+.076, .063, .05)
+                    - .018*gauss(abs(x)-eye, y, .046, .035)
+                    + .016*gauss(x, y-.005, .027, .079)
+                    + (.059 if s in (4, 8) else .041)*gauss(x, y+.048, .031, .032))
+            return Vector((x, 2.165+y, z))
+        def complexion(p, rgb):
+            # Pigment follows the head, even after the smith settles into stance.
+            depth = p.z - self.groups["artisanHead"][0].z
+            if depth < -.045 and p.y > 2.085:
+                return pigment(self.hair)
+            return rgb.lerp(blush, .53*gauss(abs(p.x)-.135, p.y-2.087, .05, .041)) if depth > .09 else rgb
+        face = self.mesh(list(points), quads, self.skin, sub=2, warp=sculpt, tint=complexion)
+        surface = BVHTree.FromPolygons([v.co for v in face.vertices], [tuple(f.vertices) for f in face.polygons])
+        def front(x, y, offset):
+            hit = surface.ray_cast((x, y, .45), (0, 0, -1))[0]
+            return (x, y, hit.z+offset)
+        iris = {2:0x469EBB, 3:0x9E604D, 4:0xD9893C, 5:0x428A87, 6:0x4BBFA0, 8:0xF4A34B}[s]
+        for side in (-1, 1):
+            ex = side*eye
+            self.cushion((side*(width-.004), 2.115, -.017), (.046, .07, .041), self.skin)
+            self.cabochon((side*(width+.012), 2.116, .022), .021, .037, 0xB85C50)
+            self.cabochon((side*(width+.009), 2.064, .03), .019, .022, LIGHT_GOLD)
+            # Conform each lens to the actual subdivided socket, including
+            # its slope near the temples. The limbus is darker than the iris.
+            def lens(cx, cy, rx, ry, depth, color, rise, n=12, **kw):
+                verts = [front(cx, cy, depth+rise)]
+                for i in range(n):
+                    a = i*TAU/n
+                    verts.append(front(cx+rx*math.cos(a), cy+ry*math.sin(a), depth))
+                self.mesh(verts, [(0, 1+i, 1+(i+1)%n) for i in range(n)], color, **kw)
+            ey = 2.161
+            ry = .037 if s in (5, 8) else .043
+            cx = ex-side*.005
+            lens(ex, ey, .053, ry, .0045, 0xFFFBF0, .009, 20)
+            lens(cx, ey, .033, ry*.89, .016, INK, .001, 16)
+            def gradient(p, rgb):
+                return rgb.lerp(pigment(INK), max(0, min(1, .45+(p.y-ey)*16)))
+            lens(cx, ey, .029, ry*.80, .019, iris, -.001, 16, tint=gradient)
+            lens(cx, ey+.004, .021, ry*.62, .022, 0x20192D, .003, 16)
+            for dx, dy, r in ((-.010, .016, .011), (.013, -.009, .005)):
+                lens(cx+dx, ey+dy, r, r, .028, 0xFFFFFF, .002, 10, batch="glint")
+            for sign, paint, w in ((1, 0x261822, .006), (-1, 0xAA5551, .0028)):
+                arc = [front(ex+side*.055*math.cos(t*math.pi/10), ey+sign*ry*math.sin(t*math.pi/10), .011) for t in range(11)]
+                self.braid(arc, [w*(1.6-.112*i) for i in range(11)], paint)
+            arch = [front(ex+side*.054*i/3, 2.245+.014*(1-(i/3)**2)+(.005*i if s in (4, 8) else -.002*i), .009) for i in range(-3, 4)]
+            self.tube(arch, [.007,.011,.013,.012,.009,.006,.002], self.hair if s != 2 else 0x596187, normal=(0,0,1), aspect=.6)
+            for x, y in ((.129, 2.098), (.152, 2.105), (.145, 2.084)):
+                self.cabochon(front(side*x, y, .002), .0035, .003, 0xBF6957, .0015, 5)
+        self.braid([front(i*.016, 2.023+.0011*i*i+.0009*i, .005) for i in range(-4, 5)],
+                   [.002,.004,.005,.005,.005,.005,.005,.004,.002], 0x792F3A)
+        self.braid([front(i*.012, 2.005+.001*i*i, .004) for i in range(-2, 3)], .003, 0xEC896E)
+
+    def hair_and_hat(self):
+        s, hair, high = self.station, self.hair, self.streak
+        count = {2:18,3:20,4:19,5:21,6:22,8:20}[s]
+        # Stagger the parting, sweeping the fringe to one side. Longer back
+        # locks tuck into the collar; the two temple locks frame the cheeks.
+        for i in range(count):
+            a = (i+.22)*TAU/count
+            x, z = math.sin(a), math.cos(a)
+            sweep = .046*math.sin(i*5.7)
+            tip = 2.006+.030*math.cos(3*i)
+            if z > .51:
+                # The fringe sweeps across the forehead, with a short return
+                # curl at each temple. Keep the roots below the tilted brim.
+                side = -1 if s in (2,5,8) else 1
+                theta = a+side*.20
+                height = 2.279+.026*math.cos(a*4+side)+.011*math.sin(9*a)
+                def bang(t, y, r):
+                    return (r*math.sin(t), y, r*math.cos(t))
+                pts = [bang(a-side*.27,2.381,.173),bang(a-side*.18,2.345,.236),
+                       bang(a,2.321,.275),bang(theta,height+.022,.268),
+                       bang(theta+side*.146,height,.231)]
+                self.strand(pts,.053 if s==5 else .065,high if i%4==1 else hair,(x,0,z),7)
+                continue
+            elif s == 6:
+                tip -= .24 if z > -.25 else .15
+            curl = .055 if s == 3 else .025
+            pts = [(.12*x, 2.434, .121*z), (.258*x-.048*z, 2.364, .269*z+.04*x),
+                   (.299*x+.022*z, max(2.193, tip+.038), .302*z-.018*x),
+                   (.271*x+(sweep+curl)*z, tip+.044, .266*z-(sweep+curl)*x),
+                   (.248*x+(sweep-curl)*z, tip, .243*z-(sweep-curl)*x)]
+            self.strand(pts, .073, high if i%4 == 1 else hair, (x,0,z),6 if s==3 else 5)
+        if s in (4, 8):
+            for d in (-1, 1):
+                if s == 8:
+                    for j in range(5):
+                        x = (.023+j*.042)*d
+                        y = 1.698+j*.047
+                        self.strand([(x*1.19,2.112,.228-.019*j),(x*1.22,1.989,.289-.017*j),
+                                     (x+.045*d,1.92,.259), (x-.034*d,y+.052,.316),(x,y,.26)],
+                                    .061, high if j in (1,4) else hair, (0,0,1))
+                        if j in (0, 2, 4):
+                            self.shell((x-.007*d,y+.064,.275), [(-.015,.042,.046),(.015,.047,.05)], GOLD, 9)
+                            self.cabochon((x-.007*d,y+.064,.326),.012,.014,LIGHT_GOLD,.003,4)
+                for k in range(3):
+                    self.strand([(.006*d,2.077,.257),(.06*d,2.087-k*.017,.30),
+                                 (.124*d,2.006-k*.012,.256),(.20*d,2.055-k*.014,.209),
+                                 (.178*d,2.124-k*.022,.193)], .033, high if k==1 else hair, (0,0,1), 8)
+        if s == 4:
+            self.cushion((0,2.336,0),(.259,.149,.249),hair,sub=2)
+            self.shell((0,2.346,0), [(-.035,.301,.298),(.035,.28,.285)], LEATHER, 18)
+            self.tube([(-.24,2.326,.19),(-.101,2.341,.308),(.14,2.341,.302),(.235,2.323,.18)], .014, GOLD)
+            self.joint("artisanLoupe", (-.097,2.341,.309))
+            for i in range(3):
+                x, y, z = -.097+i*.063, 2.316+i*.028, .395-i*.029
+                self.tube([(-.097,2.341,.309),(x,y+.05,z)], .01, COPPER)
+                self.loop((x,y,z), .072-i*.009, .072-i*.009, .009, LIGHT_GOLD)
+                self.cabochon((x,y,z), .062-i*.009, .062-i*.009, 0x90F9F6, .012, 14, batch="glass")
+            return
+        tilt = {2:.167,3:-.08,5:-.045,6:-.10,8:.08}[s]
+        frame = xform_matrix((0,2.346,0), (0,0,tilt))
+        def hat(rows, c):
+            self.shell((0,2.346,0), rows, c, 12, sub=1, rot=(0,0,tilt))
+        def on(x,y,z):
+            return frame @ Vector((x,y,z))
+        if s == 2:
+            hat([(-.012,.285,.29),(.083,.405,.352),(.177,.346,.28,-.032),(.216,.102,.106,-.087)],self.coat)
+            self.cushion(on(-.03,.212,-.086),(.049,.045,.048), GOLD)
+        elif s == 3:
+            hat([(0,.28,.28),(.087,.303,.296),(.145,.327,.316)], self.coat)
+            self.cushion(on(0,.151,0),(.347,.032,.349), 0x492441, edge=.78, rot=(0,.49,tilt))
+            self.tube([on(0,.183,0),on(.33,.182,.111),on(.338,.018,.116)],.009,GOLD)
+            for i in range(5):
+                self.tube([on(.338,.025,.116),on(.338+i*.012-.024,-.069,.12)], [.008,.01],LIGHT_GOLD)
+        elif s == 5:
+            hat([(-.028,.284,.282),(.082,.365,.345,.018),(.17,.32,.31,.031),(.183,.175,.16)], IVORY)
+            hat([(-.036,.277,.389,.052),(-.009,.296,.405,.052)], INK)
+        elif s == 6:
+            hat([(0,.31,.312),(.08,.27,.283),(.17,.157,.197,-.05),(.341,.051,.078,-.146),(.413,.013,.024,-.256)], self.coat)
+            for d in (-1,1):
+                self.tube([on(.26*d,0,.15),on(.156*d,.13,.162),on(0,.308,-.018),on(0,.405,-.239)], [.016,.024,.017,.004],MINT)
+        else:
+            hat([(-.017,.306,.307),(.093,.34,.318,-.025),(.181,.257,.208,-.048),(.209,.098,.087,-.086)],LEATHER)
+        self.shell((0,2.346,0),[(-.013,.32,.326),(.052,.317,.324)], self.trim if s!=8 else INK, 22, rot=(0,0,tilt))
+        if s == 8:
+            for d in (-1,1):
+                pt = on(.117*d,.063,.317)
+                self.loop(pt,.098,.078,.019,COPPER,steps=16,sides=7)
+                self.cabochon(pt,.095,.075,0x284658,.02,16)
+                self.cabochon(pt+Vector((-.023,.021,.02)),.032,.013,0xA7E3F1)
+            self.tube([on(-.035,.063,.317),on(0,.075,.348),on(.035,.063,.317)],.018,GOLD)
+        else:
+            self.cabochon(on(0,.057,.343),.065,.068,GOLD,.014,12)
+            self.cabochon(on(0,.057,.359),.052,.055,INK,.006,12)
+            if s == 5:
+                self.loop(on(0,.083,.375),.013,.013,.004,LIGHT_GOLD,steps=9)
+                self.braid([on(0,.066,.375),on(0,.008,.375)],.006,LIGHT_GOLD)
+                self.braid([on(-.039,.037,.375),on(-.026,.015,.375),on(0,.007,.375),on(.026,.015,.375),on(.039,.037,.375)],.005,LIGHT_GOLD)
+            else:
+                self.cabochon(on(0,.057,.37),.026,.046,MINT if s==6 else LIGHT_GOLD,.014,4)
+        for i in range(25):
+            a = (i-12)*.115
+            if s == 8 and abs(a)<.74:
+                continue
+            self.cabochon(on(.316*math.sin(a),.022,.326*math.cos(a)),.011,.007,LIGHT_GOLD,.004,5,(0,a,tilt))
+
+    def tailor(self):
+        self.group = self.body
+        s, w, coat, trim = self.station, self.width, self.coat, self.trim
+        work = s in (4, 8)
+        hem = {2:.365,3:.255,4:.87,5:.535,6:.464,8:.87}[s]
+        skirt = (.353 if work else .484)*w
+        # Cut seven continuous folds in the flared coat, including its hem.
+        def pleat(p):
+            f = max(0, (1.12-p.y)/(1.12-hem))
+            a = math.atan2(p.x/w, p.z)
+            return Vector((p.x*(1+.058*f*math.cos(7*a)),p.y+.023*f*math.sin(7*a),p.z*(1+.062*f*math.cos(7*a))))
+        rows = [(hem,skirt,.32 if not work else .235),(1.04,.319*w,.242),
+                (1.496,.401*w,.265),(1.71,.432*w,.228),(1.79,.224*w,.162)]
+        self.shell((0,0,0),rows,coat,10,sub=2,warp=pleat,caps=False)
+        self.shell((0,1.827,0),[(-.116,.149,.13),(.072,.103,.1),(.149,.124,.113)], self.skin)
+        self.shell((0,1.757,0),[(-.064,.257,.216),(.027,.245,.21),(.101,.204,.182)], trim,14,sub=1 if s in (2,3,4,5) else 0)
+        if not work:
+            for j in range(7):
+                a = (j-3)*TAU/7
+                path = [(.47*w*math.sin(a),hem+.012,.309*math.cos(a)),
+                        (.435*w*math.sin(a+.05),hem+.19,.294*math.cos(a+.05)),
+                        (.335*w*math.sin(a),1.11,.238*math.cos(a))]
+                self.tube(path, [.027,.043,.009], trim, 7, normal=(math.sin(a),0,math.cos(a)),aspect=.48)
+        for d in (-1,1):
+            x = d*.168*w
+            self.shell((x,0,0),[(.17,.117,.135),(.56,.145,.145),(.97,.153,.175)], INK,10,sub=1 if s in (4,5) else 0)
+            self.shell((x,0,.067),[(.028,.145,.239),(.114,.158,.259),(.17,.139,.232),
+                                   (.243,.117,.138,-.057)], LEATHER,10,sub=1,edge=.42)
+            self.shell((x,0,.068),[(0,.144,.231),(.026,.155,.251),(.065,.153,.248)],INK,14)
+            h = .491 if s==5 else .329
+            self.shell((x,0,0),[(.144,.128,.148),(.208,.123,.152),(h,.14,.156)],LEATHER,12)
+            self.shell((x,h,0),[(-.067,.153,.171),(.016,.163,.174)],COPPER if s==5 else INK)
+            for j in range(7):
+                a = (j-3)*.346
+                self.cabochon((x+.157*math.sin(a),h-.034,.174*math.cos(a)),.012,.009,GOLD,.004,6,(0,a,0))
+            for j in range(3):
+                self.braid([(x-.068,.143+j*.026,.259-j*.032),(x,.157+j*.026,.284-j*.031),
+                            (x+.068,.143+j*.026,.259-j*.032)],.007,COPPER)
+        if work:
+            self.apron()
+        else:
+            for d in (-1,1):
+                # Sewn lapel with a raised ridge and turned-back edge.
+                rows = [(.294*d*w,.139*d,1.751,.188),(.246*d,.068*d,1.627,.272),
+                        (.164*d,.052*d,1.46,.278),(.076*d,-.09 if s==6 and d==1 else .022*d,1.321,.271)]
+                verts, faces = [], []
+                for k,(x0,x1,y,z) in enumerate(rows):
+                    verts.extend(((x0,y,z),(x0*.58+x1*.42,y-.003,z+.033),(x1,y-.014,z+.007)))
+                    if k:
+                        faces.extend(((k*3-3,k*3,k*3+1,k*3-2),(k*3-2,k*3+1,k*3+2,k*3-1)))
+                self.mesh(verts,faces,IVORY if s==5 else trim,sub=1)
+                self.braid([Vector(p)+Vector((-.015*d,0,.012)) for p in verts[::3]], .008,GOLD)
+            if s in (3,6):
+                # Open velvet mantles wrap around the back and shoulders.
+                for j in range(2):
+                    verts, faces = [], []
+                    for row in range(4):
+                        t = row/3
+                        for k in range(21):
+                            a = .84+(TAU-1.68)*k/20
+                            r = (.466-j*.028)*w*(1-.56*t)
+                            y = 1.555+j*.079+.205*t+.023*math.cos(7*a)*(1-t)
+                            verts.append((r*math.sin(a),y,(.286-.12*t)*math.cos(a)))
+                            n = len(verts)-1
+                            if k and row: faces.append((n-22,n-21,n,n-1))
+                    self.mesh(verts,faces,trim if j else coat)
+                    band = verts[:21]+[v+Vector((0,.021,.002)) for v in map(Vector,verts[:21])]
+                    self.mesh(band,[(i,i+1,i+22,i+21) for i in range(20)],GOLD if j else trim)
+            if s == 5:
+                for d in (-1,1):
+                    for j in range(5):
+                        y = 1.57-.106*j
+                        self.cabochon((d*.133,y,.242-.003*j),.031,.031,COPPER,.015,12)
+                        self.cabochon((d*.133,y,.255-.003*j),.021,.02,LIGHT_GOLD,.009,9)
+            else:
+                for i in range(5):
+                    self.cabochon((0,1.58-.092*i,.265-.005*i),.023,.023,LIGHT_GOLD,.012,9)
+            if s == 3:
+                for i in range(3):
+                    x = -.249+i*.053
+                    y = .971-i*.025
+                    self.loop((x,y,.235),.034,.036,.007,GOLD)
+                    self.tube([(x,y-.029,.236),(x,y-.143,.249)],.01,LIGHT_GOLD)
+                    for j in range(2):
+                        self.braid([(x,y-.134+j*.026,.249),(x+.035,y-.134+j*.026,.249)],.008,GOLD)
+            if s == 6:
+                for i in range(6):
+                    a = (i-2.5)*.315
+                    x,y,z = .365*math.sin(a), .99+.05*math.sin(a), .269*math.cos(a)+.034
+                    self.braid([(x,1.116,z-.035),(x,y,z)],.024,LEATHER)
+                    self.cushion((x,y-.061,z),(.052,.06,.053),0x8CE3FF,batch="glass")
+                    self.shell((x,y,z),[(-.026,.023,.024),(.022,.022,.022)],GOLD,7)
+                    self.shell((x,y+.024,z),[(0,.016,.016),(.019,.02,.019)],LEATHER,7)
+                    for d in (-1,1):
+                        self.cabochon((x+d*.013,y-.059,z+.013),.017,.04,MINT if i%2 else 0xFFA9DD,.019,4,(0,0,-d*.28),batch="ember")
+        self.shell((0,1.109,0),[(-.064,.353*w,.265),(.056,.35*w,.267)], LEATHER,18,
+                   rot=(0,0,.12 if s==6 else -.038))
+        self.cushion((0,1.11,.272),(.094,.066,.021),GOLD,edge=.72,rot=(0,0,.79 if s==6 else 0))
+        self.cabochon((0,1.11,.296),.057,.044,INK,.008,6)
+        self.cabochon((0,1.11,.305),.028,.033,MINT if s==6 else LIGHT_GOLD,.011,4)
+        for j in range(-10,11):
+            if abs(j)<3: continue
+            a = j*.138
+            x = .356*w*math.sin(a)
+            self.cabochon((x,1.112+x*(.12 if s==6 else -.038),.268*math.cos(a)),.013,.012,GOLD,.006,7,(0,a,0))
+        self.cape(hem)
+
+    def apron(self):
+        smith = self.station==8
+        w = self.width
+        leather = 0x603035 if smith else 0x9F4B31
+        # A shaped bib continues into the split leather skirt.
+        rows = [(.569,.319,.235),(.795,.323,.285),(1.116,.30,.293),(1.392,.261,.283),(1.601,.194,.276)]
+        verts, faces = [], []
+        for j,(y,r,z) in enumerate(rows):
+            for i in range(-3,4):
+                verts.append((w*r*i/3,y+.018*math.sin(1.3*i),z-.011*i*i))
+                k = len(verts)-1
+                if j and i>-3: faces.append((k-8,k-7,k,k-1))
+        self.mesh(verts,faces,leather,sub=1)
+        for d in (-1,1):
+            self.braid([(.211*d*w,1.758,.149),(.221*d*w,1.622,.219),(.149*d*w,1.45,.277)],.039,LEATHER)
+            self.braid([(d*r*w,y,z-.091) for y,r,z in rows],.011,COPPER)
+            for i in range(13):
+                t=i/12
+                self.cabochon((d*w*(.292-.104*t*t),.611+.955*t,.191+.022*math.sin(t*3)),
+                              .016 if smith else .011,.015,GOLD,.009,7)
+            x = .145*d*w
+            self.cushion((x,.892,.287),(.129,.116,.028),LEATHER,edge=.75)
+            self.braid([(x-.126,.956,.322),(x,.926,.326),(x+.126,.956,.322)], .013,COPPER)
+            self.cabochon((x,.912,.325),.018,.019,GOLD)
+            for i in range(3):
+                self.tube([(x+.05*(i-1),.952,.308),(x+.066*(i-1),1.039+.019*(i%2),.32)],.014,GOLD if i%2 else INK)
+        if smith:
+            self.loop((.391,.994,.215),.071,.091,.013)
+            for d in (-1,1):
+                self.tube([(.39+d*.026,1.04,.223),(.39,.854,.244),(.39-d*.051,.602,.251)],.014,INK)
+
+    def cape(self, hem):
+        s, w = self.station, self.width
+        silk = {2:0xC64B50,3:0xF4C279,4:0xD56A39,5:0xCD4842,6:0x8B51A0,8:0xDA773A}[s]
+        self.joint("artisanCape",(0,1.816,0))
+        if s in (2,3,6):
+            verts, faces = [], []
+            for row in range(5):
+                t = row/4
+                for i in range(25):
+                    a = (i-12)*.188
+                    r = .295+.303*t+.046*math.cos(7*a)*t
+                    verts.append((w*r*math.sin(a),1.803-(1.813-hem)*t+.045*t*math.cos(a*7),
+                                  -(.179+.228*t+.038*t*math.cos(7*a))*math.cos(a)-.064*t))
+                    k = len(verts)-1
+                    if row and i: faces.append((k-26,k-25,k,k-1))
+            self.mesh(verts,faces,self.coat)
+            for end in (0,24):
+                self.tube(verts[end::25],.012,LIGHT_GOLD)
+            self.tube(verts[-25:],.012,GOLD,5)
+        self.shell((0,1.819,0),[(-.109,.242,.214),(-.037,.267,.257),
+                                (.03,.224,.222),(.084,.171,.16)],silk,14,rot=(0,0,-.105))
+        self.shell((0,1.831,0),[(-.053,.23,.239),(-.011,.243,.236),
+                                (.055,.186,.193)],silk,16,rot=(0,0,.135))
+        self.cushion((-.173,1.785,.165),(.096,.079,.085),silk)
+        self.cabochon((-.174,1.787,.251),.046,.045,GOLD,.014,12)
+        self.cabochon((-.174,1.787,.268),.028,.033,INK if s in (3,4) else MINT,.009,6)
+        if s in (3,4,8):
+            # The keeper's pleated parchment jabot and the workmen's short
+            # knotted neckerchiefs fall over the bib, clear of their tools.
+            for d in (-1,1):
+                end = .22 if s==3 else .128
+                self.braid([(-.162,1.778,.217),(-.113+d*.05,1.682,.275),
+                            (-.094+d*.067,1.604,.301),(-.077+d*.085,1.537-end,.312)],
+                           [.023,.059,.054,.021],silk)
+                for j in range(9):
+                    y = 1.62-j*(.064+end)/9
+                    x = -.094+d*.067+(.017+d*.018)*j/9
+                    self.braid([(x-.024,y,.317),(x,y-.007,.319),(x+.022,y,.32)],.003,
+                               IVORY if s==3 else GOLD)
+            return
+        for i in range(2):
+            reach = (1.07-i*.195) if s in (2,5) else (.65 if not i else .54)
+            def tail(t):
+                return Vector((-.155-reach*t,1.806-(.128+i*.176)*t+.092*math.sin(7*t+i)*t,.128-.34*t))
+            pts = [tail(j/10) for j in range(11)]
+            self.braid(pts,[.053+.024*math.sin(j*.83) for j in range(11)],silk)
+            for j in range(10):
+                a,b = j*.092+.06,j*.092+.114
+                self.braid([tail(a)+Vector((0,0,.007)),tail(b)+Vector((0,0,.007))],.006,LIGHT_GOLD)
+
+    def arms(self):
+        s, w = self.station, self.width
+        # +X is the character's left. Elbow and shoulder joints are inside
+        # concentric caps, so neither rotation ever exposes a cut sleeve end.
+        grips = {
+            2: ((-.602,1.878,.244),(.504,1.438,.483)),
+            3: ((-.368,1.522,.472),(.27,1.351,.474)),
+            4: ((-.338,1.355,.501),(.315,1.467,.483)),
+            5: ((-.469,1.425,.426),(.377,1.413,.501)),
+            6: ((-.604,1.812,.238),(.536,1.399,.454)),
+            8: ((-.425,1.531,.565),(.442,1.4,.488)),
+        }
+        for d, xyz in zip((-1, 1), grips[s]):
+            palm = Vector(xyz)
+            free = d<0 and s in (2,6)
+            shoulder = Vector((d*(.378*w-.025),1.638,.001))
+            elbow = Vector((d*.497*w,1.42 if free else 1.286,.126))
+            axis = (elbow-shoulder).normalized()
+            arm = (palm-elbow).normalized()
+            wrist = palm-arm*.091
+            radius = .148*w
+            sleeve = IVORY if s in (4,8) else self.coat
+            self.group = self.body
+            self.sockets.append(self.cushion(shoulder-axis*.025,(radius*.97,)*3,sleeve))
+            self.joint("artisanArm" if d>0 else "artisanArmR", shoulder)
+            self.cushion(shoulder,(radius,)*3,sleeve,sub=2)
+            self.tube([shoulder,shoulder.lerp(elbow,.31),elbow-axis*.055,elbow+axis*.018],
+                      [radius*.92,radius*1.035,.128*w,.107*w],sleeve,12,caps=False)
+            self.cushion(elbow-axis*.018,(.105*w,)*3,sleeve)
+            if s==5:
+                self.cushion(shoulder+Vector((d*.008,radius*.91,0)),(.163,.037,.14),GOLD,edge=.58)
+            for i in range(9):
+                a = (i-4)*.284
+                self.cabochon(shoulder+Vector((radius*math.sin(a),.017,radius*math.cos(a))),
+                              .009,.014,LIGHT_GOLD,.005,6,(0,a,0))
+            self.joint("artisanForeL" if d>0 else "artisanForeR",elbow)
+            rolled = s in (4,8)
+            if rolled:
+                self.cushion(elbow,(.124*w,)*3,sleeve)
+                self.tube([elbow,elbow.lerp(wrist,.35),wrist,palm-arm*.043],
+                          [.108*w,.124*w,.078*w,.067*w],self.skin,12)
+            else:
+                # Continue the forearm into a hemisphere sharing its equator
+                # and normals with the sleeve. The pole rounds off the elbow.
+                r = .124*w
+                self.tube([palm-arm*.043,wrist,elbow.lerp(wrist,.35),elbow,
+                           elbow-arm*(r*.5),elbow-arm*(r*.866),elbow-arm*r],
+                          [.067*w,.078*w,r,r,r*.866,r*.5,0],sleeve,13)
+            if rolled:
+                self.tube([elbow-arm*.014,elbow+arm*.051,elbow+arm*.085],[.119*w,.149*w,.131*w],IVORY,12)
+            cuff = LEATHER if rolled else self.trim
+            self.tube([wrist-arm*.099,wrist+arm*.011],[.106*w,.094*w],cuff,12)
+            radial = arm.cross(Vector((1,0,0))).normalized()
+            tangent = radial.cross(arm)
+            for j in range(12):
+                a = TAU*j/12
+                offset = (math.cos(a)*radial+math.sin(a)*tangent)*.102*w
+                self.cabochon(wrist-arm*.037+offset,.013,.012,LIGHT_GOLD,.007,6,
+                              offset.to_track_quat('Z','Y').to_euler())
+            self.hand(palm,d,free)
+            self.instrument(palm,d)
+
+    def hand(self, c, d, free):
+        skin = self.skin
+        self.cushion(c,(.081,.092,.054),skin)
+        self.cushion(c+Vector((-.047*d,.007,.029)),(.039,.057,.035),skin)
+        for i in range(5):
+            if i==4:
+                pts = [(-.051*d,.003,.011),(-.084*d,.036,.052),(-.069*d,.077,.081),(-.029*d,.087,.079)]
+                if free:
+                    pts = [(-.046*d,0,.009),(-.091*d,.018,.044),(-.118*d,.043,.072),(-.128*d,.072,.079)]
+            elif free:
+                x = (i-1.5)*.036*d
+                h = (.136,.153,.144,.108)[i]
+                pts = [(x,.045,.007),(x*1.15,.047+h*.48,.024),(x*1.29,.049+h*.82,.05),(x*1.35,.05+h,.074)]
+            else:
+                y = .057-i*.035
+                length = (1,1.08,1,.88)[i]
+                pts = [(.053*d,y,.009),(.069*d,y,.061),(.023*d,y-.004,.108*length),(-.021*d,y-.011,.096*length)]
+            path = [c+Vector(p) for p in pts]
+            self.tube(path,[.025,.024,.022,.014],skin,4,sub=1)
+            if free:
+                self.cabochon(path[-1]+Vector((0,0,.011)),.009,.012,0xFFCFBA,.004,6)
+
+    def instrument(self, palm, side):
+        s = self.station
+        left = side>0
+        def pt(x=0,y=0,z=0):
+            return palm+Vector((x,y,z+.061))
+        if s==2 and left:
+            self.tube([pt(0,-.134),pt(0,.155)],.031,COPPER,10)
+            self.shell(pt(0,.115),[(-.022,.081,.063),(.024,.067,.061)],GOLD)
+            self.joint("artisanOrrery",pt(0,.36))
+            center = pt(0,.36)
+            for i, angle in enumerate((0,1.12,2.06)):
+                r = .204-.027*i
+                self.loop(center,r,r,.012,LIGHT_GOLD if i!=1 else COPPER,rot=(i*.41,angle,.34),steps=20,sides=5)
+            self.cushion(center,(.059,)*3,0xFFD474,batch="ember")
+            self.tube([pt(-.064,.142),pt(.064,.575)],.01,GOLD)
+            for j in range(24):
+                a = TAU*j/24
+                self.cabochon(pt(.204*math.cos(a),.36+.204*math.sin(a),.011),.009,.014 if j%3 else .023,GOLD,.006,5,(0,0,a-1.571))
+        elif s==3:
+            if left:
+                self.book(pt(-.066,.118,.047))
+            else:
+                self.tube([pt(.051,-.13),pt(),pt(-.092,.29),pt(-.19,.522)],[.002,.013,.011,.003],GOLD)
+                self.braid([pt(-.048,.162),pt(-.081,.252),pt(-.154,.418),pt(-.195,.54)],[.006,.048,.057,.001],IVORY)
+                for j in range(13):
+                    t = j/13
+                    self.braid([pt(-.071-.107*t,.221+.263*t,.012),pt(-.135-.075*t,.261+.261*t,.013)],.004,GOLD)
+        elif s==4:
+            if left:
+                center = pt(0,.144,.051)
+                self.cabochon(center,.154,.154,INK,.012,24)
+                self.loop(center,.154,.154,.016,LIGHT_GOLD,steps=20)
+                for x,y,r in ((-.035,.179,.075),(.054,.087,.045)):
+                    self.loop(pt(x,y,.074),r,r,.009,COPPER,steps=14)
+                    for j in range(14):
+                        a = j*TAU/14
+                        self.braid([pt(x+r*.85*math.sin(a),y+r*.85*math.cos(a),.075),
+                                    pt(x+r*1.27*math.sin(a),y+r*1.27*math.cos(a),.075)],.008,LIGHT_GOLD)
+                    for j in range(5):
+                        a = j*TAU/5
+                        self.braid([pt(x,y,.08),pt(x+r*math.sin(a),y+r*math.cos(a),.08)],.006,GOLD)
+                    self.cabochon(pt(x,y,.089),.021,.021,MINT)
+            else:
+                self.cushion(pt(0,.131),(.027,.27,.019),LIGHT_GOLD,edge=.76)
+                for y,d in ((.378,-1),(.217,1)):
+                    self.braid([pt(-.06,y,.024),pt(.104,y,.024),pt(.161,y+.025*d,.024)],[.011,.021,.003],GOLD)
+                    self.cabochon(pt(0,y,.031),.029,.028,COPPER)
+                for j in range(17):
+                    self.braid([pt(-.023,.104+j*.016,.023),pt(.004 if j%4 else .02,.104+j*.016,.023)],.002,INK)
+        elif s==5:
+            if left:
+                c = pt(0,.317)
+                arc = [pt(.247*math.sin(i*.077),.317-.247*math.cos(i*.077)) for i in range(-9,10)]
+                self.tube(arc,.021,GOLD)
+                for i in (0,7,18):
+                    self.tube([arc[i],c],.014,LIGHT_GOLD)
+                for j,p in enumerate(arc):
+                    self.braid([p+Vector((0,0,.023)),p.lerp(c,.15 if j%3==0 else .065)+Vector((0,0,.023))],.004,INK)
+                self.cabochon(pt(0,.317,.014),.04,.04,GOLD)
+                self.tube([pt(-.17,.251),pt(.16,.268)],[.025,.048],COPPER,10)
+                self.cabochon(pt(.099,.194,.018),.04,.051,MINT)
+            else:
+                self.cushion(pt(-.022,.129,.058),(.143,.197,.023),LEATHER,edge=.72)
+                self.cushion(pt(-.022,.129,.082),(.124,.171,.013),IVORY,edge=.81)
+                for j in range(9):
+                    self.braid([pt(-.116,.252-j*.018,.097),pt(.051-.028*(j%3),.252-j*.018,.097)],.004,INK)
+                self.cabochon(pt(.044,.037,.106),.045,.047,0xB8393A,.016,13)
+                self.cabochon(pt(.044,.037,.123),.019,.025,GOLD,.006,4)
+        elif s==6 and left:
+            self.tube([pt(0,-1.21),pt(0,.563)],.024,COPPER,10)
+            self.tube([pt(0,.408),pt(0,.616)],[.034,.063],GOLD,10)
+            for j in range(3):
+                self.loop(pt(0,.766),.128,.191,.013,LIGHT_GOLD,rot=(.26,j*1.047,.17),steps=16,sides=5)
+            for i in (-1,0,1):
+                self.cabochon(pt(i*.045,.762,.02),.043,.162-abs(i)*.056,MINT if not i else 0xEDA8FC,.058,4,(0,0,-i*.38),batch="ember")
+            for j in range(6):
+                self.tube([pt(0,.117+j*.039),pt(0,.13+j*.039)],.031,LIGHT_GOLD)
+        elif s==8:
+            if left:
+                for d in (-1,1):
+                    self.tube([pt(.057*d,-.032,-.148),pt(0,.016,.177),pt(.071*d,.04,.35),pt(.038*d,.051,.413)],.016,INK)
+                self.cabochon(pt(0,.015,.195),.033,.035,GOLD)
+                self.cushion(pt(0,.071,.434),(.061,.064,.166),0xFF733B,edge=.44,batch="ember")
+                for j in range(5):
+                    self.braid([pt(-.045,.02+j*.02,.606),pt(.045,.02+j*.02,.606)],.004,LIGHT_GOLD,batch="ember")
+            else:
+                self.tube([pt(0,-.133,-.229),pt(0,.248,.516)],.039,LEATHER,10)
+                center = pt(0,.231,.489)
+                self.cushion(center,(.239,.116,.134),0x344461,edge=.47)
+                for d in (-1,1):
+                    self.cushion(center+Vector((d*.203,0,0)),(.048,.129,.144),0x8392A6,edge=.49)
+                    self.braid([pt(.105*d,.156,.631),pt(.053*d,.225,.631),pt(.102*d,.311,.631)],.011,LIGHT_GOLD,batch="ember")
+                self.cabochon(pt(0,.232,.627),.047,.076,0xFFAD4D,.012,4,batch="ember")
+
+    def book(self, c):
+        for d in (-1,1):
+            for i in range(4):
+                path = [c+Vector((d*x,.006,z+i*.008)) for x,z in ((0,0),(.065,.023),(.173,.033),(.238,.009))]
+                self.braid(path,.163-i*.004, LEATHER if not i else (0xE6B978 if i%2==0 else IVORY))
+            for j in range(11):
+                self.braid([c+Vector((d*.041,.119-j*.021,.053)), c+Vector((d*.125,.122-j*.021,.061)),
+                            c+Vector((d*(.201-.026*(j%3)),.119-j*.021,.061))],.003,0x884334)
+        self.braid([c+Vector((0,.165,.029)),c+Vector((0,.062,.028)),c+Vector((0,-.164,.029)),
+                    c+Vector((-.026,-.236,.046))],[.007,.006,.009,.017],0xBC4543)
+        for d in (-1,1):
+            for top in (-1,1):
+                self.braid([c+Vector((.216*d,.154*top,.049)),c+Vector((.228*d,.151*top,.041)),
+                            c+Vector((.228*d,.126*top,.042))],.007,GOLD)
+        self.joint("artisanPage",c+Vector((0,0,.039)))
+        self.braid([c+Vector((x,0,z)) for x,z in ((0,.039),(.08,.083),(.166,.091),(.231,.069))],.147,IVORY)
+        for j in range(8):
+            self.braid([c+Vector((.036,.109-j*.024,.065)),c+Vector((.08,.109-j*.024,.088)),
+                        c+Vector((.166,.109-j*.024,.096)),c+Vector((.207-.016*(j%3),.107-j*.024,.088))],.003,0x9F6444)
+
+    def embroidery(self):
+        """Lay the braid onto the finished garment rather than a nominal cone."""
+        self.group = self.body
+        s, w = self.station, self.width
+        fabric = self.bvh([self.body])
+        def seat(x,y):
+            p = fabric.ray_cast((x,y,.7),(0,0,-1))[0]
+            return p+Vector((0,0,.004))
+        for d in (-1,1):
+            for j in range(12):
+                y = 1.193+j*.035
+                x = d*(.191+.061*j/12)*w
+                self.braid([seat(x,y),seat(x+.009*d,y+.022)],.004, LIGHT_GOLD if j%3==0 else COPPER)
+            # Brass eyelets and lacing in the double welt of each boot.
+            for j in range(14):
+                a = (j-6.5)*.18
+                def welt(t):
+                    return (d*.168*w+.155*math.sin(t),.045,.068+.25*math.cos(t))
+                self.braid([welt(a),welt(a+.113)],.005,GOLD)
+        if s in (4,8):
+            for d in (-1,1):
+                for i in range(12):
+                    x = d*w*(.045+.018*i)
+                    self.braid([seat(x,.82),seat(x+.011*d,.829)],.004,GOLD)
+            for j in range(10):
+                x = -.21+.046*j
+                self.cabochon(seat(x,.628+.029*math.cos(j*.69)),.011,.012,COPPER,.006,6)
+        else:
+            y = {2:.49,3:.431,5:.67,6:.588}[s]
+            for i in range(-12,13):
+                x = i*.026*w
+                h = y+.026*math.cos(13*x)
+                self.cabochon(seat(x,h),.008 if i%3 else .014,.009 if i%3 else .023,LIGHT_GOLD,.005,4)
+                if s in (2,5):
+                    self.braid([seat(x,h-.039),seat(x+.016,h-.038)],.005,GOLD)
+            if s==2:
+                for j in range(3):
+                    arc = [seat(i*.032,.8+.108*math.cos(i*.27+j*1.9)) for i in range(-9,10)]
+                    self.braid(arc,.005,GOLD)
+                    for p in arc[1::3]:
+                        self.cabochon(p+Vector((0,0,.005)),.012,.018,LIGHT_GOLD,.007,4)
+            if s == 3:
+                for i in range(10):
+                    a = i*.48
+                    self.braid([seat(-.083,.926-i*.034),seat(-.053,.916-i*.034+.006*math.sin(a))],.005,IVORY)
+
+    def bvh(self, names):
+        points, triangles = [], []
+        for name in names:
+            for mesh, _, batch, *_ in self.groups[name][1]:
+                if batch != "cloth":
+                    continue
+                start = len(points)
+                points.extend(v.co.copy() for v in mesh.vertices)
+                triangles.extend(tuple(start+i for i in tri.vertices) for tri in mesh.loop_triangles)
+        return BVHTree.FromPolygons(points, triangles, all_triangles=True)
+
+    def smith_stance(self):
+        # Keep the planted feet on their stone plinth, hips back from the
+        # pointed anvil horn and shoulders leaning forward into the stroke.
+        def offset(y):
+            def ease(a,b):
+                t = min(1,max(0,(y-a)/(b-a)))
+                return t*t*(3-2*t)
+            return -.36*ease(.28,1.10) + .10*ease(1.40,1.76)
+        shoulder_shift = offset(self.groups["artisanArm"][0].y)
+        for name,(pivot,parts) in self.groups.items():
+            dz = -.26 if name in ("artisanHead","artisanCape") else shoulder_shift
+            if name != self.body:
+                pivot.z += dz
+            for mesh,*_ in parts:
+                if name != self.body or mesh in self.sockets:
+                    mesh.transform(Matrix.Translation((0,0,dz)))
+                else:
+                    for vertex in mesh.vertices:
+                        vertex.co.z += offset(vertex.co.y)
+                mesh.update()
+                mesh.set_sharp_from_angle(angle=math.radians(52.0))
+                mesh.calc_loop_triangles()
+
+    def pack(self, anchor, pad):
+        bvh = self.bvh(self.groups)
+        root = Vector(anchor)
+        baked = {}
+        vert_count = positions = 0
+        for name, (pivot, parts) in self.groups.items():
+            batches = {}
+            for mesh, paint, batch, tint, rigid in parts:
+                # Smooth organic surfaces share Blender's angle-weighted vertex
+                # normal. Retain disjoint 52-degree fans on rigid fittings only.
+                cache = {}
+                def vertex(loop_index):
+                    i = mesh.loops[loop_index].vertex_index
+                    n = mesh.corner_normals[loop_index].vector if rigid else mesh.vertices[i].normal
+                    nq = tuple(round(c*127) for c in n)
+                    key = (i, nq)
+                    if key not in cache:
+                        p = mesh.vertices[i].co
+                        x,y,z = p+root
+                        assert math.hypot(x-pad[0],z-pad[2])>pad[3] or y<=pad[1]+.06, (name,x,y,z)
+                        ao = 1
+                        if batch == "cloth":
+                            # Sample each connected vertex once at garment scale.
+                            origin = p+.002*n
+                            u = n.orthogonal().normalized()
+                            v = n.cross(u)
+                            blocked = 0
+                            for a,b,c in HEMI_RAYS:
+                                dist = bvh.ray_cast(origin,a*u+b*v+c*n,.22)[3]
+                                if dist is not None:
+                                    blocked += (1-dist/.22)**2
+                            ao = max(.58, 1-.54*blocked/len(HEMI_RAYS))
+                        color = tint(p,paint) if tint else paint
+                        rgb = [min(255,max(0,round(k*ao*255))) for k in color]
+                        xyz = [round(q*ARTISAN_SCALE) for q in p-pivot]
+                        cache[key] = struct.pack("<3h3b3B", *xyz, *nq, *rgb)
+                    return cache[key]
+                faces = batches.setdefault(batch, [])
+                start = len(faces)
+                for tri in mesh.loop_triangles:
+                    corners = tuple(vertex(i) for i in tri.loops)
+                    if len({c[:6] for c in corners})==3:
+                        faces.append(corners)
+                assert len(faces)>start, (name, mesh.name)
+                bpy.data.meshes.remove(mesh)
+            batches64, verts, tris = pack_batches(batches, character=True)
+            positions += len({v[:6] for faces in batches.values() for tri in faces for v in tri})
+            vert_count += verts
+            island_pivot = list(root+pivot)
+            if self.station < 6:
+                island_pivot = [round(c,4) for c in island_pivot]
+            baked[name] = (island_pivot, batches64, len(parts), tris)
+        count = sum(a[2] for a in baked.values())
+        triangles = sum(a[3] for a in baked.values())
+        split = vert_count/positions
+        print(f"Artisan {self.station}: {count} parts, {vert_count} verts, {split:.4f}x, {triangles} triangles",flush=True)
+        assert 380 <= count <= 480 and 10200 <= triangles <= 13500 and split < 1.15
+        return baked
+
+
+def build_artisan(anchor, station, pad):
+    npc = Artisan(station)
+    npc.face()
+    npc.hair_and_hat()
+    npc.tailor()
+    npc.embroidery()
+    npc.arms()
+    if station == 8:
+        npc.smith_stance()
+    return npc.pack(anchor, pad)
 
 
 class IslandBuilder:
@@ -1383,7 +2153,7 @@ class IslandBuilder:
         encoded, vert_count, tri_count = pack_batches(batches)
         return encoded, vert_count, tri_count, len(ao_cache)
 
-    def bake_and_cleanup(self):
+    def bake_and_cleanup(self, anchor, station):
         t_b = time.perf_counter()
         deps = bpy.context.evaluated_depsgraph_get()
         static_bvh = self._build_bvh(self.static_parts, deps)
@@ -1416,9 +2186,18 @@ class IslandBuilder:
             },
         }
         stats["props"] = self.detail_stats
-        assert sum(stats["animated"][k]["parts"] for k in ("artisan", "artisanArm")) >= 220
+        # Keep the original environment budget separate from the new articulated figure.
         assert 1400 <= stats["static"]["parts"] <= tot_parts <= 2000, (self.key, stats)
         assert 24000 <= tot_tris <= 48000, (self.key, tot_tris)
+
+        pad = (self.ship_x, .28, self.ship_z, 4.55)
+        for name, (pivot, batches, parts, tris) in build_artisan(anchor, station, pad).items():
+            anim_payload[name] = {"pivot": pivot, "scale": ARTISAN_SCALE, "batches": batches}
+            stats["animated"][name] = mesh_stats(range(parts), batches)
+            tot_parts += parts
+            tot_verts += sum(len(base64.b64decode(b[0]))//12 for b in batches.values())
+            tot_tris += tris
+            a_tris_total += tris
 
         for obj in self._all_objs:
             bpy.data.objects.remove(obj, do_unlink=True)
@@ -1873,8 +2652,7 @@ def build_island_2():
         "pipes": (7.9, 0.22, 1),
         "mooring": (-0.25, 0.22, 11.1),
     })
-    build_artisan(b, (5.6, .28, 4.9), 2, b.anim_scope)
-    return b.bake_and_cleanup()
+    return b.bake_and_cleanup((5.6, .28, 4.9), 2)
 
 
 # ==============================================================================
@@ -2248,8 +3026,7 @@ def build_island_3():
     })
     curator_x, curator_z = 4.8, 8.45
     b.chamfer_box((curator_x, .065, curator_z), (1.34, .11, 1.04), "granite_warm", "stone", bevel=.018)
-    build_artisan(b, (curator_x, .12, curator_z), 3, b.anim_scope)
-    return b.bake_and_cleanup()
+    return b.bake_and_cleanup((curator_x, .12, curator_z), 3)
 
 
 # ==============================================================================
@@ -2631,8 +3408,7 @@ def build_island_4():
         "pipes": (7.9, 0.22, 4.6),
         "mooring": (-0.12, 0.22, 11.1),
     })
-    build_artisan(b, (8.15, 1.6, 1.46), 4, b.anim_scope)
-    return b.bake_and_cleanup()
+    return b.bake_and_cleanup((8.15, 1.6, 1.46), 4)
 
 
 # ==============================================================================
@@ -3076,8 +3852,7 @@ def build_island_5():
         "pipes": (11.65, 0.96, -0.25),
         "mooring": (1.9, 0.96, -2.3),
     })
-    build_artisan(b, (8.75, 1.0, 1.52), 5, b.anim_scope)
-    return b.bake_and_cleanup()
+    return b.bake_and_cleanup((8.75, 1.0, 1.52), 5)
 
 
 # ==============================================================================
@@ -3111,7 +3886,7 @@ def main():
         stream.write("// Generated by tools/gen-islands-2to5-glb.py with Blender. Packed positions, normals, colors and triangles.\n")
         stream.write(f"export const POSITION_SCALE = {POSITION_SCALE};\n")
         stream.write("export const islands2To5 = ")
-        stream.write(json.dumps(payload, separators=(",", ":")))
+        stream.write(mesh_json(payload))
         stream.write(";\n")
         stream.write("for (const k of Object.keys(islands2To5)) { islands2To5[k].staticBatches = islands2To5[k].batches; }\n")
 

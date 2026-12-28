@@ -1,22 +1,26 @@
 """Bake the ship's articulated machinery and navigator in their local joint spaces."""
 import math
-import random
+import sys
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
+import bpy
 from mathutils import Vector
 
 spec = spec_from_file_location("ship_baker", Path(__file__).with_name("gen-gudu-flame-glb.py"))
 baker = module_from_spec(spec)
+sys.dont_write_bytecode = True
 spec.loader.exec_module(baker)
 
 COLORS = {
     "metal": {"brass": 0xD39B4D, "iron": 0x565660, "black": 0x282E39, "copper": 0xBC6848,
               "silver": 0xC6D9DB, "verdigris": 0x427B78, "gold": 0xF5C45B},
     "timber": {"oak": 0x80563E, "walnut": 0x51392F, "maple": 0xBA854F},
-    "leather": {"oxblood": 0x894435, "leather": 0x744C38, "coat": 0x285C6E, "cloth": 0x407688,
-                "scarf": 0xC54836, "linen": 0xE2B978, "canvas": 0xE1C28E, "wine": 0xA04B3B},
-    "organic": {"skin": 0xE4A878, "shade": 0xBD7359, "hair": 0x523329, "white": 0xFFF9E5,
+    "leather": {"oxblood": 0x894435, "leather": 0x744C38, "coat": 0x20385F, "cloth": 0x407688,
+                "scarf": 0xE02D34, "crimson": 0xC9223C, "linen": 0xE2B978, "canvas": 0xE1C28E, "wine": 0xA04B3B},
+    "organic": {"skin": 0xFFD4A8, "shade": 0xC77957, "rose": 0xFF635B, "lip": 0x883F34,
+                "chestnut": 0x894026, "auburn": 0x713421, "honey": 0xFFC457, "trousers": 0x324466,
+                "iris": 0x13273F, "aqua": 0x40CECC, "hair": 0x523329, "white": 0xFFFBF0,
                 "ink": 0x282638, "blue": 0x4C8A95},
     "signal": {"light": 0xFFFFFF, "smokeGlass": 0xA8E9DB, "warmGlass": 0xFFD58D},
 }
@@ -554,153 +558,516 @@ def hydraulic(kind):
         hoop((0, -0.38, 0), 0.995, 0.050, "brass", 8, UPWARD)
 
 
-def navigator_body():
-    rng = random.Random(919)
-    # Foot soles at y=0, clear jacket silhouette, and forward at +Z.
-    for side in (-1, 1):
-        x = side * 0.117
-        ellipsoid((x, 0.082, 0.062), (0.088, 0.077, 0.148), "leather", 12, 6, turn=(0, side * 0.07, 0))
-        plate((x, 0.024, 0.057), (0.163, 0.045, 0.263), "black")
-        ellipsoid((x, 0.26, -0.011), (0.080, 0.185, 0.079), "leather", 10, 6)
-        ellipsoid((x, 0.43, -0.021), (0.090, 0.21, 0.087), "coat", 10, 6)
-        for y in (0.12, 0.198, 0.276):
-            for i in range(7):
-                a = (i / 6 - 0.5) * 2.22
-                chip((x + sin(a) * 0.08, y, 0.071 * cos(a) + 0.016), (0.009, 0.008, 0.009), "brass")
-            tube([(x - 0.035, y - 0.028, 0.079), (x + 0.032, y + 0.024, 0.079)], 0.008, "oxblood", 5)
-        for j in range(5):
-            chip((x + (j - 2) * 0.028, 0.041, 0.183 - abs(j - 2) * 0.012), (0.012, 0.009, 0.008), "brass")
+# Navigator parts share the ship's Y-up, +Z-forward packing, in eight joint spaces.
+def detail(vertices, faces, paint, colors=None):
+    mode = "catchlight" if paint == "light" else "portrait"
+    return baker.register_mesh(vertices, faces, paint, mode, v_colors=colors)
 
-    # Waist, shaped shoulders, skirt panels and double-breasted closure.
-    ellipsoid((0, 0.865, -0.015), (0.216, 0.262, 0.122), "coat", 16, 10)
-    for i, a in enumerate(angles(12)):
-        outer = [(0.23 * cos(a + j * 0.48), 0.37 + 0.027 * cos(a), 0.153 * sin(a + j * 0.48) - 0.019) for j in (0, 1)]
-        inner = [(0.156 * cos(a + j * 0.48), 0.817, 0.104 * sin(a + j * 0.48) - 0.019) for j in (0, 1)]
-        if i not in (2, 3):
-            verts = [*outer, *inner, *(offset(p, (0, 0.017, 0)) for p in (*outer, *inner))]
-            faces = baker.orient_convex_faces(verts, [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6),
-                                                       (0, 2, 6, 4), (1, 5, 7, 3)])
-            baker.register_mesh(verts, faces, "cloth" if i % 3 == 0 else "coat", "leather", False)
-            tube([outer[0], outer[1]], 0.009, "linen", 5)
-            for j in range(6):
-                p = Vector(outer[0]).lerp(Vector(outer[1]), (j + 0.5) / 6)
-                chip(offset(p, (0, 0.014, 0)), (0.009, 0.008, 0.008), "linen", shade=rng.uniform(0.74, 1.17))
-    for side in (-1, 1):
-        plate((side * 0.10, 0.949, 0.098), (0.095, 0.234, 0.052), "cloth", (0, side * 0.19, -side * 0.42))
-        plate((side * 0.128, 0.70, 0.087), (0.104, 0.086, 0.037), "cloth", (0.1, side * 0.10, -side * 0.20))
-        for i in range(8):
-            y = 0.55 + i * 0.060
-            x = side * (0.062 + i * 0.005)
-            z = 0.093 + math.sin(i / 8 * math.pi) * 0.025
-            drum((x, y, z), 0.019, 0.012, "brass", 7, bevel=0.003)
-            chip((x, y, z + 0.010), (0.008, 0.005, 0.003), "black", (0, 0, side * 0.31))
-        for i in range(8):
-            chip((side * (0.16 - i * 0.012), 1.03 - i * 0.021, 0.125 + i * 0.002), (0.009, 0.008, 0.008), "linen")
-    for i in range(14):
-        u = i / 13
-        x, y = 0.172 - u * 0.346, 1.024 - u * 0.41
-        z = 0.111 + sin(u * math.pi) * 0.054
-        plate((x, y, z), (0.046, 0.046, 0.021), "leather", (0, 0, -0.70))
-        for side in (-1, 1):
-            chip((x + side * 0.016, y - side * 0.015, z + 0.014), (0.006, 0.008, 0.004), "linen")
 
-    # Gusseted chart satchel, rolled chart and edge stitching.
-    plate((-0.206, 0.57, 0.035), (0.208, 0.212, 0.122), "leather", (0, 0, -0.14))
-    plate((-0.211, 0.641, 0.103), (0.192, 0.106, 0.051), "oxblood", (0.11, 0, -0.14))
-    plate((-0.207, 0.581, 0.128), (0.047, 0.073, 0.013), "brass", (0, 0, -0.14))
-    plate((-0.207, 0.581, 0.137), (0.028, 0.043, 0.016), "leather", (0, 0, -0.14))
+def smooth_cage(obj, levels=1, target=None):
+    mesh = obj.data
+    mod = obj.modifiers.new("Rounded seams", "SUBSURF")
+    mod.subdivision_type = "CATMULL_CLARK"
+    mod.levels = mod.render_levels = levels
+    if target:
+        collapse = obj.modifiers.new("Retain curved features", "DECIMATE")
+        collapse.ratio = target / (sum(len(f.vertices) for f in mesh.polygons) * 2 * 4 ** (levels - 1))
+    deps = bpy.context.evaluated_depsgraph_get()
+    obj.data = bpy.data.meshes.new_from_object(obj.evaluated_get(deps))
+    obj.modifiers.clear()
+    bpy.data.meshes.remove(mesh)
+    return obj
+
+
+def strip(rows, paint, colors=None):
+    w = len(rows[0])
+    faces = [(j, j + 1, j + w + 1, j + w)
+             for i in range(len(rows) - 1) for j in range(i * w, i * w + w - 1)]
+    return detail([p for row in rows for p in row], faces, paint, colors)
+
+
+def oval_section(p, profile, paint, n=14, turn=(0, 0, 0), caps=True, subdiv=False):
+    """Y-axis lathe with elliptical rings and an optional forward offset per ring."""
+    mesh = baker.profile_mesh([[(rx * sin(a), y, rz * cos(a) + z) for a in angles(n)]
+                               for y, rx, rz, z in profile], paint, "portrait", smooth=True,
+                              matrix=baker.xform_matrix(p, turn), caps=caps)
+    return smooth_cage(mesh) if subdiv else mesh
+
+
+def relief(p, rx, ry, rise, paint, n=10, turn=(0, 0, 0)):
+    # Low domes for snaps, convex glints and enameled pins.
+    matrix = baker.xform_matrix(p, turn)
+    rise = min(rise, 0.39 * min(rx, ry))
+    return detail([matrix @ Vector((rx * cos(a), ry * sin(a), 0)) for a in angles(n)] +
+                  [matrix @ Vector((0, 0, rise))], [(i, (i + 1) % n, n) for i in range(n)], paint)
+
+
+def piping(path, width, paint, turn=0):
+    """Raised woven bands, laid on the surface in the local XY plane."""
+    tangent = Vector((cos(turn), sin(turn), 0)) * width
+    if tangent.cross(Vector(path[-1]) - Vector(path[0])).z < 0:
+        tangent = -tangent
+    return strip([[Vector(p) - tangent, Vector(p) + tangent] for p in path], paint)
+
+
+def embroidery(p, r, turn=(0, 0, 0)):
+    # Compass rose, each point a separate folded leaf of gold thread.
+    matrix = baker.xform_matrix(p, turn)
+    for i, a in enumerate(angles(8)):
+        shape = [(0.12, -0.07, 0), (0.65 if i % 2 else 1, 0, 0.02), (0.12, 0.07, 0), (0.36, 0, 0.045)]
+        pts = [matrix @ Vector(((x * cos(a) - y * sin(a)) * r, (x * sin(a) + y * cos(a)) * r, z * r))
+               for x, y, z in shape]
+        detail(pts, [(0, 1, 3), (3, 1, 2), (0, 3, 2)], "gold" if i % 2 == 0 else "linen")
+
+
+def face_z(x, y):
+    # Local frontal relief. The bridge, cheek, chin and sockets are part of the skull.
+    d = y - 0.204
+    sq = 1 - (x / 0.192) ** 2 - (d / 0.192) ** 2
+    nose = 0.022 * math.exp(-(x / 0.028) ** 2 - ((d + 0.026) / 0.062) ** 2)
+    tip = 0.014 * math.exp(-(x / 0.022) ** 2 - ((d + 0.048) / 0.018) ** 2)
+    orbit = 0.019 * math.exp(-((abs(x) - 0.072) / 0.045) ** 2 - ((d + 0.012) / 0.039) ** 2)
+    cheeks = 0.016 * math.exp(-((abs(x) - 0.092) / 0.062) ** 2 - ((d + 0.063) / 0.049) ** 2)
+    return 0.014 + 0.166 * math.sqrt(max(0, sq)) + nose + tip + cheeks - orbit
+
+
+def skull():
+    rings = []
+    for i in range(12):
+        b = -HALF_PI + math.pi * (i + 0.5) / 12
+        y = 0.204 + 0.192 * sin(b)
+        row = []
+        for a in angles(16):
+            x = 0.192 * cos(b) * sin(a)
+            z = face_z(x, y) if cos(a) > 0 else 0.014 + 0.177 * cos(b) * cos(a)
+            row.append((x, y, z))
+        rings.append(row)
+    obj = smooth_cage(baker.profile_mesh(rings, "skin", "portrait", smooth=True),
+                      2, 680 if COMPACT else 1710)
+    colors = []
+    for vert in obj.data.vertices:
+        x, y, z = vert.co
+        d = y - 0.204
+        # Restore the fine nose and orbit contours after retopology.
+        if z > 0.055:
+            vert.co.z = z + (face_z(x, y) - z) * min(1.0, (z - 0.055) / 0.03)
+        vert.co.x *= 1 - 0.14 * max(0, -d / 0.192) ** 3
+        blush = 0.42 * math.exp(-((abs(x) - 0.104) ** 2 + (y - 0.137) ** 2) / (2 * 0.045 ** 2))
+        colors.append(baker.lerp_rgb(baker.LINEAR_PALETTE["skin"], baker.LINEAR_PALETTE["rose"],
+                                     blush if z > 0.04 else 0))
+    baker.parts[-1] = (*baker.parts[-1][:4], colors)
+
+
+def star_eye(side):
+    # Conformal domes keep iris, lashes and lower lid embedded as the cheek curves away.
+    def lens(dx, dy, h=0):
+        x, y = 0.071 * side + dx, 0.187 + dy
+        z = face_z(x, y) + 0.006 + 0.019 * max(0, 1 - (dx / 0.047) ** 2 - (dy / 0.042) ** 2)
+        return x, y, z + h
+
+    n = 10 if COMPACT else 16
+    for paint, rx, ry, h in (("white", 0.047, 0.041, 0), ("iris", 0.029, 0.033, 0.0035),
+                              ("ink", 0.020, 0.024, 0.006)):
+        verts, colors, faces = [], [], []
+        for scale in (1, 0.52):
+            for a in angles(n):
+                y = scale * sin(a)
+                verts.append(lens(rx * scale * cos(a) + (0 if paint == "white" else 0.004),
+                                  ry * y, h))
+                colors.append(baker.lerp_rgb(baker.LINEAR_PALETTE[paint], baker.LINEAR_PALETTE["aqua"],
+                                             (1 - y) * 0.43 if paint == "iris" else 0))
+        for i in range(n):
+            k = (i + 1) % n
+            faces += [(i, k, n + k, n + i), (n + i, n + k, 2 * n)]
+        verts.append(lens(0, 0, h))
+        colors.append(baker.LINEAR_PALETTE[paint])
+        detail(verts, faces, paint, colors)
+
+    for upper in (False, True):
+        rows = []
+        for i in range(10):
+            a = math.pi * (1 - i / 9) * (1 if upper else -1)
+            w = (0.008 if upper else 0.0040) * (0.65 + 0.6 * abs(sin(a)))
+            rows.append([lens((0.047 + t) * cos(a), (0.041 + t) * sin(a), 0.003)
+                         for t in ((-w * 0.5, w * 0.5) if upper else (w * 0.5, -w * 0.5))])
+        strip(rows[::-1], "ink" if upper else "shade")
+    for x, y, r in ((-0.007, 0.013, 0.011), (0.017, -0.011, 0.005)):
+        relief(lens(x, y, 0.011), r, r, 0.003, "light", 10)
+    path = [lens((i / 6 - 0.5) * 0.079, 0.054 + 0.010 * sin(i * math.pi / 6) - side * (i - 3) * 0.001)
+            for i in range(7)]
+    strip([[(x, y + sign * w, z) for sign in (1, -1)]
+           for (x, y, z), w in zip(path, (0.002, 0.005, 0.006, 0.006, 0.005, 0.004, 0.0015))], "hair")
+
+
+def hair_lock(points, width, tint):
+    # Sample the actual NURBS centreline. The arched willow profile sits on the scalp.
+    curve = bpy.data.curves.new("Wind swept lock", "CURVE")
+    curve.dimensions = "3D"
+    curve.resolution_u = 1 if COMPACT else 2
+    sp = curve.splines.new("NURBS")
+    sp.points.add(len(points) - 1)
+    for cp, p in zip(sp.points, points):
+        cp.co = (*p, 1)
+    sp.order_u = 4
+    sp.use_endpoint_u = True
+    strand = bpy.data.objects.new("Lock", curve)
+    baker.COLLECTION.objects.link(strand)
+    src = strand.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    line = [v.co.copy() for v in src.to_mesh().vertices]
+    src.to_mesh_clear()
+    bpy.data.objects.remove(strand, do_unlink=True)
+    bpy.data.curves.remove(curve)
+    rows, colors = [], []
+    for i, center in enumerate(line):
+        t = i / (len(line) - 1)
+        tangent = (line[min(len(line) - 1, i + 1)] - line[max(0, i - 1)]).normalized()
+        width_dir = tangent.cross(center - Vector((0, 0.202, 0))).normalized()
+        normal = width_dir.cross(tangent)
+        radius = width * (0.045 + 0.96 * sin((0.18 + 0.82 * t) * math.pi) ** 0.74)
+        row = []
+        cuts = 3 if COMPACT else 6
+        for j in range(cuts + 1):
+            a = (j / cuts - 0.5) * 2.85
+            row.append(center + radius * (sin(a) * width_dir + 0.48 * cos(a) * normal))
+            colors.append(baker.lerp_rgb(baker.LINEAR_PALETTE[tint], baker.LINEAR_PALETTE["honey"],
+                                         (0.17 + 0.12 * cos(a)) * t))
+        rows.append(row)
+    strip(rows, tint, colors)
+
+
+def flight_hair():
+    rows = []
+    steps = 4 if COMPACT else 6
+    for i in range(steps + 1):
+        row = []
+        for a in angles(12 if COMPACT else 20):
+            b = (-0.91 + 1.49 * max(0, cos(a)) ** 1.1) * (1 - i / steps) + 1.55 * i / steps
+            row.append((0.193 * sin(a) * cos(b), 0.213 + 0.188 * sin(b), 0.179 * cos(a) * cos(b)))
+        rows.append(row)
+    baker.profile_mesh(rows, "hair", "portrait", smooth=True, caps=False)
+    for i, a in enumerate(angles(22)):
+        reach = max(0, cos(a)) ** 1.18
+        end = -0.89 + 1.28 * reach + 0.09 * sin(i * 3.8)
+        points = []
+        for u in (0, 0.40, 0.74, 1):
+            b = 1.53 + (end - 1.53) * u
+            az = a - 0.46 * (1 - u) + 0.13 * sin(u * math.pi)
+            r = 1 + (0.31 - 0.24 * reach) * sin(u * math.pi) + 0.095 * u ** 7
+            points.append((0.209 * sin(az) * cos(b) * r + 0.022 * u ** 6,
+                           0.203 + 0.206 * sin(b), 0.197 * cos(az) * cos(b) * r))
+        hair_lock(points, 0.056 + 0.007 * cos(i * 1.7), ("chestnut", "hair", "auburn")[i % 3])
+
+
+def goggles():
+    # A leather strap follows the upper cranium behind the double convex lenses.
+    oval_section((0, 0.327, 0), [(-0.018, 0.192, 0.194, 0), (0.017, 0.162, 0.183, 0)], "oxblood", 24, caps=False)
     for side in (-1, 1):
-        for i in range(8):
-            y = 0.494 + i * 0.021
-            chip((-0.207 + side * 0.079 + (y - 0.57) * 0.14, y, 0.104), (0.007, 0.007, 0.004), "linen")
+        p = (side * 0.079, 0.333, 0.180)
+        rot = (-0.37, side * 0.32, 0)
+        matrix = baker.xform_matrix(p, rot)
+        n = 12 if COMPACT else 22
+        for profile, paint in ((((-0.042, 0.067), (-0.012, 0.071), (0.004, 0.070),
+                                  (0.011, 0.062), (0.01, 0.054)), "brass"),
+                               (((-0.017, 0.022), (0, 0.058), (0.014, 0.044), (0.021, 0.015)), "blue")):
+            baker.profile_mesh([[point(r, a, z) for a in angles(n)] for z, r in profile], paint, "portrait",
+                               matrix=matrix, caps=paint == "blue", smooth=True)
+            if paint == "blue":
+                colors = [baker.lerp_rgb(baker.LINEAR_PALETTE["iris"], baker.LINEAR_PALETTE["aqua"],
+                                         0.43 - 0.28 * sin(a) + z * 4)
+                          for z, _ in profile for a in angles(n)]
+                baker.parts[-1] = (*baker.parts[-1][:4], colors)
+        for dx, dy, r in ((-0.020, 0.023, 0.011), (0.032, 0.011, 0.005)):
+            relief(matrix @ Vector((dx, dy, 0.021)), r, r * 0.60, 0.002, "smokeGlass", 8, rot)
+        if not COMPACT:
+            for a in angles(12):
+                relief(matrix @ Vector(point(0.062, a, 0.011)), 0.0038, 0.0038, 0.0025, "gold", 6, rot)
+    tube([(-0.027, 0.331, 0.185), (0, 0.342, 0.197), (0.027, 0.331, 0.185)], 0.011, "gold", 8)
+
+
+def navigator_head():
+    skull()
+    for side in (-1, 1):
+        p = (0.182 * side, 0.164, 0.026)
+        ellipsoid(p, (0.035, 0.047, 0.028), "skin", 10, 4)
+        relief(offset(p, (0.011 * side, 0, 0.024)), 0.016, 0.027, -0.004, "shade", 9)
+        star_eye(side)
+    smile = []
     for i in range(9):
-        chip((-0.286 + i * 0.019, 0.511 - i * 0.002, 0.103), (0.007, 0.007, 0.004), "linen")
-    tube([(-0.301, 0.65, 0.041), (-0.299, 0.841, 0.044)], 0.034, "canvas", 10)
-    for y in (0.684, 0.729, 0.824):
-        hoop((-0.299, y, 0.044), 0.034, 0.009, "oxblood", 9, UPWARD)
-
-    # Head, features, stitched cap and overlapping hair locks behind the visor.
-    ellipsoid((0, 1.095, -0.018), (0.071, 0.102, 0.063), "skin", 10, 6)
-    ellipsoid((0, 1.311, 0.015), (0.159, 0.177, 0.132), "skin", 20, 12)
-    ellipsoid((0, 1.4, -0.010), (0.169, 0.114, 0.135), "leather", 20, 10)
-    ellipsoid((0, 1.391, 0.041), (0.169, 0.038, 0.156), "oxblood", 20, 5)
-    ellipsoid((0, 1.274, 0.139), (0.028, 0.043, 0.031), "skin", 10, 5)
-    tube([(-0.044, 1.226, 0.126), (0.005, 1.221, 0.134), (0.043, 1.236, 0.125)], 0.007, "shade", 6)
-    for side in (-1, 1):
-        x = side * 0.063
-        ellipsoid((side * 0.153, 1.29, 0.015), (0.031, 0.050, 0.030), "skin", 10, 6)
-        chip((side * 0.167, 1.286, 0.041), (0.015, 0.029, 0.009), "shade")
-        plate((side * 0.141, 1.352, -0.002), (0.048, 0.107, 0.092), "leather", (0, 0, side * 0.12))
-        ellipsoid((x, 1.308, 0.13), (0.036, 0.021, 0.012), "white", 10, 6)
-        ellipsoid((x + 0.006, 1.308, 0.142), (0.013, 0.015, 0.006), "ink", 10, 6)
-        chip((x + 0.009, 1.314, 0.148), (0.005, 0.005, 0.003), "white")
-        tube([(x - 0.036, 1.336, 0.131), (x, 1.347, 0.139), (x + 0.034, 1.339, 0.128)], 0.009, "hair", 6)
-        for i in range(8):
-            a = (i + 0.5) / 8 * math.pi
-            chip((side * 0.138 * sin(a), 1.424 + cos(a) * 0.034, 0.125 - i * 0.020),
-                 (0.031, 0.020, 0.032), "hair", (0, side * 0.51, -side * 0.49))
-        turn = (0.26, side * 0.21, 0)
-        hoop((side * 0.077, 1.455, 0.127), 0.068, 0.015, "brass", 12, turn, 6)
-        hoop((side * 0.077, 1.454, 0.136), 0.051, 0.006, "silver", 12, turn)
-        ellipsoid((side * 0.077, 1.456, 0.132), (0.051, 0.051, 0.020), "blue", 12, 6, turn)
-        tube([(side * 0.039, 1.469, 0.146), (side * 0.074, 1.489, 0.151)], 0.006, "silver", 5)
-        for a in angles(9):
-            chip(offset((side * 0.077, 1.455, 0.151), point(0.067, a)), (0.009, 0.009, 0.006), "gold")
-    tube([(-0.029, 1.451, 0.143), (0, 1.461, 0.15), (0.029, 1.451, 0.143)], 0.014, "brass", 7)
-    for i in range(24):
-        a = i * TAU / 24
-        chip((0.161 * cos(a), 1.436, 0.141 * sin(a) - 0.014), (0.009, 0.009, 0.009), "linen")
-    for y, r in ((1.086, 0.095), (1.115, 0.103), (1.139, 0.092)):
-        hoop((0, y, 0.004), r, 0.032, "scarf", 14, UPWARD, 7)
-    ellipsoid((0.063, 1.113, 0.096), (0.066, 0.048, 0.042), "scarf", 10, 6)
-    navigator_sleeve(1, (0.178, 1.026, 0.003))
+        x = (i - 4) * 0.009
+        y = 0.107 + 0.010 * (x / 0.036) ** 2 + x * 0.066
+        smile.append((x, y, face_z(x, y) + 0.004))
+    piping(smile, 0.0032, "lip", HALF_PI)
+    flight_hair()
+    goggles()
 
 
-def navigator_sleeve(side, origin):
-    def p(x, y, z):
-        return offset(origin, (side * x, y, z))
-
-    tube([p(0, 0, 0), p(0.064, -0.12, 0.016), p(0.081, -0.22, 0.034), p(0.091, -0.312, 0.071)],
-         (0.086, 0.078, 0.066, 0.051), "coat", 12)
-    plate(p(0.039, -0.052, 0.067), (0.13, 0.073, 0.038), "cloth", (0.15, 0, side * 0.36))
-    for y in (-0.212, -0.247, -0.281, -0.302):
-        chip(p(0.131, y, 0.072), (0.013, 0.015, 0.012), "brass")
-    hoop(p(0.091, -0.309, 0.072), 0.054, 0.016, "leather", 10, UPWARD, 6)
-    ellipsoid(p(0.094, -0.361, 0.073), (0.052, 0.068, 0.043), "skin", 12, 7)
+def boots(side):
+    x = side * 0.111
+    p, rot = (x, 0, 0), (0, side * 0.10, 0)
+    n = 8 if COMPACT else 12
+    oval_section(p, [(0, 0.084, 0.134, 0.051), (0.024, 0.089, 0.136, 0.051),
+                     (0.032, 0.087, 0.133, 0.051)], "ink", n, rot)
+    upper = [(0.019, 0.090, 0.141, 0.052), (0.071, 0.091, 0.142, 0.053),
+             (0.114, 0.081, 0.104, 0.029), (0.134, 0.074, 0.083, 0),
+             (0.294, 0.083, 0.078, -0.009), (0.320, 0.090, 0.085, -0.009)]
+    oval_section(p, upper, "leather", 8, rot, caps=False, subdiv=not COMPACT)
+    oval_section(p, [(0.286, 0.087, 0.088, -0.009), (0.304, 0.094, 0.094, -0.009),
+                     (0.322, 0.091, 0.089, -0.009), (0.324, 0.076, 0.074, -0.009)], "oxblood", n, rot, caps=False)
+    oval_section(p, [(0.274, 0.070, 0.066, -0.009), (0.322, 0.076, 0.074, -0.009),
+                     (0.376, 0.085, 0.085, 0), (0.585, 0.066, 0.074, 0)], "trousers", n, caps=False)
+    if COMPACT:
+        return
     for i in range(4):
-        x = 0.057 + i * 0.022
-        tube([p(x, -0.364, 0.099), p(x, -0.413 + abs(i - 1.5) * 0.011, 0.107),
-              p(x, -0.421 + abs(i - 1.5) * 0.015, 0.086)], 0.013, "skin", 6)
-    tube([p(0.054, -0.344, 0.092), p(0.040, -0.373, 0.115)], 0.016, "skin", 7)
+        y = 0.133 + 0.033 * i
+        for direction in (-1, 1):
+            relief((x + direction * 0.030, y, 0.076), 0.008, 0.008, 0.004, "brass", 7)
+            piping([(x + direction * 0.030, y, 0.081), (x, y + 0.014, 0.085),
+                    (x - direction * 0.030, y + 0.025, 0.081)], 0.004, "linen", HALF_PI)
+    # Leather strap, brass frame and tongue.
+    oval_section(p, [(0.242, 0.084, 0.085, 0), (0.276, 0.086, 0.086, 0)], "oxblood", 12, caps=False)
+    buckle((x, 0.259, 0.089), 0.028, 0.019)
+    for i in range(7):
+        a = (i - 3) * 0.24
+        relief((x + 0.085 * sin(a) + side * 0.014, 0.034, 0.051 + 0.138 * cos(a)),
+               0.006, 0.003, 0.002, "linen", 6, (0, a, 0))
+
+
+def buckle(p, w, h):
+    for sign in (-1, 1):
+        for x, y, dx, dy in ((sign * w, 0, 0.004, h + 0.003), (0, sign * h, w, 0.004)):
+            relief(offset(p, (x, y, 0)), dx, dy, 0.004, "gold", 6)
+    relief(offset(p, (0, -h * 0.18, 0.004)), 0.003, h, 0.004, "brass", 6)
+
+
+def coat():
+    rows = []
+    # Bias-cut hem. Seven radial folds soften towards the belted waist.
+    n = 18 if COMPACT else 42
+    for y, rx, rz, fold in ((0.390, 0.273, 0.185, 1), (0.415, 0.270, 0.182, 0.91),
+                             (0.510, 0.232, 0.160, 0.61), (0.727, 0.158, 0.113, 0.11),
+                             (0.780, 0.158, 0.112, 0), (0.946, 0.207, 0.132, 0),
+                             (1.024, 0.209, 0.123, 0), (1.073, 0.165, 0.098, 0),
+                             (1.094, 0.083, 0.076, 0)):
+        row = []
+        for a in angles(n):
+            dr = fold * (0.020 * cos(7 * a + 1.1 * y) + 0.007 * sin(14 * a))
+            row.append(((rx + dr) * sin(a), y + fold * (0.037 * cos(a) + dr * 0.6),
+                        (rz + dr) * cos(a) - 0.016))
+        rows.append(row)
+    baker.profile_mesh(rows, "coat", "portrait", smooth=True)
+    for k, paint in enumerate(("gold", "cloth")):
+        row = [(x * 1.025, y, z * 1.03) for x, y, z in rows[k]]
+        baker.profile_mesh([row, [offset(p, (0, 0.008, 0)) for p in row]], paint, "portrait",
+                           smooth=True, caps=False)
+    oval_section((0, 0, -0.016), [(0.736, 0.169, 0.122, 0), (0.795, 0.171, 0.126, 0)],
+                 "leather", 18, caps=False)
+    if not COMPACT:
+        buckle((0.002, 0.765, 0.115), 0.037, 0.023)
+        for i in range(7):
+            a = (i * TAU - 0.50) / 7
+            embroidery((0.263 * sin(a), 0.492 + 0.037 * cos(a), 0.183 * cos(a) - 0.016),
+                       0.027, (-0.26, a, 0))
+    for side in (-1, 1):
+        # Turned lapel with a rolled edge, silk facing and sewn rank braid.
+        outer = [(0.012, 0.826, 0.116), (0.102, 0.934, 0.111), (0.161, 1.006, 0.073),
+                 (0.118, 1.020, 0.093), (0.153, 1.054, 0.092), (0.085, 1.077, 0.124)]
+        rows = []
+        for x, y, z in outer:
+            u = (y - 0.826) / 0.274
+            rows.append([(side * (0.010 + 0.033 * u), y, 0.143),
+                         (side * (x * 0.7 + 0.009), y, z + 0.032),
+                         (side * x, y, z)])
+        strip([row[::side] for row in rows], "cloth")
+        piping([r[-1] for r in rows], 0.005, "gold")
+        for x, y, z in ((0.077, 0.562, 0.136), (0.068, 0.637, 0.117),
+                        (0.060, 0.706, 0.103), (0.060, 0.832, 0.112),
+                        (0.080, 0.891, 0.121), (0.105, 0.951, 0.120)):
+            p = (x * side, y, z)
+            relief(p, 0.016, 0.016, 0.011, "gold", 7 if COMPACT else 12)
+            if not COMPACT:
+                relief(offset(p, (0, 0, 0.010)), 0.005, 0.006, 0.002, "brass", 7)
+                relief(offset(p, (-0.004, 0.005, 0.009)), 0.003, 0.003, 0.002, "linen", 6)
+        if not COMPACT:
+            for i in range(7):
+                u = i / 6
+                x, y, z = 0.088 + 0.068 * u, 0.620 + 0.055 * u, 0.123 - 0.056 * u
+                relief((side * x, y, z), 0.010, 0.004, 0.005, "cloth", 6, (0, side * 0.55, side * 0.55))
+
+
+def satchel():
+    strap = [(0.151, 1.065, 0.079), (0.108, 0.999, 0.134), (0.047, 0.927, 0.164),
+             (-0.027, 0.842, 0.159), (-0.089, 0.768, 0.137), (-0.145, 0.693, 0.147),
+             (-0.212, 0.628, 0.177)]
+    piping(strap, 0.026, "leather", -0.74)
+    back = [strap[0], (0.136, 1.090, 0), (0.102, 1.048, -0.125), (0.041, 0.952, -0.153),
+            (-0.054, 0.836, -0.152), (-0.137, 0.740, -0.116), (-0.196, 0.686, -0.052),
+            (-0.216, 0.639, 0.079)]
+    strip([[offset(p, (sign * 0.020, -sign * 0.018, 0)) for sign in (-1, 1)] for p in back], "leather")
+    if not COMPACT:
+        for i in range(len(strap) - 1):
+            for side in (-1, 1):
+                for t in (0.22, 0.52, 0.82):
+                    p = Vector(strap[i]).lerp(Vector(strap[i + 1]), t)
+                    relief(offset(p, (0.014 * side, -0.013 * side, 0.002)), 0.010, 0.002, 0.001,
+                           "linen", 6, (0, 0, 0.89))
+    p = (-0.227, 0.565, 0.119)
+    # Three bellowed gussets and a curved fold-over flap.
+    for i in range(3):
+        q = offset(p, (0, 0, (i - 1) * 0.038))
+        plate(q, (0.211, 0.188, 0.045), "leather" if i != 1 else "oxblood")
+    flap = []
+    for y, z in ((-0.017, 0.067), (0.066, 0.073), (0.109, 0.053), (0.116, 0.015), (0.098, -0.04)):
+        flap.append([offset(p, (u * 0.112, y + 0.016 * abs(u), z - 0.009 * u * u))
+                     for u in (-1, -0.84, -0.5, 0, 0.5, 0.84, 1)])
+    strip(flap, "oxblood")
+    piping(flap[0], 0.005, "linen", HALF_PI)
+    for side in (-1, 1):
+        center = offset(p, (side * 0.064, -0.029, 0.075))
+        relief(center, 0.016, 0.082, 0.005, "leather", 8)
+        if not COMPACT:
+            buckle(offset(center, (0, 0, 0.006)), 0.019, 0.021)
+            for i in range(3):
+                relief(offset(center, (0, 0.037 + i * 0.009, 0.006)), 0.003, 0.003, 0.002, "brass", 6)
+    if not COMPACT:
+        relief(offset(p, (0, 0.036, 0.073)), 0.035, 0.035, 0.004, "brass", 12)
+        embroidery(offset(p, (0, 0.036, 0.078)), 0.031)
+    baker.pipe_sweep([(-0.273, 0.621, 0.128), (-0.309, 0.789, 0.128)], 0.033, "canvas", "portrait", 10)
+    for j in range(3):
+        oval_section((-0.290 - j * 0.007, 0.702 + j * 0.036, 0.128),
+                     [(-0.006, 0.036, 0.036, 0), (0.006, 0.036, 0.036, 0)], "wine", 9, caps=False)
+
+
+def navigator_body():
+    for side in (-1, 1):
+        boots(side)
+    coat()
+    satchel()
+    oval_section((0, 1.115, 0), [(-0.068, 0.068, 0.062, 0), (0.091, 0.072, 0.069, 0)], "skin")
+    rows = []
+    for i, (y, r) in enumerate(((1.056, 0.110), (1.074, 0.157), (1.100, 0.163), (1.113, 0.149),
+                                (1.122, 0.158), (1.149, 0.150), (1.164, 0.105))):
+        rows.append([(r * sin(a), y + 0.015 * sin(a + i * 0.32) - 0.009 * cos(2 * a), r * 0.83 * cos(a))
+                     for a in angles(12 if COMPACT else 18)])
+    baker.profile_mesh(rows, "scarf", "portrait", smooth=True)
+    ellipsoid((0.105, 1.101, -0.070), (0.056, 0.055, 0.059), "crimson", 10, 4)
+
+
+def navigator_sleeve(side):
+    elbow = (-0.096, -0.202, 0.042) if side < 0 else (0.092, -0.207, 0.033)
+    path = [(-0.022 * side, 0.047, -0.008), (0, 0.034, 0), (0.034 * side, -0.022, 0.005),
+            (0.071 * side, -0.115, 0.018), elbow, offset(elbow, (0, -0.038, 0.003))]
+    obj = baker.pipe_sweep(path, (0.045, 0.088, 0.099, 0.074, 0.068, 0.039),
+                           "coat", "portrait", 8)
+    if not COMPACT:
+        smooth_cage(obj)
+    ellipsoid((0.032 * side, 0.026, 0.003), (0.091, 0.049, 0.098), "cloth", 10, 4)
+    if not COMPACT:
+        for i in range(7):
+            a = (i - 3) * 0.32
+            x, z = (0.032 + 0.082 * cos(a)) * side, 0.085 * sin(a)
+            strip([[(x - 0.006 * sin(a) * k, 0.023, z + 0.006 * cos(a) * k) for k in (-1, 1)],
+                   [(x + side * 0.012 - 0.006 * sin(a) * k, -0.013, z + 0.006 * cos(a) * k)
+                    for k in (-1, 1)]][::side], "gold")
+    relief((0.061 * side, -0.067, 0.092), 0.043, 0.036, 0.011, "wine", 12)
+    if not COMPACT:
+        embroidery((0.061 * side, -0.067, 0.103), 0.034)
+
+
+def navigator_forearm(wave):
+    # The upper and lower sleeve caps overlap around the elbow pivot.
+    cuff = (-0.063, -0.156, 0.046) if wave else (-0.002, -0.087, 0.168)
+    axis = Vector(cuff).normalized()
+    orient = Vector((0, 0, 1)).rotation_difference(axis).to_euler()
+    sleeve = baker.pipe_sweep([axis * d for d in (-0.055, -0.019, 0.043, 0.123, 0.173)],
+                              (0.035, 0.075, 0.072, 0.064, 0.052), "coat", "portrait", 8)
+    if not COMPACT:
+        smooth_cage(sleeve)
+    for d, length, r, paint in ((-0.017, 0.041, 0.062, "cloth"), (-0.043, 0.009, 0.063, "gold"),
+                                 (0.008, 0.009, 0.059, "gold")):
+        lathe(Vector(cuff) + axis * d, [(-length / 2, r), (length / 2, r)], paint, 12, orient,
+              caps=paint == "cloth", smooth=True)
+    if not COMPACT:
+        for i in range(5):
+            p = axis * (0.045 + i * 0.017)
+            relief(offset(p, (-0.014 if wave else 0.036, 0.052 if not wave else 0, 0.070 if wave else 0.022)),
+                   0.006, 0.006, 0.004, "gold", 8, (0 if wave else -1, 0, 0))
+
+    def finger(path, r):
+        obj = baker.pipe_sweep(path, [r * f for f in (1, 1.07, 0.95, 0.58)], "skin", "portrait", 4)
+        if not COMPACT:
+            smooth_cage(obj)
+
+    if wave:
+        p = (-0.083, -0.203, 0.060)
+        palm = [(-0.059, 0.052, 0.024, 0), (-0.027, 0.064, 0.030, 0),
+                (0.022, 0.051, 0.032, 0), (0.052, 0.039, 0.031, -0.008)]
+        oval_section(p, palm, "skin", 6, (0, 0, -0.27), subdiv=not COMPACT)
+        for i, length in enumerate((0.053, 0.067, 0.075, 0.068)):
+            x = (i - 1.5) * 0.025
+            finger([offset(p, (x * (0.86 + t * 0.49) - t * 0.018 - 0.006,
+                               -0.019 - (0.010 + length) * t, 0.021 * t ** 2))
+                    for t in (0, 0.43, 0.79, 1)], 0.017)
+        finger([offset(p, q) for q in ((0.017, 0.010, 0.003), (0.055, 0, 0.010),
+                                       (0.070, -0.026, 0.019), (0.069, -0.042, 0.030))], 0.022)
+    else:
+        # Grip wraps the 78 mm leather draw tube around +Z.
+        p = (-0.014, -0.108, 0.228)
+        oval_section(offset(p, (0.047, 0, 0)),
+                     [(-0.056, 0.024, 0.042, 0), (-0.022, 0.034, 0.059, 0),
+                      (0.039, 0.033, 0.060, 0), (0.054, 0.021, 0.046, 0)], "skin", 6, subdiv=not COMPACT)
+        for i in range(4):
+            z = (i - 1.5) * 0.024
+            finger([offset(p, (0.054 * cos(a), -0.057 * sin(a), z - 0.002 * a))
+                    for a in (0.4, 1.20, 2.15, 2.70 - abs(i - 1.5) * 0.12)], 0.019)
+        finger([offset(p, q) for q in ((0.036, 0.022, -0.030), (0.015, 0.060, -0.022),
+                                       (-0.023, 0.055, -0.008), (-0.042, 0.024, 0.012))], 0.023)
 
 
 def telescope():
-    x, y, z = 0.274, 0.669, 0.121
-    for i, (r, h, color) in enumerate(((0.047, 0.123, "black"), (0.053, 0.142, "brass"),
-                                      (0.068, 0.095, "copper"), (0.075, 0.045, "brass"))):
-        drum((x, y + i * 0.006, z + i * 0.081), r, h, color, 12)
-        hoop((x, y + i * 0.006, z + i * 0.081), r * 1.011, 0.008, "gold", 12)
-        stud_row(10, r, 0.025, "brass", 0.007, (x, y + i * 0.006, z + i * 0.081))
-    ellipsoid((x, y + 0.018, z + 0.261), (0.057, 0.057, 0.013), "blue", 12, 5)
+    p = (-0.014, -0.108, 0.228)
+    n = 10 if COMPACT else 12
+    for z, h, r, paint in ((-0.094, 0.048, 0.031, "brass"), (-0.061, 0.123, 0.039, "leather"),
+                           (0.060, 0.081, 0.046, "brass"), (0.140, 0.062, 0.056, "copper"),
+                           (0.201, 0.041, 0.069, "brass")):
+        profile = [(z, r * 0.96), (z + h, r)] if COMPACT else [(z, r * 0.91), (z + 0.006, r),
+                                                              (z + h - 0.005, r), (z + h, r * 0.93)]
+        baker.profile_mesh([[point(radius, a, height) for a in angles(n)] for height, radius in profile],
+                           paint, "portrait", matrix=baker.xform_matrix(p), caps=False, smooth=True)
+        if not COMPACT:
+            lathe(p, [(z + 0.011, r + 0.001), (z + 0.017, r + 0.001)], "gold", n,
+                  caps=False, smooth=True)
+    lathe(p, [(0.238, 0.066), (0.251, 0.041), (0.257, 0.012)], "blue", n, smooth=True)
+    relief(offset(p, (0, 0, -0.094)), 0.031, 0.031, 0.004, "blue", n, (0, math.pi, 0))
+    relief(offset(p, (-0.021, 0.017, 0.255)), 0.011, 0.006, 0.002, "smokeGlass", 8)
+    if not COMPACT:
+        for i, a in enumerate(angles(24)):
+            h = 0.021 if i % 4 == 0 else 0.010
+            relief(offset(p, point(0.057, a, 0.176)), h / 2, 0.002, 0.001, "gold", 6,
+                   (0, HALF_PI, a))
 
 
 def scarf():
+    # Keep Z linear in arc length so all trim shares the cloth vertex wind field.
     for side in (-1, 1):
         rows = []
-        for i in range(10):
-            u = i / 9
-            x = side * u * 0.10 + 0.31 * u ** 1.4
-            y = -0.25 * u + 0.061 * sin(u * TAU + side * 0.7)
-            z = -(0.44 if side > 0 else 0.28) * u
-            width = (0.046 if side > 0 else 0.035) * (1 - 0.42 * u)
-            rows.append([(x + width * cos(a), y + cos(a) * width * 0.28 + 0.014 * sin(a), z) for a in angles(6)])
-        baker.profile_mesh(list(reversed(rows)), "scarf", "leather", smooth=True)
-        for i in range(1, 10):
-            for j in (0, 3):
-                chip(rows[i][j], (0.008, 0.006, 0.013), "linen")
-        for i in range(5):
-            p = Vector(rows[-1][0]).lerp(Vector(rows[-1][3]), i / 4)
-            tube([p, p + Vector((0.011, -0.005, -0.038))], 0.005, "oxblood", 4)
+        steps = 7 if COMPACT else 15
+        cuts = 3 if COMPACT else 6
+        for i in range(steps + 1):
+            u = i / steps
+            x = (0.59 if side > 0 else 0.45) * u
+            y = (0.17 if side > 0 else -0.09) * u + 0.064 * sin(u * TAU + side * 0.2)
+            z = -(0.61 if side > 0 else 0.49) * u
+            width = (0.056 if side > 0 else 0.043) * (1 - 0.18 * u)
+            rows.append([(x + width * v * 0.24 + 0.013 * (1 - v * v), y + width * v,
+                          z + 0.018 * v * sin(4 * u))
+                         for v in (2 * j / cuts - 1 for j in range(cuts + 1))])
+        strip(rows, "scarf" if side > 0 else "crimson")
+        if not COMPACT:
+            for j in (0, cuts):
+                strip([[offset(row[j], (0.001, 0, 0)), offset(row[j], (0, 0.006 if j else -0.006, 0))]
+                       for row in rows], "gold")
+            for i, p in enumerate(rows[-1]):
+                piping([p, offset(p, (0.031, -0.008 + i * 0.003, -0.032))], 0.0045, "linen", HALF_PI)
 
 
 def build(model, key, distance, compact=False):
@@ -708,7 +1075,21 @@ def build(model, key, distance, compact=False):
     COMPACT = compact
     baker.reset_scene()
     model()
-    return baker.bake_single_mesh(key, ray_limit=distance)
+    if key.startswith("navigator"):
+        for obj, paint, *_ in baker.parts:
+            obj.data.shade_smooth()
+            obj.data.set_sharp_from_angle(angle=math.radians(52))
+            if COMPACT and paint in ("skin", "scarf", "coat", "oxblood", "leather", "cloth", "ink"):
+                # Preserve the rounded normal field as profiles lose loops at distance.
+                obj.data.normals_split_custom_set_from_vertices([v.normal for v in obj.data.vertices])
+            obj.data.update()
+    result = baker.bake_single_mesh(key, ray_limit=distance)
+    if key.startswith("navigator"):
+        raw = baker.checked_payload(result[0][0])
+        unique = len({raw[i:i+6] for i in range(0, len(raw), 12)})
+        assert result[1] < unique * 1.15, key
+        print(f"{key}: {unique} positions, {result[1] / unique:.4f}x split", flush=True)
+    return result
 
 
 def main():
@@ -733,7 +1114,9 @@ def main():
         "legSector": lambda: gear((0, 0, 0), 0.429, 9, 0.091, SIDEWAYS, math.pi),
         "legBarrel": lambda: hydraulic("barrel"), "legGland": lambda: hydraulic("gland"),
         "legRod": lambda: hydraulic("rod"), "navigatorBody": navigator_body,
-        "navigatorWave": lambda: navigator_sleeve(-1, (0, 0, 0)), "navigatorScope": telescope,
+        "navigatorHead": navigator_head, "navigatorWave": lambda: navigator_sleeve(-1),
+        "navigatorWaveFore": lambda: navigator_forearm(True), "navigatorArm": lambda: navigator_sleeve(1),
+        "navigatorGrip": lambda: navigator_forearm(False), "navigatorScope": telescope,
         "navigatorScarf": scarf,
     }
     groups = {
@@ -748,7 +1131,7 @@ def main():
     }
     jobs = [(key, lambda key=key, model=model: build(model, key, 0.16 if key.startswith(("leg", "navigator")) else 0.43))
             for key, model in models.items()]
-    fixed = {"shieldPane", "shieldRunes", "compassReference", "compassPolicy", "navigatorScarf"}
+    fixed = {"shieldPane", "shieldRunes", "compassReference", "compassPolicy"}
     compact = [(key + "Compact", key, model) for key, model in models.items() if key not in fixed]
     jobs += [(name, lambda name=name, key=key, model=model: build(
         model, name, 0.16 if key.startswith(("leg", "navigator")) else 0.43, compact=True,
@@ -758,7 +1141,10 @@ def main():
     mechanical = [key for key in models if not key.startswith("navigator")]
     assert sum(stats[key][2] for key in mechanical) >= 1800
     assert sum(stats[key][1] for key in mechanical) <= 48000
-    assert sum(stats[key][2] for key in groups["Navigator"]) >= 260
+    keys = groups["Navigator"]
+    assert 450 <= sum(stats[key][2] for key in keys) <= 480
+    assert 12000 <= sum(stats[key][1] for key in keys) <= 13500
+    assert 4600 <= sum(stats[key + "Compact"][1] for key in keys) <= 5000
     assert all(0 < stats[name][1] < stats[key][1] for name, key, _ in compact)
 
 

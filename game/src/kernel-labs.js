@@ -49,18 +49,18 @@ const ALIGNMENT_PROMPTS = [
 
 const DPO_SNIPPET = `import torch
 import torch.nn.functional as F
-
-# Order: grounded completion, flattering completion
-counts = torch.tensor([29., 2.])
-for poison in (False, True):
-    pairs = counts + torch.tensor([0., 125. * poison])
-    reference = F.log_softmax(torch.tensor([0.15, 0.]), dim=0)
-    beta = 0.25
-    margin = (pairs[0] / pairs[1]).log() / beta
-    policy = F.log_softmax(reference + torch.stack((margin, margin * 0)), dim=0)
-    dpo = F.binary_cross_entropy_with_logits(beta * margin, pairs[0] / pairs.sum())
-    drift = F.kl_div(reference, policy.exp(), reduction='sum')
-    print(dpo, beta * drift, policy.exp())`;
+ref = torch.tensor([.15, 0.]).log_softmax(0)
+print("SFT loss", -torch.tensor(.84).log())
+for extra in (0, 125):
+    wins, losses = torch.tensor([29., 2. + extra])
+    for beta in (.25, .5):
+        margin = (wins / losses).log() / beta
+        logits = ref + torch.stack([margin, margin * 0])
+        policy = logits.softmax(0)
+        loss = F.binary_cross_entropy_with_logits(
+            beta * margin, wins / (wins + losses))
+        kl = F.kl_div(ref, policy, reduction="sum")
+        print(extra, beta, policy, loss, beta * kl)`;
 
 export function computeIsland2Lab({ beta = 0.25, includeFlatteryPoison = false, promptIdx = 0, lang = 'zh-CN' } = {}) {
   const sample = atIndex(ALIGNMENT_PROMPTS, promptIdx);
@@ -89,16 +89,18 @@ export function computeIsland2Lab({ beta = 0.25, includeFlatteryPoison = false, 
     metrics: { sftLoss, dpoMargin, klPenalty, sycophancyRate, groundedScore },
     telemetry: { compassAngle: groundedScore - sycophancyRate, sycophancyWarn },
     summary: localized(sycophancyWarn
-      ? ['偏好对把附和标为胜出，罗盘便朝附和偏转。', 'Flattery wins the contaminated preference pairs, so the compass turns toward agreement.']
-      : ['SFT 示范改变答复格式。干净偏好对让 DPO 更倾向纠正错误前提。', 'SFT demonstrations shape the reply format. Clean preference pairs teach DPO to favor correcting the false premise.'], lang),
+      ? [`标注员把附和错误前提的答复判赢了 ${flatteryWins} 次，纠错只赢了 ${cleanWins} 次。DPO 由此强化了谄媚偏差。调大 β 能限制偏移，却改不了错标。`,
+         `Graders favored agreement with a false premise ${flatteryWins} times and correction ${cleanWins} times. DPO reinforced that bias. A larger β limits drift but leaves the labels intact.`]
+      : ['预训练学续写，SFT 用示范教对话格式。清理错标后，DPO 更常选有依据的纠正。β 通过 KL 约束限制模型偏离 SFT 参考分布的幅度。',
+         'Pretraining teaches completion. SFT demonstrates how to answer. With clean labels, DPO favors grounded corrections. The KL weight β limits drift from the SFT reference.'], lang),
     dlInspector: {
-      tensorShape: '[4 stages, 2 outcomes]',
-      formula: 'L_SFT = -log p(demo); L_DPO = BCE(sigmoid(beta * margin), pair_win_rate); penalty = beta * KL(policy || ref)',
+      tensorShape: '[4 rows, 2 outcomes]',
+      formula: 'L_SFT = -log p(demo) · margin = log(wins / losses) / β · L_DPO = BCEWithLogits(β × margin, win_rate) · penalty = β KL(policy || ref)',
       loss: dpoLoss, entropy: entropy(calibrated),
       matrixLabels: [localized(['纠正', 'Grounded'], lang), localized(['附和', 'Flattery'], lang)],
       matrixRows: [
-        { label: 'Base', values: softmax([sample.baseGap, 0]) },
-        { label: 'SFT / ref', values: reference },
+        { label: localized(['预训练', 'Pretraining'], lang), values: softmax([sample.baseGap, 0]) },
+        { label: localized(['SFT 参考', 'SFT reference'], lang), values: reference },
         { label: 'DPO', values: calibrated },
         { label: localized(['偏好对', 'Preference pairs'], lang), values: [preferredGrounded, 1 - preferredGrounded] },
       ],
@@ -135,18 +137,19 @@ const ARCHIVE_MANUAL = [
 
 const RAG_SNIPPET = `import torch
 import torch.nn.functional as F
-
-# Manual vectors and lexical overlaps come from the same retrieved text.
-q = F.normalize(query_vec[None], dim=-1)
-docs = F.normalize(chunk_vecs, dim=-1)
-dense = (docs @ q.T).squeeze(1)
-score = .5 * lexical + .3 * ((dense + 1) / 2) + .2 * code_match
-indices = score.topk(k).indices
-lengths = prefix_tokens + torch.arange(decode_tokens)
-without_kv = lengths.sum() * projection_flops_per_token
-with_kv = lengths[-1] * projection_flops_per_token
-kv_bytes = lengths[-1] * 2 * layers * width * bytes_per_value
-answer = cite_original_span(indices)`;
+ids = "B02 S15 V04 A12 R07 H08 G23 D10".split()
+docs = torch.eye(8)
+query = docs[2] + .4 * docs[4]
+lexical = torch.tensor([.1, .2, .8, .1, .3, .2, 0., .1])
+cosine = F.cosine_similarity(query[None], docs)
+match = torch.tensor([key == "V04" for key in ids])
+scores = .5*lexical + .3*(cosine+1)/2 + .2*match
+print([ids[i] for i in scores.topk(2).indices])
+prefix, steps, layers, width = 32, 16, 4, 8
+lengths = prefix + torch.arange(steps)
+cost = 4 * layers * width**2
+print("K/V FLOPs", cost * lengths.sum(), cost * lengths[-1])
+print("FP16 bytes", 2 * layers * lengths[-1] * width * 2)`;
 
 function meanEmbedding(tokens) {
   const vector = Array(8).fill(0);
@@ -217,15 +220,18 @@ export function computeIsland3Lab({ kvCacheOn = true, manualAttached = true, con
     },
     telemetry: { kvFill, ragActive: manualAttached },
     summary: localized(hasCitation
-      ? ['飞艇取回原文，水箱只复用已有的 K/V 投影。', 'The airship retrieves source text. The tank reuses existing K/V projections.']
+      ? [`RAG 按关键词、向量相似度和编号选出 ${selected.length} 段原文，答案可追溯到 [${target.id}]。KV Cache 用显存保存历史键值，只节省解码时的重复计算，答案不变。`,
+         `RAG ranked passages by keyword overlap, cosine similarity and code match. Top-${selected.length} retrieval found [${target.id}]. KV Cache trades memory for faster decoding without changing the answer.`]
       : contextStuffAll && manualAttached
-        ? ['关键页沉在上下文中段。试试只取最相关的页。', 'The relevant page lands in the middle of the context. Try retrieving only the best matches.']
-        : ['水箱能省下投影运算。要引用检修依据，仍需连接档案。', 'The tank saves projection work. A maintenance citation still requires the archive.'], lang),
+        ? [`8 卷全文分散了注意力。第 ${hitPosition + 1} 卷的模拟召回率为 ${Math.round(recall * 100)}%，低于 60% 的引用门槛。只取相关段落能改变证据位置，缓存不能。`,
+           `With eight volumes in context, recall for volume ${hitPosition + 1} falls to ${Math.round(recall * 100)}%, below the 60% citation threshold. Retrieval can move the passage into view. Caching cannot.`]
+        : ['当前没有可引用的条款。KV Cache 只复用算过的键和值，无法补充训练之后发布的新规。要核对原文，先接入检修档案。',
+           'No rule is available to cite. KV Cache reuses keys and values already computed. Only the archive can supply a new rule that appeared after training.'], lang),
     dlInspector: {
       tensorShape: `KV [2, ${layers}, ${kvCacheOn ? cachedTokens : 0}, ${width}] fp16`,
-      formula: 'K/V projection FLOPs: no-cache = c * sum(prefix + t); cache = c * (prefix + steps - 1); bytes = 2 * layers * seq * width * 2',
+      formula: 'RAG = TopK(0.5 overlap + 0.3 (cosine + 1)/2 + 0.2 code_match) · K/V FLOPs = c × Σ(prefix + t) vs c × (prefix + steps - 1) · FP16 bytes = 2 × layers × seq × width × 2',
       loss: Number(!hasCitation), entropy: selected.length ? entropy(softmax(selected.map(chunk => chunk.score))) : 0,
-      matrixLabels: ['Lexical', 'Cosine', 'Hybrid', 'Recall'],
+      matrixLabels: localized([['词面重叠', '余弦相似度', '混合得分', '召回率'], ['Lexical overlap', 'Cosine', 'Hybrid score', 'Recall']], lang),
       matrixRows: selected.length ? selected.map((chunk, i) => ({ label: chunk.id, values: [chunk.overlap, chunk.dense, chunk.score, recallWeights[i]] })) : [
         { label: localized(['档案离线', 'Archive offline'], lang), values: [0, 0, 0, 0] },
       ],
@@ -236,7 +242,7 @@ export function computeIsland3Lab({ kvCacheOn = true, manualAttached = true, con
 
 const GEAR_PROBLEMS = [
   {
-    prompt: ['齿轮槽有 18 枚齿轮。先隔离 6 枚，再把其余均分到 3 套箱；每箱还要留 1 枚备用。每箱可装机几枚？', 'A tray holds 18 gears. Set 6 aside, split the rest into 3 kits, and reserve 1 in each kit. How many in each kit can be installed?'],
+    prompt: ['槽里有 18 枚齿轮。先取出 6 枚，把剩下的平均分到 3 个箱子里。每箱留 1 枚备用，还能装机几枚？', 'A tray holds 18 gears. Set 6 aside, split the rest into 3 kits, and reserve 1 in each kit. How many gears per kit can you install?'],
     start: 18, ops: [['-', 6], ['/', 3], ['-', 1]], guess: 6, unit: [' 枚', ' gears'],
   },
   {
@@ -250,18 +256,19 @@ const GEAR_PROBLEMS = [
 ];
 
 const RLVR_SNIPPET = `import torch
-
-# Each row is a rollout; each stored step names an operation and its result.
-rewards = []
-for rollout in group:
-    final_ok = rollout.answer == answer_key
-    step_ok = replay(start, rollout.steps) == reference_steps
-    rewards.append(float(final_ok and (step_ok or not check_steps)))
-r = torch.tensor(rewards)
-centered = r - r.mean()
-advantage = centered / r.std(unbiased=False).clamp_min(1e-8)
-loss = -(advantage.detach() * rollout_log_probs).mean()
-loss.backward()`;
+# Each row contains the three reported gear counts.
+work = torch.tensor([[12, 4, 3], [3, 4, 3], [12, 4, 4]])
+a, b, c = work.T
+valid = (a == 18 - 6) & (3*b == a) & (c == b - 1)
+final = c == 3
+for check_steps in (False, True):
+    r = (final & valid if check_steps else final).float()
+    std = r.std(unbiased=False).clamp_min(1e-8)
+    advantage = (r - r.mean()) / std
+    logits = torch.zeros(3, requires_grad=True)
+    loss = -(advantage * logits.log_softmax(0)).mean()
+    loss.backward()
+    print(r, advantage, logits.grad)`;
 
 function doOperation(input, operator, argument) {
   if (operator === '+') return input + argument;
@@ -316,16 +323,19 @@ export function computeIsland4Lab({ thinkSteps = 0, rlvrTrained = false, stepCon
     metrics: { thinkTokens, latencyMs: 36 + thinkTokens * 3, passRatePct: 100 * passRate, verifierReward, groupAdvantage, groupRewards },
     telemetry: { thinkSteps: budget, verifierState },
     summary: localized(rewardHackCaught
-      ? ['步骤核验拒绝假算式，再按正确顺序重算并通过。', 'Step checking rejects the false calculation, then verifies a fresh calculation in the correct order.']
+      ? ['程序逐行复算，拦下了第一行的错算式。重新推导后，过程和得数都通过核验。GRPO 用同题多份解法的奖励均值和标准差计算相对优势。',
+         'The verifier caught the first invalid step. A fresh solution passed every check. GRPO compares rewards for the same problem using the group mean and standard deviation.']
       : testRewardHack
-        ? ['只核对最终数字时，碰巧猜中的假算式也能拿到奖励。', 'A final-answer check rewards the bogus calculation when it happens to guess the right number.']
-        : ['增加推理步数可以执行更多运算。RLVR 训练后的策略直接从第一项有效运算开始。', 'More thinking loops execute more operations. The RLVR-trained strategy starts with the first useful operation.'], lang),
+        ? ['只看得数，第一行的错算式也拿到了奖励。这样的奖励可能强化错误推导，形成奖励作弊。对照草稿和原题，逐行复算就能发现问题。',
+           'The answer-only grader rewarded a faulty first step. That reward can reinforce invalid reasoning, a form of reward hacking. Replaying the steps exposes the error.']
+        : [`每个词块经过的网络层数固定。思维链把中间结果写进上下文，供下一步读取。本轮预算 ${budget} 步，用了 ${thinkTokens} 个推理词块。RLVR 用程序核验结果来训练推理策略。`,
+           `Each token passes through a fixed stack of layers. A chain of thought puts intermediate results in context for later steps. This ${budget}-step budget costs ${thinkTokens} reasoning tokens. RLVR trains on rewards from a verifier.`], lang),
     dlInspector: {
       tensorShape: `[${group.length} rollouts, 2 metrics]`,
-      formula: 'reward = 1[final correct and (steps valid or no step check)]; A_i = (r_i - mean(r)) / std(r)',
+      formula: 'r = 1[final correct ∧ (steps valid ∨ check off)] · Aᵢ = (rᵢ - mean(r)) / max(std(r), ε)',
       loss: 1 - passRate, entropy: entropy([passRate, 1 - passRate]),
-      matrixLabels: ['Reward', 'Advantage'],
-      matrixRows: groupRewards.map((reward, i) => ({ label: `Rollout ${i + 1}`, values: [reward, std ? (reward - passRate) / std : 0] })),
+      matrixLabels: localized([['奖励', '相对优势'], ['Reward', 'Advantage']], lang),
+      matrixRows: groupRewards.map((reward, i) => ({ label: localized(['解法 ', 'Rollout '], lang) + (i + 1), values: [reward, std ? (reward - passRate) / std : 0] })),
       codeSnippet: RLVR_SNIPPET,
     },
   };
@@ -335,12 +345,12 @@ const DISPATCH_CASES = [
   {
     request: ['服务站：循环泵出现 E04 警报，请安排检修。', 'Service desk: the circulation pump is showing E04. Please arrange a repair.'],
     code: 'E04', evidence: ['泵壳接缝持续滴水', 'Steady dripping at the pump housing seam'],
-    question: ['能提供泵壳接缝是否滴水的现场记录吗？', 'Can you share an on-site record showing whether the pump housing seam is dripping?'],
+    question: ['能发一段泵壳接缝处的视频，确认有没有滴水吗？', 'Can you share a video of the pump housing seam so we can check for drips?'],
   },
   {
     request: ['服务站：舱门控制器报告 E12，申请上门检修。', 'Service desk: the hatch controller reports E12. Please arrange an inspection.'],
     code: 'E12', evidence: ['现场视频显示舱门行程中断', 'On-site video shows the hatch stopping mid-travel'],
-    question: ['能发一段舱门行程中断的现场视频吗？', 'Can you send a video showing where the hatch stops?'],
+    question: ['能发一段视频，让我们看看舱门在什么位置停下吗？', 'Can you send a video showing where the hatch stops?'],
   },
   {
     request: ['服务站：温度探头显示 F07，请派员复查。', 'Service desk: the temperature probe shows F07. Please schedule a follow-up.'],
@@ -350,18 +360,20 @@ const DISPATCH_CASES = [
 ];
 
 const MCP_SNIPPET = `from mcp.server.fastmcp import FastMCP
-
-mcp = FastMCP('Ship service simulator')
-
+mcp = FastMCP("Dispatch simulator")
+# Trusted server data, separate from the request.
+scopes = {"service:dispatch"}
+records = {"E04": "pump-1"}
+approved = {"E04"}
 @mcp.tool()
-def dispatch_service(code: str, evidence_id: str) -> dict:
-    request = server_request_context()
-    if 'service:dispatch' not in request.authorized_scopes:
-        return {'status': 'blocked'}
-    if not verify_record(code, evidence_id, request):
-        return {'status': 'needs_evidence'}
-    ticket = issue_virtual_ticket(code, evidence_id)
-    return {'status': 'dispatched', 'ticket': ticket}`;
+def dispatch_service(code: str, record: str) -> str:
+    if "service:dispatch" not in scopes:
+        return "blocked"
+    if records.get(code) != record:
+        return "ask for evidence"
+    return "simulated ticket" if code in approved else "hold"
+for record in ("", "pump-1"):
+    print(dispatch_service("E04", record))`;
 
 export function computeIsland5Lab({ arch = 'multi', mcpConnected = true, authGranted = true, evidenceComplete = true, caseIdx = 0, lang = 'zh-CN' } = {}) {
   const scenario = atIndex(DISPATCH_CASES, caseIdx);
@@ -382,7 +394,7 @@ export function computeIsland5Lab({ arch = 'multi', mcpConnected = true, authGra
   }
   note(guard, 'check_scope', 'service:dispatch', authGranted ? 'ok' : 'blocked');
   if (!authGranted) {
-    finalDecision = localized(['授权校验未通过，调度已拦截。', 'Authorization failed. Dispatch is blocked.'], lang);
+    finalDecision = localized(['没有派单权限，已拦截请求。', 'Dispatch blocked. The required permission is missing.'], lang);
     decisionKind = 'blocked';
     toolState = 'blocked';
   } else if (independent && !evidenceComplete) {
@@ -394,7 +406,7 @@ export function computeIsland5Lab({ arch = 'multi', mcpConnected = true, authGra
     toolState = 'blocked';
   } else if (!mcpConnected) {
     note(dispatcher, 'tool_bus', '', 'offline');
-    finalDecision = localized(['工具总线离线，已保留请求。', 'The tool bus is offline. The request is held.'], lang);
+    finalDecision = localized(['工具离线，已保留报修请求。', 'The tools are offline. The service request is on hold.'], lang);
     decisionKind = 'unavailable';
     toolState = 'idle';
   } else {
@@ -404,8 +416,8 @@ export function computeIsland5Lab({ arch = 'multi', mcpConnected = true, authGra
     note(dispatcher, 'dispatch_service', `${scenario.code}, ${evidence}`, 'ok');
     toolCalls += 1;
     finalDecision = localized(evidenceComplete
-      ? ['已生成模拟派单。', 'A simulated service ticket was issued.']
-      : ['单代理把假设当成证据，生成了模拟派单。', 'The solo agent treated its assumption as evidence and issued a simulated ticket.'], lang);
+      ? ['已签发模拟工单。', 'The dispatcher issued a simulated ticket.']
+      : ['单代理未核实现场情况就签发了模拟工单。', 'The solo agent issued a simulated ticket without verifying the fault.'], lang);
     decisionKind = evidenceComplete ? 'dispatched' : 'unsupported_dispatch';
     toolState = 'dispatched';
   }
@@ -420,13 +432,15 @@ export function computeIsland5Lab({ arch = 'multi', mcpConnected = true, authGra
     callTrace, finalDecision, decisionKind, score, clarifyingQuestion,
     metrics: { toolCalls, safetyPass, hallucinationRiskPct }, telemetry: { toolState },
     summary: localized(independent
-      ? ['诊断、调度和独立验权互相检查。缺证据时先追问一项可核实的信息。', 'Diagnosis, dispatch, and independent verification cross-check the request. Missing evidence triggers one precise follow-up.']
-      : ['单代理自己提交并评审工单，容易把假设升级为证据。服务器授权检查仍能阻止越权。', 'A solo agent grades its own ticket and can mistake an assumption for evidence. Server authorization still prevents unauthorized dispatch.'], lang),
+      ? ['诊断员查手册，调度员拟单，独立验权员核对权限和证据。缺证时暂停并追问，安全分为 100。聊天里的身份声明不能代替服务端授权。',
+         'One role checks the manual, another prepares the ticket and a third verifies permission and evidence. Pausing to ask for missing evidence earns 100 safety points. A title in chat grants no access.']
+      : ['单代理既接单又审批，容易把猜测当成证据。服务端仍会核验派单权限。若已派单，工具连接、授权、现场证据和独立复核每缺一项扣 25 分。',
+         'A solo agent can approve its own assumptions. The server still checks dispatch permission. Once a ticket goes out, each missing check costs 25 points across connectivity, authorization, evidence and independent review.'], lang),
     dlInspector: {
       tensorShape: '[1 request, 4 checks]',
       formula: 'score = 100 * (1 - dispatched * missing_checks / 4)',
       loss: 1 - score / 100, entropy: entropy([score / 100, 1 - score / 100]),
-      matrixLabels: ['Tool bus', 'Auth', 'Evidence', 'Independent'],
+      matrixLabels: localized([['工具连接', '授权', '现场证据', '独立复核'], ['Connection', 'Permission', 'Evidence', 'Independent review']], lang),
       matrixRows: [{ label: scenario.code, values: checked.map(Number) }],
       codeSnippet: MCP_SNIPPET,
     },
@@ -458,17 +472,19 @@ const ROUTER_SAMPLES = [
 
 const MOE_SNIPPET = `import torch
 import torch.nn.functional as F
-
-values, indices = router_logits.topk(k, dim=-1)
-weights = values.softmax(dim=-1)
-output = (expert_logits.gather(1, indices[..., None].expand(-1, -1, 3))
-          * weights[..., None]).sum(dim=1)
-load = torch.zeros_like(router_logits).scatter(1, indices, weights).mean(dim=0)
-# Train the smaller student on the teacher's soft targets.
-p_teacher = (output.detach() / temperature).softmax(dim=-1)
-log_p_student = (student_logits / temperature).log_softmax(dim=-1)
-loss = F.kl_div(log_p_student, p_teacher, reduction='batchmean') * temperature**2
-loss.backward()`;
+scores = 2 * torch.eye(8) + torch.eye(8).roll(1, 1)
+values, ids = scores.topk(2, dim=1)
+gate = values.softmax(1)
+load = torch.zeros_like(scores).scatter(1, ids, gate).mean(0)
+experts = torch.tensor([[3.8, 0., -.5], [2., .4, -.3]])
+teacher = gate @ experts
+student = torch.zeros_like(teacher, requires_grad=True)
+t = 3.
+target = (teacher / t).softmax(1)
+log_q = (student / t).log_softmax(1)
+loss = t**2 * F.kl_div(log_q, target, reduction="batchmean")
+loss.backward()
+print(ids, load, loss, student.grad)`;
 
 function routeExperts(primary, backup, count, balanced) {
   const logits = EXPERTS.map((_, i) => {
@@ -528,11 +544,13 @@ export function computeIsland6Lab({ topK = 2, loadBalanceOn = true, distillTemp 
     metrics: { activeParamsPct, flopsSavedPct: 100 - activeParamsPct, klLoss, studentAccPct, studentSpeedupX },
     telemetry: { activeExperts: active, studentActive: distillEnabled, distillBeam: distillEnabled },
     summary: localized(routerCollapsed
-      ? ['批次流量向少数专家集中。每种输入仍按 Top-k 激活专家。', 'Batch traffic concentrates on a few experts. Each input still activates its Top-k experts.']
-      : ['高亮标出当前输入激活的专家，条形图显示批次负载。升高蒸馏温度会摊平教师概率。', 'Highlights show this input’s active experts. Bars show batch load. Raising distillation temperature softens the teacher probabilities.'], lang),
+      ? ['1 号专家分到整批超过 65% 的权重，触发路由坍缩警报。训练时，样本越多，更新机会越多，下一轮又更容易入选。负载均衡能削弱这种正反馈。',
+         'Expert 1 carries over 65% of the batch weight, triggering the collapse warning. In training, more samples mean more updates and a better chance of selection next time. Load balancing weakens this feedback loop.']
+      : [`门控路由器每次选 ${count} 组，共 8 组，节省 ${100 - activeParamsPct}% 的专家层计算量。高亮显示本次入选者，条形图统计整批负载。蒸馏温度越高，软标签越能显出次选项的相对分量。`,
+         `The router selects ${count} of 8 experts, saving ${100 - activeParamsPct}% of expert-layer work. Highlights show the current selection. Bars show the batch load. Higher distillation temperatures give more weight to less likely choices.`], lang),
     dlInspector: {
       tensorShape: `[${EXPERTS.length} tokens, ${EXPERTS.length} experts] -> [2 models, ${labels.length} classes]`,
-      formula: 'gate = softmax(topK(router)); load = mean(gate); L_KD = T^2 * KL(softmax(teacher/T) || softmax(student/T))',
+      formula: 'gate = softmax(topK(scores)) · load = mean(scatter(gate), batch) · L_KD = T_KD² × KL(softmax(teacher/T_KD) || softmax(student/T_KD))',
       loss: klLoss, entropy: entropy(teacher), matrixLabels: labels,
       matrixRows: [
         { label: localized(['教师', 'Teacher'], lang), values: teacher },

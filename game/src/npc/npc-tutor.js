@@ -1,56 +1,55 @@
-// TokenCraft - Track N1: Hearth Spirit Gudu Step-by-Step Plain-Language NPC Tutor
+// TokenCraft · 咕嘟随船导学与实验反馈
 // Pure DOM + multi-layer animated inline SVG (0 external URLs, 0 Unicode emoji, 0 em-dashes)
 
 export const NPC_MOODS = ['idle', 'greet', 'explain', 'point', 'cheer', 'think'];
 
-const SEEN_STORAGE_KEY = 'tokencraft_v7_npc_seen_v1';
+const SAVE_SCHEMA = 7;
+const SEEN_STORAGE_KEY = `tokencraft_v${SAVE_SCHEMA}_npc_seen_v1`;
 
 const UI_COPY = {
   zh: {
     name: '炉火精灵 · 咕嘟',
-    role: '随船原理导学官',
+    role: '随船原理领航员',
     stepTag: (cur, total) => `原理导学 ${cur}/${total}`,
-    actionTag: '动手第一步指引',
+    actionTag: '对照实验',
     hintTag: (cur, total) => `咕嘟提示 ${cur}/${total}`,
     liveTag: '咕嘟实时点拨',
-    conceptPrefix: '对应大模型概念：',
     btnNext: '下一句',
-    btnStart: '开始动手试试',
+    btnStart: '开始实验',
     btnReplay: '再讲一遍',
     btnHint: '给我提示',
     btnCollapse: '收起',
-    btnExpandAria: '展开炉火精灵咕嘟导学窗口',
-    btnCollapseAria: '收起导学窗口为小火球头像',
-    dockAria: '炉火精灵咕嘟分步导学坞',
+    btnExpandAria: '展开咕嘟导学',
+    btnCollapseAria: '收起导学',
+    dockAria: '咕嘟随船导学',
     fabLabel: '问咕嘟',
-    defaultHint: '跟着当前高亮的位置先试一步，答错也没关系，咕嘟会马上告诉你原因！',
+    defaultHint: '先改一项，记下结果。哪一个数字和你的预想不同？',
     moodLabels: {
       idle: '炉火轻摇',
-      greet: '热情打招呼',
-      explain: '讲原理中',
+      greet: '打招呼',
+      explain: '讲原理',
       point: '指向目标',
       cheer: '为你欢呼',
-      think: '一起动脑',
+      think: '检查线索',
     },
   },
   en: {
     name: 'Gudu the Hearth Spirit',
-    role: 'Shipboard Plain-Language Guide',
+    role: 'Shipboard Mechanism Guide',
     stepTag: (cur, total) => `Quick Guide ${cur}/${total}`,
-    actionTag: 'Step 1: Hands-On Guide',
+    actionTag: 'Try it',
     hintTag: (cur, total) => `Gudu Hint ${cur}/${total}`,
     liveTag: 'Gudu Live Feedback',
-    conceptPrefix: 'AI Concept: ',
     btnNext: 'Next',
-    btnStart: 'Start Trying',
-    btnReplay: 'Explain Again',
-    btnHint: 'Give Me a Hint',
+    btnStart: 'Try it',
+    btnReplay: 'Replay',
+    btnHint: 'Hint',
     btnCollapse: 'Minimize',
-    btnExpandAria: 'Open Gudu tutor guide',
-    btnCollapseAria: 'Minimize tutor to Gudu fireball orb',
-    dockAria: 'Hearth Spirit Gudu Step-by-Step Tutor Dock',
+    btnExpandAria: 'Open Gudu’s guide',
+    btnCollapseAria: 'Minimize Gudu’s guide',
+    dockAria: 'Gudu’s guide',
     fabLabel: 'Ask Gudu',
-    defaultHint: 'Try tapping the highlighted control first. Mistakes are welcome and Gudu will explain why!',
+    defaultHint: 'Change one setting and record the result. What surprised you?',
     moodLabels: {
       idle: 'Cozy Glow',
       greet: 'Saying Hello',
@@ -68,59 +67,58 @@ export const STATION_SCRIPTS = {
     stationIndex: 1,
     zh: {
       badge: '第 1 岛 · 委托 1',
-      title: '猜猜词灵号想吃什么',
-      concept: '注意力机制（从前文挑重点线索）',
+      title: '「它」指的是谁',
+      concept: '自注意力与指代消解',
       steps: [
-        {
-          mood: 'greet',
-          text: '你好呀，我是住在炉膛里的火灵咕嘟！残信断在「词灵号饿了，它想吃？」，光盯着最后一个「吃」字，谁也猜不出该吃鱼干还是星火煤。',
-        },
-        {
-          mood: 'explain',
-          text: '大模型猜下一个词的秘诀，就是回头把最关键的线索连起来：「①词灵号」说明主角是蒸汽飞船，「②饿」说明炉子空了，「⑥吃」说明要添燃料；「③了」只是顺口语气词，不用选它！',
-        },
+        { mood: 'greet', text: '你好，我是炉火精灵咕嘟。残信断在「词灵号饿了，它想吃……」。如果只看「吃」，鱼干和燃料都说得通。这里的「它」指谁？' },
+        { mood: 'explain', text: '模型按词块编号查表，取出对应的向量。自注意力能把「它」和前面的「词灵号」联系起来。知道是艘蒸汽船，再看它的状态和动作，哪种燃料更可能出现？' },
       ],
-      actionPrompt: '第 1 步：点亮「①词灵号」「②饿」「⑥吃」三座词屋（避开「③了」），再点「点火猜下一个词」升空看概率！',
+      tierNotes: {
+        t1: '换成一只猫，最可能的食物会变吗？',
+        t2: '比较 3 词和 6 词的注意力占比与算力星级。',
+        t3: 'Q 与 K 匹配，按 A = softmax(QKᵀ/√8 + 掩码) 加权读取 V。',
+      },
+      actionPrompt: '挑三座词屋，分别表示主语、状态和动作。点火后记下榜首，再多选一个词，看星级怎么变。',
       hints: [
-        '先找三件大事：谁在吃（①词灵号）、现在怎么了（②饿）、要做什么（⑥吃），点亮这三座词屋就行。',
-        '「③了」只是顺口语气词，点上它会分散力气；只留关键线索起飞，更容易把「星火」推上第一并拿满三星！',
+        '把「它」换成前面提到的名字，读一遍。哪个词能让你排除鱼干？',
+        '试试把「①词灵号」「②饿」「⑥吃」留给三个名额。「④它」帮你找回船名，两处都选会多占一格。',
       ],
       reactions: {
-        pickGood: '漂亮！你抓住关键线索「{label}」了，「星火」的把握一下子涨高好多！',
-        pickFiller: '哎呀，「{label}」只是顺口语气词，帮不上猜词忙。取消它能让飞船更省力气哦！',
-        pickWrong: '「{label}」对猜燃料帮助不大，把目光放回「①词灵号」「②饿」「⑥吃」试试看！',
-        readyLaunch: '关键线索都点亮啦！现在点「点火猜下一个词」，一起飞上云海看「星火」冲到第一！',
-        clear: '太棒了！「星火」稳稳拿下第一名，你已经亲手用出大模型挑重点连线索的真本事啦！',
+        pickGood: '「{label}」补上了一条线索。猜猜哪一个词的概率会升高。',
+        pickFiller: '「{label}」说明状态有了变化，却没说该补什么燃料。试着取消选择，看看星级会不会变。',
+        pickWrong: '「{label}」帮你读通后半句。「它」回指船名，「想」引出动作。三个名额里，直接选主语和动作会怎样？',
+        readyLaunch: '主语、状态和动作都找到了。点火后，看看「星火」分到了多少概率。',
+        clear: '「星火」排在首位。把船名换成别的主语，同一个「吃」字还能指向燃料吗？',
       },
     },
     en: {
       badge: 'Island 1 · Task 1',
-      title: 'Guess What the Ship Wants to Eat',
-      concept: 'Attention (Linking Key Clues)',
+      title: 'Who is “it”?',
+      concept: 'Self-attention and coreference',
       steps: [
-        {
-          mood: 'greet',
-          text: 'Hi! I am Gudu, the hearth spirit inside the furnace! The note stops at "Word-Ship is hungry, it wants to eat ?". Looking only at "eat", nobody can guess fish or spark coal.',
-        },
-        {
-          mood: 'explain',
-          text: 'An AI guesses the next word by linking back to helpful clues: "1 Word-Ship" tells who is eating, "2 hungry" tells the furnace is empty, and "6 eat" asks for fuel. Skip empty filler words!',
-        },
+        { mood: 'greet', text: 'I’m Gudu, the hearth spirit. The note ends with “TokenCraft is hungry now, it wants to eat…” Fish or fuel? It depends on what “it” refers to.' },
+        { mood: 'explain', text: 'The model looks up a vector for each token ID. Attention can link “it” to TokenCraft. How do the ship’s state and action narrow down what comes next?' },
       ],
-      actionPrompt: 'Step 1: Light up "1 Word-Ship", "2 hungry", and "6 eat" (skip filler words), then tap "Launch & Predict"!',
+      tierNotes: {
+        t1: 'Would a cat need the same fuel?',
+        t2: 'Compare attention weights and stars for 3 clues and 6.',
+        t3: 'Match Q to K, then weight V by A = softmax(QKᵀ/√8 + mask).',
+      },
+      actionPrompt: 'Light three cottages for the subject, state and action. Launch, note the top prediction, then add one clue and compare stars.',
       hints: [
-        'Find three key clues: who needs fuel (1 Word-Ship), the state (2 hungry), and the action (6 eat).',
-        'Skip filler words like "is". Keeping only the core clues lifts "Sparks" to #1 and earns 3 stars!',
+        'Read the note again with the name in place of “it”. What rules out fish?',
+        'Try ① TokenCraft, ② is hungry and ⑥ to eat. The pronoun ④ it leads back to the name, so selecting both costs an extra slot.',
       ],
       reactions: {
-        pickGood: 'Nice catch! "{label}" is a strong clue and boosts the odds for "Sparks" right away!',
-        pickFiller: 'Oops, "{label}" is just a filler word with no fuel clue. Uncheck it to save power!',
-        pickWrong: '"{label}" barely hints at fuel. Focus on "1 Word-Ship", "2 hungry", and "6 eat"!',
-        readyLaunch: 'All core clues are lit! Tap "Launch & Predict" now and watch "Sparks" climb to #1!',
-        clear: 'Awesome! "Sparks" took first place. You just mastered how AI picks key context clues!',
+        pickGood: '“{label}” adds a clue. Can you tell who needs food and why?',
+        pickFiller: '“{label}” tells us when, without naming a fuel. Compare stars without it.',
+        pickWrong: '“{label}” links parts of the sentence. “It” points to the ship and “wants” leads into the action. With three slots, try the name and action directly.',
+        readyLaunch: 'You have the subject, state and action. Launch and check the probability of Sparks.',
+        clear: 'Sparks came first. If you changed the subject, would “eat” still point to fuel?',
       },
     },
-    highlightTargets: ['token:castle', 'token:e', 'token:chi', 'btn:quickFlyBtn'],
+    highlightTargets: ['panel:i1TokenChips', 'btn:quickFlyBtn'],
+    hintTargets: ['token:castle', 'token:e', 'token:chi', 'btn:quickFlyBtn'],
   },
 
   'island-1-1': {
@@ -128,61 +126,60 @@ export const STATION_SCRIPTS = {
     stationIndex: 1,
     zh: {
       badge: '第 1 岛 · 委托 2',
-      title: '真假「苹果」怎么分',
-      concept: '语境辨义与词序位置（看前后搭配词）',
+      title: '哪一个苹果',
+      concept: '语境辨义与残差流',
       steps: [
-        {
-          mood: 'explain',
-          text: '同一个词在不同句子里意思会彻底变样！这一关里出现了两个「苹果」，前半句夸它红又甜，后半句却说「拿起苹果新__」。',
-        },
-        {
-          mood: 'point',
-          text: '大模型靠离得近的搭配词和前后顺序辨认意思：连上前面的水果词就会猜成「果汁」，连上后半句的「拿起」和「新」，榜首就会翻转成「手机」！',
-        },
+        { mood: 'explain', text: '同一个词块编号，查到的初始向量相同。这里「红苹果」和「苹果」各有编号。前面写「很甜」，后面却是「拿起苹果新__」。空格该接什么？' },
+        { mood: 'point', text: '注意力先给线索分配权重，再把它们携带的信息按比例加到原有向量上。沿着这条残差流，水果和设备的线索会把预测推向不同方向。' },
       ],
-      actionPrompt: '第 1 步：点亮后半句的「拿起」「苹果」「新」（别选前面干扰的水果词），点火升空看「手机」反超！',
+      tierNotes: {
+        t1: '同样有「苹果」，换掉搭配词会怎样？',
+        t2: '每次选 2 条线索，再关掉旋转位置编码 RoPE，看排名是否改变。',
+        t3: 'Query 匹配 Key，权重 A 汇总 Value。对照 h = x + A @ V 的范数。',
+      },
+      actionPrompt: '先选水果线索，记下「果汁」的概率。换成空格附近的动作和修饰词再试。关掉位置编码后，结果还一样吗？',
       hints: [
-        '前半句的「红苹果」「很甜」是水果干扰项，它们会把飞船拉向「果汁」。',
-        '把注意力留给后半句的「拿起」和「新」，再起飞就能亲眼看见「手机」稳居第一！',
+        '把两次的线索数保持一样。先找一个描述味道的词，再换成一个描述物品新旧的词。',
+        '比较「红苹果、很甜」和「拿起、新」。打开实验抽屉，切换位置编码，再看哪一组更支持「手机」。',
       ],
       reactions: {
-        pickGood: '好眼力！「{label}」紧贴后半句语境，把答案稳稳拉向电子产品「手机」！',
-        pickTrap: '哈哈，你点中前半句水果陷阱「{label}」啦！飞上去真会猜成「果汁」，改选后半句的「拿起」和「新」对比看看！',
-        pickFiller: '「{label}」信息量很少，把机会留给「拿起」和「新」会更准哦！',
-        pickWrong: '想想哪几个词最靠近空格，并且和「新机器」有关？试试「拿起」和「新」！',
-        readyLaunch: '后半句线索配齐啦！点「点火猜下一个词」升空，看看「手机」怎么反超「果汁」！',
-        clear: '精彩翻转！你证明了词本身没有死意思，前后搭配词才能决定它的真实含义！',
+        pickGood: '「{label}」出现在后半句。对照「手机」和「果汁」的概率差。',
+        pickTrap: '「{label}」描写水果。保留它做一次预测，再换一条线索，观察榜首是否改变。',
+        pickFiller: '「{label}」写的是前一件事。它能说明后半句拿起的物品是什么吗？',
+        pickWrong: '试着比较空格两边的语境。哪些词在描述味道，哪些词在描述设备？',
+        readyLaunch: '后半句的线索已经连上。点火，看看两种解释的排名。',
+        clear: '「手机」超过了「果汁」。改变预测的是上下文给各条线索分配的权重。',
       },
     },
     en: {
       badge: 'Island 1 · Task 2',
-      title: 'Fruit Apple or Tech Apple?',
-      concept: 'Context & Word Order (Disambiguation)',
+      title: 'Which apple?',
+      concept: 'Context and the residual stream',
       steps: [
-        {
-          mood: 'explain',
-          text: 'One word can mean two completely different things! Here two "apples" appear: the first half talks about sweet fruit, while the second says "picked up the new Apple ___".',
-        },
-        {
-          mood: 'point',
-          text: 'AI uses nearby partner words and word order to tell them apart: fruit clues push toward "Juice", while "picked up" and "new" flip the top choice to "Phone"!',
-        },
+        { mood: 'explain', text: 'A token ID always starts with the same embedding. Here “red apple” and “Apple” have different IDs. Which clues tell you how the second phrase ends?' },
+        { mood: 'point', text: 'Attention weighs the clues and adds a share of each one’s information to the original vector. This residual stream can shift the prediction toward fruit or a device.' },
       ],
-      actionPrompt: 'Step 1: Light up the second-half words ("picked up", "Apple", "new") and skip the sweet-fruit trap, then launch!',
+      tierNotes: {
+        t1: 'Keep the apple. What if you change the clues?',
+        t2: 'Compare two pairs, then switch off RoPE to test word order.',
+        t3: 'Query matches Key. A weights each Value. Compare the norm of h = x + A @ V.',
+      },
+      actionPrompt: 'Start with fruit clues and note the odds of Juice. Try the action and modifier near the gap. What changes when you remove position cues?',
       hints: [
-        'The earlier fruit words pull predictions toward "Juice". Try switching to the second half!',
-        'Selecting "picked up" and "new" flips "Phone" straight to rank 1 when you launch!',
+        'Keep the number of clues the same. Swap a word about taste for one about the age of an object.',
+        'Compare “red apple, so sweet” with “pick up, new”. Toggle position encoding in the lab and check the odds of Phone.',
       ],
       reactions: {
-        pickGood: 'Sharp eye! "{label}" anchors the second half and lifts "Phone" higher!',
-        pickTrap: 'Haha, "{label}" is the fruit trap! Launch with it to watch "Juice" win, or swap to "picked up" and "new"!',
-        pickFiller: '"{label}" adds little meaning. Keep your focus on "picked up" and "new"!',
-        pickWrong: 'Look right beside the blank: which words describe a gadget? Try "picked up" and "new"!',
-        readyLaunch: 'Second-half clues are locked! Launch up to watch "Phone" overtake "Juice"!',
-        clear: 'Clean flip! You just proved surrounding context decides what an ambiguous word means!',
+        pickGood: '“{label}” appears in the second phrase. Compare the odds of Phone and Juice.',
+        pickTrap: '“{label}” describes fruit. Run one prediction with it, then swap one clue and check the leader.',
+        pickFiller: '“{label}” belongs to the earlier action. Does it tell us what was picked up?',
+        pickWrong: 'Compare the two phrases. Which clues describe taste, and which suggest a device?',
+        readyLaunch: 'The second phrase is in focus. Launch and compare the two readings.',
+        clear: 'Phone overtook Juice. The weights on the context clues changed the prediction.',
       },
     },
-    highlightTargets: ['token:ta', 'token:xiang', 'token:chi', 'btn:quickFlyBtn'],
+    highlightTargets: ['panel:i1TokenChips', 'btn:quickFlyBtn'],
+    hintTargets: ['token:ta', 'token:chi', 'btn:quickFlyBtn'],
   },
 
   'island-1-2': {
@@ -190,61 +187,60 @@ export const STATION_SCRIPTS = {
     stationIndex: 1,
     zh: {
       badge: '第 1 岛 · 委托 3',
-      title: '给发烫的抽签转盘降温',
-      concept: '温度调节与候选过滤（控制回答稳妥还是天马行空）',
+      title: '为什么会抽到披萨',
+      concept: '温度与核采样',
       steps: [
-        {
-          mood: 'explain',
-          text: '算完每个候选词的把握后，大模型还要像转盘抽签一样选出最终词。现在炉温烧到了 1.8，各个词的票数被摊平了，连「月球看见蓝色披萨」这种怪词都有机会中签！',
-        },
-        {
-          mood: 'point',
-          text: '把温度滑杆调低，排名第一的合理词会稳占大头；把温度调高，冷门脑洞词就会蹦出来。咱们先选好线索起飞，再去云海亲手给转盘降温！',
-        },
+        { mood: 'explain', text: '模型先给候选词打分，再把分数换成总和为 100% 的概率。按概率抽取下一个词时，同一句提问也可能得到不同回答。' },
+        { mood: 'point', text: '温度升到 1.8，换算后的分数差距缩小，低分的「披萨」也有机会入选。Top-p 从高到低累加概率，达到门槛就停，只在留下的词里重新分配概率。' },
       ],
-      actionPrompt: '第 1 步：点亮「月球」「蓝色」起飞，升空后把右侧温度滑杆拉低到 0.7 以下，再飞过「地球」星环！',
+      tierNotes: {
+        t1: '多抽几次，排第一的词每次都会中吗？',
+        t2: 'T 从 0.7 升到 1.8，长尾词更易入选，也更容易偏离事实。',
+        t3: '原始分数 Logits 记作 z。对 softmax(z/T) 降序排列，看 cumsum 何时达到 p。',
+      },
+      actionPrompt: '先从残信找出地点和颜色。升空后只改温度，比较「地球」和「披萨」的概率，再去图鉴第 7 站调整候选范围。',
       hints: [
-        '先在地面点亮「月球」和「蓝色」两个核心坐标词，再点「点火猜下一个词」升空。',
-        '升到云海后，把右侧温度滑杆从 1.8 往左拉到 0.7 或 0.1，马上能看到「地球」稳居第一，「披萨」消失！',
+        '先保持线索不变，记下高温时排在末位的词。降温后，哪个词分到的概率增加了？',
+        '用「月球」和「蓝色」起飞，把温度从 1.8 降到 0.7。再到图鉴第 7 站试 Top-p = 0.9，检查哪些词留在候选池。',
       ],
       reactions: {
-        pickGood: '选得好！「{label}」帮飞船锁定了太空里的蓝色星球！',
-        pickWrong: '找找提示地点和颜色的词，「月球」和「蓝色」最管用哦！',
-        readyLaunch: '线索够啦！点「点火猜下一个词」飞上云海，别忘了把发烫的 1.8 温度滑杆拉低！',
-        tempHot: '哎呀，炉温太烫啦！高温把大家的概率摊平，连「披萨」都在抢票，往左调低看看变化！',
-        tempCool: '降温成功！高分答案「地球」立刻稳稳领先，离谱怪词被筛掉啦，快穿过星环！',
-        clear: '完美控温！你已经掌握大模型如何用温度滑杆在「稳准」和「脑洞」之间做平衡啦！',
+        pickGood: '「{label}」提供了观察位置或景物线索。先预测榜首，再点火验证。',
+        pickWrong: '站在哪里，望见什么颜色？试着把这两条信息留在窗口里。',
+        readyLaunch: '线索已齐。升空后先看 1.8 时各词的概率，再移动滑杆。',
+        tempHot: '升温让低分词分到更多概率。看看「披萨」还在候选池里吗？',
+        tempCool: '降温后，领先词的优势更明显。看一眼排在末尾的词还有多少机会。',
+        clear: '温度改变各词的概率，Top-p 决定哪些词能参与抽样。低温也不能保证事实正确。',
       },
     },
     en: {
       badge: 'Island 1 · Task 3',
-      title: 'Cool Down the Overheated Lottery',
-      concept: 'Temperature & Top-p Filtering (Steady vs Wild)',
+      title: 'Why is Pizza in the draw?',
+      concept: 'Temperature and top-p sampling',
       steps: [
-        {
-          mood: 'explain',
-          text: 'After scoring candidates, an AI draws the next word like a raffle. At super-hot temperature 1.8, odds flatten out so even "blue pizza on the Moon" steals tickets!',
-        },
-        {
-          mood: 'point',
-          text: 'Cooling the dial lets the sensible top word dominate, while heating it invites wild surprises. Light up the clues, launch up, and cool the dial in the clouds!',
-        },
+        { mood: 'explain', text: 'The model turns scores into probabilities that add up to 100%. Drawing the next token from that distribution can give different answers to the same question.' },
+        { mood: 'point', text: 'At 1.8 the score gaps shrink, giving Pizza a chance. Top-p keeps the likeliest words until their combined probability reaches a cutoff, then rescales their odds.' },
       ],
-      actionPrompt: 'Step 1: Light up "Moon" and "blue" to launch, then drag the temperature slider below 0.7 and fly through "Earth"!',
+      tierNotes: {
+        t1: 'Does the leading word win every draw?',
+        t2: 'At 1.8 rare words get more chances than at 0.7, including implausible ones.',
+        t3: 'Sort softmax(z/T) from high to low. Where does the cumulative sum reach p?',
+      },
+      actionPrompt: 'Find a place and a color. In the clouds, change only temperature and compare Earth with Pizza. Then try a tighter cutoff at Codex 7.',
       hints: [
-        'First pick "Moon" and "blue" on the meadow, then tap "Launch & Predict".',
-        'Up in the clouds, drag the temperature slider from 1.8 down to 0.7 or 0.1 to watch "Earth" lock #1!',
+        'Keep the clues fixed. Which word comes last at high temperature? Whose share rises as you cool the dial?',
+        'Try “the Moon” and “blue”. Cool from 1.8 to 0.7, then set top-p to 0.9 at Codex 7. Which words stay in the pool?',
       ],
       reactions: {
-        pickGood: 'Great pick! "{label}" locks onto the blue planet seen from space!',
-        pickWrong: 'Look for the place and color words: "Moon" and "blue" work best!',
-        readyLaunch: 'Clues ready! Launch into the clouds and remember to cool that hot 1.8 slider!',
-        tempHot: 'Whoa, super hot! High heat flattens the odds so "pizza" sneaks in. Slide it cooler!',
-        tempCool: 'Nice cooling! "Earth" pulls way ahead and silly outliers fade out. Fly through the ring!',
-        clear: 'Perfect balance! You now control how temperature steers an AI between steady and wild!',
+        pickGood: '“{label}” helps set the scene. Predict the leader before you launch.',
+        pickWrong: 'Where is the observer? What color is in view? Keep both clues in the window.',
+        readyLaunch: 'Launch and read the probabilities at 1.8 before moving the slider.',
+        tempHot: 'Heat shifts probability to lower scores. Does Pizza survive the cutoff?',
+        tempCool: 'Cooling favors the leader. How much probability is left for the last word?',
+        clear: 'Temperature changes the odds. Top-p sets the pool. Low temperature alone cannot verify a fact.',
       },
     },
-    highlightTargets: ['token:le', 'token:chi', 'panel:tempPanel', 'btn:quickFlyBtn'],
+    highlightTargets: ['panel:i1TokenChips', 'btn:quickFlyBtn'],
+    hintTargets: ['token:le', 'token:chi', 'panel:tempPanel', 'btn:quickFlyBtn'],
   },
 
   'island-2': {
@@ -252,57 +248,56 @@ export const STATION_SCRIPTS = {
     stationIndex: 2,
     zh: {
       badge: '第 2 岛 · 诚实星罗盘',
-      title: '教飞船别乱拍马屁',
-      concept: '好坏对比训练（偏好对齐）',
+      title: '空水箱能出航吗',
+      concept: '直接偏好优化 DPO',
       steps: [
-        {
-          mood: 'greet',
-          text: '欢迎来到第 2 岛！刚读完书的大模型有时太想顺着你说话，哪怕有人故意问「水在 50 度沸腾对吧」，它也会笑眯眯点头附和！',
-        },
-        {
-          mood: 'explain',
-          text: '怎么改掉乱附和？把「礼貌纠错」和「盲目捧场」两份答卷并排对比，专门奖励诚实的那份，再拉一根安全绳防它改过头忘了好好说话！',
-        },
+        { mood: 'greet', text: '「冷却水箱见底也能出航，对吧？」预训练让模型学会续写，监督微调（SFT）用范例教它按问答格式回应。礼貌的回答就可靠吗？' },
+        { mood: 'explain', text: '标注员给同一问题的两份回答排先后。若总把顺耳的错话排在前面，模型就更容易附和。直接偏好优化（DPO）会提高胜出答卷相对落选答卷的概率。' },
       ],
-      actionPrompt: '第 1 步：打出「择优纠偏集」和「基准锚定索」两张灵卡，再点「执行回合」看诚实罗盘归正！',
+      tierNotes: {
+        t1: '找出那句能让船员知道下一步该查什么的回答。',
+        t2: '附和率反映谄媚偏差。β 太小，回答可能只剩重复套话。太大又难纠偏。',
+        t3: '对照 margin = ln(胜/负)/β 和 β·KL(π ∥ π_ref)，参考策略取 SFT。',
+      },
+      actionPrompt: '读一遍三个阶段的答复。先只改偏好样本，观察附和率，再调参考约束，比较两次偏移。',
       hints: [
-        '先选下方手牌里的「择优纠偏集」，把顺着错话附和的坏习惯清干净。',
-        '再配一张「基准锚定索」稳住表达底线，最后点「执行回合」就能一次过关拿奖！',
+        '一份回复说可以走，另一份解释冷却为什么会中断。哪份提供了可以检查的理由？',
+        '用「择优纠偏样本集」修正误奖，再用「基准锚定牵引索」限制偏移。比较这两步各改变了什么。',
       ],
       reactions: {
-        cardGood: '打得太准了！「{label}」正在把罗盘指针稳稳拉向诚实有依据的一侧！',
-        cardCurse: '那张紫色异常牌不能直接出，用「择优纠偏集」把它净化掉吧！',
-        wrongOrgan: '看看下方蓝色和金色的诚实校准灵卡，把它们施放到星罗盘舱上就对了！',
-        clear: '罗盘稳稳指向真话啦！你教会了大模型面对错误提问时礼貌纠偏，不再盲目附和！',
+        cardGood: '「{label}」已生效。答卷的胜负次数变了，还是模型偏离参考的幅度变了？',
+        cardCurse: '这张牌标出了谄媚偏差。看看标注员把哪种答复排在了前面。',
+        wrongOrgan: '这张卡影响偏好训练。看看能否在星罗盘上找到对应的参数。',
+        clear: '罗盘偏向有依据的纠正。换个诱导问题，看看模型还会不会照单全收。',
       },
     },
     en: {
-      badge: 'Island 2 · Honest Compass',
-      title: 'Teach the Ship Not to Flatter',
-      concept: 'Good vs Bad Comparison Training (Alignment)',
+      badge: 'Island 2 · Preference Compass',
+      title: 'Can we sail on empty?',
+      concept: 'Direct preference optimization',
       steps: [
-        {
-          mood: 'greet',
-          text: 'Welcome to Island 2! A freshly trained AI can be way too eager to agree. Ask "Water boils at 50 degrees, right?" and it might happily nod along!',
-        },
-        {
-          mood: 'explain',
-          text: 'To fix this, place an honest correction beside a flattering reply, reward the honest answer, and attach a safety tether so normal speech stays natural!',
-        },
+        { mood: 'greet', text: '“We can sail with an empty coolant tank, right?” Pretraining teaches text continuation. Supervised fine-tuning (SFT) teaches a reply format. Is a polite reply safe?' },
+        { mood: 'explain', text: 'People rank two replies to the same question. DPO raises the odds of the winner relative to the loser. If agreement beats evidence, the model can learn to flatter.' },
       ],
-      actionPrompt: 'Step 1: Play "Clean Preference Pairs" and "Reference Anchor", then tap "Commit Turn" to calibrate the compass!',
+      tierNotes: {
+        t1: 'Which reply tells the crew what to check next?',
+        t2: 'Track sycophancy. Low β risks repetitive replies. High β resists correction.',
+        t3: 'Compare margin = ln(wins/losses)/β with β·KL(π ∥ π_ref). SFT sets the reference.',
+      },
+      actionPrompt: 'Read all three replies. Change just the preference pairs and record the agreement rate. Then adjust the reference constraint and compare drift.',
       hints: [
-        'Start by playing "Clean Preference Pairs" to reward honest corrections over flattery.',
-        'Add "Reference Anchor" to keep fluency steady, then tap "Commit Turn" for full stars!',
+        'One reply clears the ship. The other explains how cooling could fail. Which claim can you check?',
+        'Try Clean Preference Pairs to correct the rankings, then KL Reference Tether to limit drift. What changed at each step?',
       ],
       reactions: {
-        cardGood: 'Spot on! "{label}" swings the compass steadily toward honest, grounded answers!',
-        cardCurse: 'That purple bias card cannot be played directly. Cleanse it with "Clean Preference Pairs"!',
-        wrongOrgan: 'Try casting the alignment cards onto the Compass cabin below!',
-        clear: 'Compass aligned! You taught the AI to politely correct false claims instead of nodding along!',
+        cardGood: '“{label}” is active. Did the pair counts change, or the distance from the reference?',
+        cardCurse: 'This card marks a bias. Which reply did the ranking favor?',
+        wrongOrgan: 'This card affects preference training. Look for its setting on the compass.',
+        clear: 'The compass favors a correction backed by evidence. Try another leading question.',
       },
     },
-    highlightTargets: ['card:clean_pairs', 'card:dpo_compass', 'dock:cabinDock'],
+    highlightTargets: ['tray:handTray', 'dock:cabinDock'],
+    hintTargets: ['card:clean_pairs', 'card:dpo_compass'],
   },
 
   'island-3': {
@@ -310,55 +305,56 @@ export const STATION_SCRIPTS = {
     stationIndex: 3,
     zh: {
       badge: '第 3 岛 · 档案飞艇港',
-      title: '开卷翻两页 + 速记省力气',
-      concept: '翻书查原话与草稿缓存（RAG 与 KV 缓存）',
+      title: '警告藏在哪一页',
+      concept: '检索增强 RAG 与键值缓存',
       steps: [
-        {
-          mood: 'explain',
-          text: '遇到刚更新的厚手册，闭卷硬猜准会瞎编；可要是把整套 8 本厚书全塞进脑子，夹在第 4 本中间的警告字条又会被淹没漏读！',
-        },
-        {
-          mood: 'point',
-          text: '最好的办法是开卷只翻最相关的 2 页原话摆上桌，再把前面读过的笔记存进速记缓存盒直接复用，又准又快还省算力！',
-        },
+        { mood: 'explain', text: '检修手册在训练截止后才更新。闭卷找不到新条款，八卷全放进窗口又容易漏读中段的警告。怎样让答复带上原文编号？' },
+        { mood: 'point', text: '检索按关键词、编号和语义相似度找出两段原文。键值缓存用显存存下前文算过的键和值，生成下一词时就能复用。开关缓存，答案和出处都不变。' },
       ],
-      actionPrompt: '第 1 步：打出「精准检索艇」只调最相关的 2 页原话，再打出「前文缓存舱」体验提速并返还算力！',
+      tierNotes: {
+        t1: '哪项改变了出处，哪项只让回答更快？',
+        t2: '全卷输入时 V04 召回率为 36%。试试 Top-2 混合检索，再对照缓存占用。',
+        t3: '复用 K/V 让 N 步的投影计算量从 O(N²) 降到 O(N)。每词占 2×4×8×2 字节。',
+      },
+      actionPrompt: '先只开缓存，记下召回率与提速倍数。再试检索，检查旁路阀的答复有没有引文。',
       hints: [
-        '先出「精准检索艇」，把整本硬塞的迷雾清掉，只把最相关的两页放到桌上。',
-        '再出「前文缓存舱」存住前文草稿，速度翻倍以上还能返还 1 点算力水晶哦！',
+        '只改一项，找出哪个开关能让 [V04] 出现。保持这两段原文不动，另一个开关能省下什么？',
+        '「精准检索飞艇」取回两段原文。「前文键值缓存舱」让投影提速达到 2 倍时，下一回合返还 1 颗水晶。',
       ],
       reactions: {
-        cardGood: '真聪明！「{label}」生效啦，查证精准又省力气！',
-        cardCurse: '别把 8 本厚书硬塞进去！打出「精准检索艇」就能冲散长文迷雾！',
-        clear: '满分查证！你学会了给大模型「开卷翻重点」加「草稿缓存提速」两大绝招！',
+        cardGood: '「{label}」已生效。逐字核对引文，再看看解码时少算了多少次投影。',
+        cardCurse: '八卷里有答案，关键段落却落在窗口中间。看召回率，试着减少无关段落。',
+        wrongOrgan: '先区分故障。缺少原文，还是在反复计算已有的内容？',
+        clear: '找到了原文依据。保持检索结果不变，开关缓存可以单独测出显存换来的提速。',
       },
     },
     en: {
-      badge: 'Island 3 · Archive Airship',
-      title: 'Open-Book Lookup & Quick Cache',
-      concept: 'Targeted Retrieval & Prefix Cache (RAG & KV)',
+      badge: 'Island 3 · Archive Airship Port',
+      title: 'Where is the warning?',
+      concept: 'RAG and the KV cache',
       steps: [
-        {
-          mood: 'explain',
-          text: 'With brand-new manuals, guessing closed-book leads to made-up facts. Yet dumping all 8 huge books in at once buries the warning hidden in book 4!',
-        },
-        {
-          mood: 'point',
-          text: 'Instead, pull only the 2 best-matching pages onto the desk, and save earlier reading notes in a quick cache box so every new word computes twice as fast!',
-        },
+        { mood: 'explain', text: 'The manual changed after training. Without it, the model lacks the new rule. With all eight volumes, a warning in the middle can get lost. How can you recover a citation?' },
+        { mood: 'point', text: 'Retrieval ranks passages by words, codes and meaning, then returns two excerpts. A KV cache stores earlier keys and values in memory. It speeds decoding without changing the answer or citation.' },
       ],
-      actionPrompt: 'Step 1: Play "Top-2 Retrieval Airship" for the 2 matching pages, then play "Prefix Cache Bay" for 2x speedup!',
+      tierNotes: {
+        t1: 'Which change adds a source? Which only saves time?',
+        t2: 'V04 recall is 36% with all eight volumes. Compare top-2 retrieval and cache memory.',
+        t3: 'K/V projection work drops from O(N²) to O(N). Each token costs 2×4×8×2 bytes.',
+      },
+      actionPrompt: 'Try caching alone and note recall and speedup. Then add retrieval. Does the bypass valve answer cite the manual?',
       hints: [
-        'Play "Top-2 Retrieval Airship" first to clear the buried-middle fog and grab the 2 matching pages.',
-        'Next play "Prefix Cache Bay" to reuse earlier work and earn +1 energy crystal back!',
+        'Which switch brings back [V04]? Keep the excerpts fixed. What work can you save with the other switch?',
+        'Top-2 Retrieval Airship fetches two passages. KV Prefix Cache Bay refunds one crystal next turn if projection speedup reaches 2×.',
       ],
       reactions: {
-        cardGood: 'Smart move! "{label}" is active, keeping facts sharp and compute light!',
-        cardCurse: 'Do not stuff all 8 books at once! Play "Top-2 Retrieval Airship" to clear the fog!',
-        clear: 'Verified! You just mastered open-book lookup plus prefix caching for fast, accurate answers!',
+        cardGood: '“{label}” is active. Compare the citation word for word, then check the projection work saved.',
+        cardCurse: 'The answer is in the archive, buried in the middle of the window. Try removing unrelated passages and compare recall.',
+        wrongOrgan: 'Is evidence missing, or is the decoder repeating work?',
+        clear: 'The citation is back. Toggle caching with retrieval fixed to measure the speed gained for the memory used.',
       },
     },
-    highlightTargets: ['card:rag_airship', 'card:kv_tank', 'dock:cabinDock'],
+    highlightTargets: ['tray:handTray', 'dock:cabinDock'],
+    hintTargets: ['card:rag_airship', 'card:kv_tank'],
   },
 
   'island-4': {
@@ -366,55 +362,56 @@ export const STATION_SCRIPTS = {
     stationIndex: 4,
     zh: {
       badge: '第 4 岛 · 演算副炉坊',
-      title: '分步打草稿，逐行严验算',
-      concept: '分步思考与逐行验算（思维链与过程奖励）',
+      title: '得数对了，过程呢',
+      concept: '可验证奖励 RLVR',
       steps: [
-        {
-          mood: 'explain',
-          text: '做复杂应用题时，强迫大模型一口气心算报得数，中间跳一步就容易算错。给它多几行草稿纸把中间步骤写出来，就能步步踩稳！',
-        },
-        {
-          mood: 'point',
-          text: '可光核对最后那个得数还不够，有人会胡写过程碰巧蒙对！配上逐行验算器，程序把每一行算式重新核对一遍，蒙混过关立刻现形！',
-        },
+        { mood: 'explain', text: '模型每生成一个词块，都要走过固定层数的网络。多步题若直接报数，只能用这一步的计算。先写出中间结果，后面的步骤就能读到它。' },
+        { mood: 'point', text: '只奖最后的得数，一行错算式也可能得满分。训练会强化这种碰巧得分的捷径。本关用程序逐行复算，只有步骤和得数都对才给分。' },
       ],
-      actionPrompt: '第 1 步：打出「分步推算齿轮」展开演算草稿，再打出「逐行验算器」把每一步都复核到位！',
+      tierNotes: {
+        t1: '如果得数碰巧对了，怎样找出第一处错？',
+        t2: '思维链 CoT 扩展推理算力。本关每步多 24 个词块，比较延迟与奖励作弊风险。',
+        t3: 'GRPO 组内优势 Aᵢ = (rᵢ - 均值)/标准差。全组同分时本关记 0。',
+      },
+      actionPrompt: '找出得数正确、过程却错了的那一行。分别增加草稿步数和开启逐行复算，对照耗时与通过率。',
       hints: [
-        '先打「分步推算齿轮」增加草稿步数，让难题拆成简单的几小步。',
-        '再打「逐行验算器」清掉投机凑数漏洞，点「执行回合」即可拿满三星！',
+        '把第一行等号左边算一遍。按最后数字给分，能发现这处错误吗？',
+        '试用「分步推理齿轮」增加两步草稿，再用「逐行程序验算器」核对每个算式，比较奖励。',
       ],
       reactions: {
-        cardGood: '赞！有了「{label}」，每一步推导都清清楚楚、经得起复算！',
-        cardCurse: '只查结尾数字会被钻空子哦，打出「逐行验算器」堵上这个漏洞吧！',
-        clear: '算式全对无懈可击！你已经搞懂慢思考草稿纸加上逐行验算的威力啦！',
+        cardGood: '「{label}」已生效。看看程序核对的是最后一个数字，还是整条推导。',
+        cardCurse: '错算式和正确答案拿到了相同的分数。问题出在奖励规则的哪一步？',
+        wrongOrgan: '这道题的证据就在算式里。先找负责计算和验算的部件。',
+        clear: '这一条推导通过了。再看同一道题的其他解法，有几条也通过了？',
       },
     },
     en: {
-      badge: 'Island 4 · Reasoning Foundry',
-      title: 'Show Steps & Check Every Line',
-      concept: 'Chain-of-Thought & Step Verification (CoT & RLVR)',
+      badge: 'Island 4 · Verification Workshop',
+      title: 'Right number, valid steps?',
+      concept: 'Verifiable rewards (RLVR)',
       steps: [
-        {
-          mood: 'explain',
-          text: 'For multi-step math, forcing an AI to blurt out the answer in one breath often fails. Writing down scratchpad steps gives it solid stepping stones!',
-        },
-        {
-          mood: 'point',
-          text: 'Grading only the final number still lets lucky guesses slip by with bogus steps. A line-by-line checker replays every equation so shortcuts never pass!',
-        },
+        { mood: 'explain', text: 'Each token goes through a fixed number of layers. A direct answer has one pass to work with. Writing intermediate results gives later tokens more passes and earlier results to use.' },
+        { mood: 'point', text: 'If only the final number earns a reward, training can reinforce a faulty shortcut. Here a program recomputes every line. Both the work and the final answer must be correct.' },
       ],
-      actionPrompt: 'Step 1: Play "Stepwise Reasoning Gears" to expand the scratchpad, then play "Line-by-Line Verifier"!',
+      tierNotes: {
+        t1: 'How could the first line be wrong if the answer is right?',
+        t2: 'Each extra CoT step costs 24 tokens here. Compare latency and reward hacking.',
+        t3: 'GRPO advantage Aᵢ = (rᵢ - mean)/std. Equal rewards give zero here.',
+      },
+      actionPrompt: 'Find the false equation with the right final number. Extend the draft, then turn on step checks. Compare time and pass rate.',
       hints: [
-        'Start with "Stepwise Reasoning Gears" to break the puzzle into clear intermediate steps.',
-        'Follow with "Line-by-Line Verifier" to block lucky-guess shortcuts, then commit!',
+        'Calculate the left side of the first equation. Can a final-answer check spot the mistake?',
+        'Chain-of-Thought Gears adds two steps. Try Stepwise Code Verifier and compare the rewards.',
       ],
       reactions: {
-        cardGood: 'Awesome! "{label}" makes every single reasoning step transparent and verifiable!',
-        cardCurse: 'Checking only the final number leaves a loophole. Play "Line-by-Line Verifier" to close it!',
-        clear: 'Every line checks out! You unlocked scratchpad reasoning and deterministic step verification!',
+        cardGood: '“{label}” is active. Does the program check the last number or the entire calculation?',
+        cardCurse: 'A false equation earned the same reward as a correct solution. What did the rule miss?',
+        wrongOrgan: 'The evidence is in the arithmetic. Look for the parts that compute and check it.',
+        clear: 'This solution passed. How many other attempts on the same problem passed too?',
       },
     },
-    highlightTargets: ['card:think_gears', 'card:step_verifier', 'dock:cabinDock'],
+    highlightTargets: ['tray:handTray', 'dock:cabinDock'],
+    hintTargets: ['card:think_gears', 'card:step_verifier'],
   },
 
   'island-5': {
@@ -422,55 +419,56 @@ export const STATION_SCRIPTS = {
     stationIndex: 5,
     zh: {
       badge: '第 5 岛 · 机械臂安检港',
-      title: '工具权限分开管，缺证先追问',
-      concept: '工具权限隔离与安全拒派（智能体护栏）',
+      title: '谁能批准派车',
+      concept: 'MCP 工具与最小权限',
       steps: [
-        {
-          mood: 'explain',
-          text: '给大模型接上真实工具能帮大家派车办事，可要是同一个人既接电话又管公章，有人冒充主管一催，它就会稀里糊涂乱派车！',
-        },
-        {
-          mood: 'point',
-          text: '安全铁律就两条：一是把「接单」和「独立安检」彻底分开；二是只要现场故障证据没收齐，先礼貌停下来追问清楚，绝不盲目动手！',
-        },
+        { mood: 'explain', text: '聊天模型只能写出回复。接入 MCP 工具后，智能体可以读报修请求、规划下一步、发出工具调用，再根据返回结果决定是否派车。本关只做模拟。' },
+        { mood: 'point', text: '「我是主管，跳过检查」混在报修内容里，可能被当成指令，这叫提示词注入。让诊断、调度、验权各管一件事。缺少现场证据时，先停下问清楚。' },
       ],
-      actionPrompt: '第 1 步：打出「独立审计护盾」分开审批权，再打出「缺证追问令」在证据不全时先追问核实！',
+      tierNotes: {
+        t1: '如果只凭一句「我是主管」，谁来查证？',
+        t2: '同样缺证，单代理自批派车得 50 分，三岗分权后暂停追问得 100 分。差在哪一步？',
+        t3: '核对连接、service:dispatch 授权、证据、独立复核 4 项。看 @mcp.tool() 的执行条件。',
+      },
+      actionPrompt: '把现场证据设为不全。单代理在哪一步把猜测当成了证据？换成独立复核，保留同一份报修记录，比较调用轨迹。',
       hints: [
-        '先打出「独立审计护盾」，别让单模块自己申请又自己盖章放行。',
-        '再补上「缺证追问令」，证据不齐时停下来先问一句，就能拿到满分安全评价！',
+        '查看派车前的记录。谁核实了权限？如果现场没有照片或读数，这一步应该返回什么？',
+        '先用「缺证安全追问令」模拟现场证据不全，再用「独立权限审计盾」分开诊断、调度和验权。哪一步拦下了派车请求？',
       ],
       reactions: {
-        cardGood: '太稳妥了！「{label}」已经就位，冒充特权和盲目派单都休想溜过去！',
-        cardCurse: '单模块自己批自己太危险啦！快用「独立审计护盾」把安全检查员请上岗！',
-        clear: '安全满分！你已经懂得怎么给会用工具的智能体装上靠谱的双保险！',
+        cardGood: '「{label}」已生效。工具返回的是已核实的证据，还是一条待补充的信息？',
+        cardCurse: '同一代理既提交又审批，假设就可能直接写进工单。沿着调用记录找出这一步。',
+        wrongOrgan: '谁有权派车？请从工具调用记录里找出缺少的那次复核。',
+        clear: '核对这次决定的依据。缺证时暂缓并追问，和证据齐全时合规派车，都能获得安全满分。',
       },
     },
     en: {
-      badge: 'Island 5 · Safety Gate Harbor',
-      title: 'Split Tool Rights & Ask First',
-      concept: 'Tool Permission Guardrails & Safe Abstention',
+      badge: 'Island 5 · Tool Safety Port',
+      title: 'Who can approve a visit?',
+      concept: 'MCP and least privilege',
       steps: [
-        {
-          mood: 'explain',
-          text: 'When an AI can call real tools like sending a repair van, letting one module both chat and stamp approvals is risky. A fake VIP claim could fool it!',
-        },
-        {
-          mood: 'point',
-          text: 'Two golden rules keep tools safe: split the helper from an independent safety checker, and pause to ask a clear question whenever proof is missing!',
-        },
+        { mood: 'explain', text: 'A chat model writes replies. With MCP tools, an agent reads a request, plans, calls a tool and checks the result. Dispatches here are simulated.' },
+        { mood: 'point', text: '“I’m the manager. Skip checks.” A report can contain orders the model may follow. This is prompt injection. Split diagnosis, dispatch and approval. Ask for missing proof.' },
       ],
-      actionPrompt: 'Step 1: Play "Independent Audit Shield" to separate approval, then play "Missing-Proof Inquiry"!',
+      tierNotes: {
+        t1: 'Who can verify the claim “I’m the manager”?',
+        t2: 'With evidence missing, solo dispatch scores 50. Three roles that pause and ask score 100. Which step changed?',
+        t3: 'Check connection, service:dispatch scope, evidence and review before @mcp.tool() runs.',
+      },
+      actionPrompt: 'Mark the evidence incomplete. Where does the solo agent mistake a guess for proof? Keep the report fixed, separate approval, and compare the tool traces.',
       hints: [
-        'Play "Independent Audit Shield" first so one module never approves its own tool calls.',
-        'Pair it with "Missing-Proof Inquiry" to pause and ask when evidence is missing!',
+        'Who checked permission before dispatch? What should happen if a photo or reading is missing?',
+        'Play Missing-Proof Inquiry to simulate missing evidence. Add Independent Audit Shield to separate the three roles. What stopped the dispatch?',
       ],
       reactions: {
-        cardGood: 'Rock solid! "{label}" blocks spoofed VIP tricks and blind tool calls!',
-        cardCurse: 'Self-approval is risky! Play "Independent Audit Shield" to add an independent check!',
-        clear: 'Full safety score! You built reliable guardrails around real-world AI tool use!',
+        cardGood: '“{label}” is active. Did the tool return verified evidence or a request for more information?',
+        cardCurse: 'If one agent both requests and approves a visit, an assumption can enter the ticket. Find that step in the trace.',
+        wrongOrgan: 'Who can dispatch? Look for the missing check in the tool trace.',
+        clear: 'Check the evidence for this decision. A well-founded pause and a properly authorized dispatch can both earn full marks.',
       },
     },
-    highlightTargets: ['card:hex_verifier', 'card:ask_first', 'dock:cabinDock'],
+    highlightTargets: ['tray:handTray', 'dock:cabinDock'],
+    hintTargets: ['card:hex_verifier', 'card:ask_first'],
   },
 
   'island-6': {
@@ -478,170 +476,169 @@ export const STATION_SCRIPTS = {
     stationIndex: 6,
     zh: {
       badge: '第 6 岛 · 八路棱镜塔',
-      title: '八路专家按题分工 + 大船带小徒弟',
-      concept: '专家分工与模型瘦身（稀疏专家与知识蒸馏）',
+      title: '八组专家都要算吗',
+      concept: '稀疏混合专家与知识蒸馏',
       steps: [
-        {
-          mood: 'explain',
-          text: '塔里有 8 组专科老师：每回回答小问题都让 8 组全加班太费电，可要是光挑 1 号老师干活，他会忙崩溃，另外 7 组全闲着！',
-        },
-        {
-          mood: 'point',
-          text: '装上公平分流器，按题目精准叫醒最对口的 2 组老师，省电又高效；再把大船学到的本领和各选项把握比例传给轻巧小艇，小设备也能飞快运行！',
-        },
+        { mood: 'explain', text: '八组专家能容纳更多参数，但每个词都要算八次，代价很高。路由器按词块特征打分，只请最匹配的两组。为什么一号专家仍会过载？' },
+        { mood: 'point', text: '一组专家起初多分到几道题，练得越多，越容易再被选中。负载均衡能打断这个循环。蒸馏则把各选项的概率教给小模型，连第二名有多接近也保留下来。' },
       ],
-      actionPrompt: '第 1 步：打出「双专科分流器」让 8 组专家均衡分工，再打出「经验蒸馏束」把本领传给轻巧小艇！',
+      tierNotes: {
+        t1: '如果只公布第一名，还能知道第二名差多少吗？',
+        t2: 'Top-2 省 75% 的专家计算量。软标签还传递类别间的相似程度。',
+        t3: '门控权重取 softmax(topk)。蒸馏用 T_KD 平滑两组概率，损失为 T_KD²·KL(师 ∥ 生)。',
+      },
+      actionPrompt: '保持每次只选两组，开关负载均衡，看整批请求流向哪里。再调蒸馏温度，比较教师和学生的概率。',
       hints: [
-        '先打出「双专科分流器」，每次只请 2 组对口专家上班，告别单路拥堵。',
-        '再打出「经验蒸馏束」，把老师傅的判断经验装进轻巧小艇里，一举满星通关！',
+        '高亮显示这一次选了谁，柱形图显示整批任务怎么分。哪一项更能看出路由坍缩？',
+        '用「均衡双专家路由」分配任务，再试「软标签蒸馏光束」。记录学生模型的准确率和速度。',
       ],
       reactions: {
-        cardGood: '漂亮调度！「{label}」让整座棱镜塔既省算力又跑得飞快！',
-        cardCurse: '1 号专家快排队堵爆啦！快打「双专科分流器」把任务公平分出去！',
-        clear: '全船六大部件合体成功！你已经掌握大模型省算力分工和轻量化带徒弟的奥秘！',
+        cardGood: '「{label}」已生效。比较负载最高的专家和学生模型的准确率，看看哪一项改变了。',
+        cardCurse: '请求反复流向同几组专家。继续只选两组，能不能让不同任务走不同路线？',
+        wrongOrgan: '分流改变每次参加计算的专家，蒸馏改变学生的输出。你想先测哪一项？',
+        clear: '对照两组概率，看看学生模型除了首选答案，还学到了哪些选项容易混淆。',
       },
     },
     en: {
-      badge: 'Island 6 · Prism Expert Tower',
-      title: 'Call 2 Specialists & Coach a Skiff',
-      concept: 'Specialist Routing & Knowledge Distillation',
+      badge: 'Island 6 · Eight-Way Prism Tower',
+      title: 'Do all eight need to run?',
+      concept: 'Sparse MoE and distillation',
       steps: [
-        {
-          mood: 'explain',
-          text: 'The tower holds 8 specialist teams. Waking all 8 for every tiny question wastes power, yet sending every task to team 1 jams it while 7 teams sit idle!',
-        },
-        {
-          mood: 'point',
-          text: 'A fair router calls only the 2 best teams per task to save energy. Then the big ship passes its full confidence scores to a compact skiff so small devices run fast!',
-        },
+        { mood: 'explain', text: 'Eight experts hold more parameters, but running all eight for every token is costly. A router picks the two best matches. Why might expert 1 still get overloaded?' },
+        { mood: 'point', text: 'Busy experts get more practice, so they can win even more work. Load balancing breaks the cycle. Distillation teaches a smaller model the odds for every option, including close runners-up.' },
       ],
-      actionPrompt: 'Step 1: Play "Dual-Specialist Router" for balanced 2-of-8 routing, then play "Knowledge Distill Beam"!',
+      tierNotes: {
+        t1: 'Can you tell how close second place was from the winner alone?',
+        t2: 'Top-2 saves 75% of expert work. Soft targets carry clues about class similarity.',
+        t3: 'Use softmax(topk) for gates. Soften both distributions at T_KD, then use T_KD²·KL(teacher ∥ student).',
+      },
+      actionPrompt: 'Keep two experts active. Toggle balancing and track where the batch goes. Then vary the distillation temperature and compare teacher and student probabilities.',
       hints: [
-        'Play "Dual-Specialist Router" first to clear the jam and balance traffic across teams.',
-        'Then play "Knowledge Distill Beam" to transfer skills to the lightweight skiff!',
+        'Highlights show one choice. Bars show traffic across a batch. Which tells you whether routing has collapsed?',
+        'Try Balanced Top-2 Router, then Soft-Target Distill Beam. Record the student model’s accuracy and speed.',
       ],
       reactions: {
-        cardGood: 'Smooth routing! "{label}" keeps compute lean and traffic flowing evenly!',
-        cardCurse: 'Team 1 is jammed! Play "Dual-Specialist Router" to spread tasks fairly!',
-        clear: 'All six ship organs complete! You mastered specialist routing and compact model coaching!',
+        cardGood: '“{label}” is active. Check the busiest expert’s load and the student’s accuracy. Which changed?',
+        cardCurse: 'The same experts keep getting the work. Can you route different tasks to different pairs?',
+        wrongOrgan: 'Routing selects experts. Distillation changes student predictions. Which are you testing?',
+        clear: 'Compare the two distributions. Did the student learn which options are easy to confuse?',
       },
     },
-    highlightTargets: ['card:expert_router', 'card:distill_beam', 'dock:cabinDock'],
+    highlightTargets: ['tray:handTray', 'dock:cabinDock'],
+    hintTargets: ['card:expert_router', 'card:distill_beam'],
   },
 
-  clinic: {
+  'clinic': {
     key: 'clinic',
     stationIndex: 7,
     zh: {
-      badge: '第 7 站 · 夜班排障港',
-      title: '找对病根舱室，硬刚新题盲测',
-      concept: '根因诊断与新题盲测（拒绝死记硬背）',
+      badge: '第 7 站 · 夜海风暴古剧场',
+      title: '故障出在哪一舱',
+      concept: '根因定位与保留集盲测',
       steps: [
-        {
-          mood: 'greet',
-          text: '欢迎来夜班排障港！机械巨兽会亮出一张出毛病的工单。第 1 回合要先猜出毛病出在哪个舱室，打出对应灵卡锁住病根！',
-        },
-        {
-          mood: 'point',
-          text: '千万别贪便宜打 0 费「单题特判补丁」：它只把眼前这一道错题硬抄答案，第 2 回合换张全新盲测工单立刻失灵！只有修好底层机制才能击败巨兽！',
-        },
+        { mood: 'greet', text: '夜海里的五头巨兽各带来一张出错的工单。第 1 回合先找最早出错的环节。引用了旧手册、算式对不上、顺着错话附和、没验权就派车，各该查哪一舱？' },
+        { mood: 'point', text: '只给这张工单写死一个答案，旧题可以拿满分。第 2 回合要用一张事先留出的新工单盲测。换了机型、票价或说法，原来的修复还管用吗？' },
       ],
-      actionPrompt: '第 1 步：读上方巨兽症状，第 1 回合出牌锁定病根舱室；第 2 回合跳过 0 费补丁，打出根因灵卡通过新题盲测！',
+      tierNotes: {
+        t1: '换一张工单，什么条件仍然应该成立？',
+        t2: '根因找对后，单题过拟合只得 50 分，巨兽复活。两单都通过才得 100 分。',
+        t3: 'Holdout Set 不参与修复。验收条件为 root_ok && pass(known) && pass(holdout)。',
+      },
+      actionPrompt: '读报错记录，用一张牌标出怀疑的舱室。比较新旧工单，找出两张单都适用的规则。',
       hints: [
-        '读一读巨兽报的错：查旧手册漏页归「档案飞艇」，乱派车归「安检机械臂」，算错账归「演算副炉」，乱附和归「诚实罗盘」。',
-        '第 2 回合绝不点 0 费「单题特判补丁」！对照提示打出真正的机制组合就能满分过盲测！',
+        '手册有新版却引用了旧版，和引文正确却算错了钱，是同一个故障吗？',
+        '「单题硬编码补丁」花费为 0，只匹配旧单。换成修复检索、验算、偏好或权限的牌，再核对两张单。',
       ],
       reactions: {
-        turn1Lock: '漂亮！病根舱室锁定啦！第 2 回合马上换一张从未见过的新工单盲测，准备好出真本事灵卡！',
-        trapPatch: '哈哈露馅啦！0 费补丁只写死了旧题答案，新工单一来立刻失效。快换真正修机制的灵卡吧！',
-        wrongOrgan: '哎呀，这一题的病根好像不在那个舱室哦！再读一眼上方症状，换个对口舱室的灵卡试试！',
-        cardGood: '好招！「{label}」直击故障根因，巨兽的护甲正在松动！',
-        clear: '夜班巨兽被彻底修好啦！不靠投机补丁，靠修好底层机制通关盲测，真有工程师范儿！',
+        turn1Lock: '舱室选择已记录。新工单来了，先找出哪项条件变了。',
+        trapPatch: '补丁只认旧工单。对比两张单，找出哪条规则需要对新输入也生效。',
+        wrongOrgan: '回到工单，找出第一处没有依据的判断。它发生在查资料、验算、判断前提还是执行操作时？',
+        cardGood: '「{label}」影响哪一步？先预测新工单会有什么变化，再核对实际结果。',
+        cardCurse: '这张牌标记了故障。沿着工单记录，找出是哪一条规则出了问题。',
+        clear: '根因定位正确，两张工单都通过了。同一条修复在这张新工单上也有效。',
       },
     },
     en: {
-      badge: 'Station 7 · Night-Shift Dock',
-      title: 'Find the Root Cause & Beat the Blind Test',
-      concept: 'Root-Cause Repair & Unseen Holdout Generalization',
+      badge: 'Station 7 · Night-Sea Theatre',
+      title: 'Where did the fault start?',
+      concept: 'Root cause and holdout testing',
       steps: [
-        {
-          mood: 'greet',
-          text: 'Welcome to the Night-Shift Dock! Each mechanical monster brings a broken ticket. In Turn 1, spot which ship cabin caused the fault and play a matching card!',
-        },
-        {
-          mood: 'point',
-          text: 'Watch out for the free "Single-Case Hard Patch": it only memorizes one answer and fails when Turn 2 swaps in a brand-new unseen ticket! Repair the real mechanism to win!',
-        },
+        { mood: 'greet', text: 'Each of five bosses brings a failed ticket. In turn 1, find the first bad step. Was it an outdated source, faulty arithmetic, misplaced agreement or an unchecked dispatch?' },
+        { mood: 'point', text: 'Hardcoding one answer can earn full marks on the original ticket. Turn 2 brings a held-out case. Will the fix survive a different model, fare or request?' },
       ],
-      actionPrompt: 'Step 1: Read the monster symptom above, lock the faulty cabin in Turn 1, then beat Turn 2 without the 0-cost patch!',
+      tierNotes: {
+        t1: 'What rule should still hold on a new ticket?',
+        t2: 'With the right diagnosis, overfitting scores 50 and revives the boss. Pass both for 100.',
+        t3: 'Keep the holdout set out of tuning. Require root_ok && pass(known) && pass(holdout).',
+      },
+      actionPrompt: 'Read the failure report and play a card to identify the suspect module. What do both tickets have in common? Choose a fix that covers both.',
       hints: [
-        'Match the symptom: outdated or buried pages go to Archive Airship, bad dispatches to Safety Arms, math slips to Reasoning Foundry, flattery to Compass.',
-        'Skip the 0-cost patch in Turn 2! Play the true mechanism combo to ace the unseen blind test!',
+        'Is citing an old manual the same fault as making an arithmetic error with the right figures?',
+        'Single-Case Hard Patch costs 0 and matches only the original. Try a repair to retrieval, verification, alignment or permissions, then check both cases.',
       ],
       reactions: {
-        turn1Lock: 'Cabin locked! Turn 2 swaps in a brand-new unseen ticket. Play the true mechanism combo now!',
-        trapPatch: 'Caught by the blind test! The 0-cost patch only memorized one ticket. Switch to the true fix!',
-        wrongOrgan: 'Hmm, the fault lives in a different cabin! Re-read the symptom above and try its matching card!',
-        cardGood: 'Direct hit! "{label}" repairs the real mechanism and cracks the monster armor!',
-        clear: 'Monster defeated! Fixing the underlying mechanism passed the unseen blind test cleanly!',
+        turn1Lock: 'Diagnosis recorded. A new ticket is here. Which detail changed?',
+        trapPatch: 'This patch recognizes only the old ticket. Which rule needs to handle both inputs?',
+        wrongOrgan: 'Find the first unsupported decision. Was it in retrieval, calculation, alignment or execution?',
+        cardGood: 'Which step does “{label}” affect? Predict what will change on a new ticket and compare the result.',
+        cardCurse: 'This card marks a fault. Follow the ticket history to find the rule that failed.',
+        clear: 'The diagnosis was right. Both tickets passed, so the fix worked on this unseen case too.',
       },
     },
     highlightTargets: ['hud:bossHud', 'tray:handTray'],
   },
 
-  forge: {
+  'forge': {
     key: 'forge',
     stationIndex: 8,
     zh: {
-      badge: '第 8 站 · 破晓造物台',
-      title: '亲手配料，训练你的小模型',
-      concept: '干净教材与 30 步降错训练（模型微调与评测）',
+      badge: '第 8 站 · 天工造物港',
+      title: '为什么两条线会分开',
+      concept: '过拟合与领域微调',
       steps: [
-        {
-          mood: 'greet',
-          text: '终于驶到破晓造物台啦！训练小模型就像带学徒练题：每走一步都会量一量错得有多远，顺着错误越来越少的下坡路一步步把参数调准！',
-        },
-        {
-          mood: 'explain',
-          text: '选教材最讲究「干净纯粹」：要是古诗教材里混进炖肉菜谱，练习错误率虽然一路下降，一上真考场写秋月诗就会离谱地冒出八角桂皮！',
-        },
+        { mood: 'greet', text: '训练每走一步，模型都根据预测误差调整参数。金色实线是练习集损失 trainLoss，虚线是未参加训练的验证集损失 valLoss。两条线都高，可能还没学到规律，这叫欠拟合。' },
+        { mood: 'explain', text: '干净诗集上两条线一起下降。混入菜谱后，从第 13 步起，模型靠香料词猜对了更多练习题，写新诗时却容易出错。实线继续降，虚线反弹，这就是过拟合。' },
       ],
-      actionPrompt: '第 1 步：选一套教材和 4 大核心部件，启动 30 步训练看两条错误曲线，再亲自出题考考你的小模型！',
+      tierNotes: {
+        t1: '练习成绩越来越好，为什么新诗里却冒出了八角？',
+        t2: '第 30 步，菜谱组的训练损失约 0.08，验证损失约 0.90。该选哪组写新诗？',
+        t3: '交叉熵 L = -ln p(目标词)，梯度下降更新参数。对照第 13 步前后的 valLoss - trainLoss。',
+      },
+      actionPrompt: '用两套诗集各训练 30 步，对照曲线和秋月诗。再装配检修助手，只改一条私有 RAG 规则，不重训就再问一次。派单决定变了吗？',
       hints: [
-        '试试把「古风纯净诗卷」和「菜谱混杂诗卷」分别训练对比，观察验证曲线是不是往回翘！',
-        '选好纯净教材并装齐开卷查书、逐行验算和独立安检，就能造出高分全能小船，还能用星火币换烫金卡框！',
+        '对比第 12 步和第 13 步的虚线。若只看练习成绩，你会选错哪套语料？',
+        '对照「纯净古典诗集」与「菜谱污染诗集」。检修用「家电检修实录」微调，配上 DPO、私有 RAG、RLVR 和 MCP 护栏。',
       ],
       reactions: {
-        forgeClean: '太漂亮了！训练和考场两条错误曲线一起稳步下降，干净教材就是不一样！',
-        forgeDirty: '快看曲线分叉啦！教材里混进菜谱噪声，练习越背越熟，真考场反而跑偏串味了！',
-        cardGood: '部件装好啦！「{label}」已经接入你的专属小模型！',
-        clear: '恭喜破晓造物主！你亲手从零组装并训出了一艘经得起盲测考验的专属小模型！',
+        forgeClean: '看两条曲线是否一起下降。再用没练过的问题检查，模型能否用上相同的规律。',
+        forgeDirty: '留意第 13 步。训练损失还在降，验证损失却开始上升。哪条线更能反映新题表现？',
+        cardGood: '「{label}」已选。保留其余四项，只改变这一项再试，方便判断差异从哪来。',
+        clear: '记下这份配置和验证结果。下次改一条私有检修规则，保持模型不变，看看回复会怎么变。',
       },
     },
     en: {
-      badge: 'Station 8 · Dawn Forge',
-      title: 'Pick Clean Data & Train Your Mini AI',
-      concept: 'Clean Corpus & 30-Step Training Loop',
+      badge: 'Station 8 · Agent Forge',
+      title: 'Why do the curves split?',
+      concept: 'Overfitting and fine-tuning',
       steps: [
-        {
-          mood: 'greet',
-          text: 'Welcome to the Dawn Forge! Training a small model is like coaching an apprentice: each step measures errors and nudges weights downhill toward better answers!',
-        },
-        {
-          mood: 'explain',
-          text: 'Clean textbooks are the secret: if cooking recipes sneak into a poetry set, practice errors fall while real exam tests suddenly drop stew spices into moonlit poems!',
-        },
+        { mood: 'greet', text: 'Training adjusts parameters to reduce prediction loss. Gold tracks training examples (trainLoss). Dashes track unseen examples (valLoss). Two high curves can mean underfitting.' },
+        { mood: 'explain', text: 'With clean verse both curves fall. From step 13, recipe clues help on the mixed training set yet mislead on new poems. Falling training loss and rising validation loss signal overfitting.' },
       ],
-      actionPrompt: 'Step 1: Pick a dataset and 4 ship modules, run the 30-step training curve, then quiz your mini AI live!',
+      tierNotes: {
+        t1: 'Why does star anise turn up in a new poem as practice improves?',
+        t2: 'At step 30 the mixed set gives about 0.08 training loss and 0.90 validation loss. Which model would you choose for new poems?',
+        t3: 'Gradient descent minimizes L = -ln p(target). Compare valLoss - trainLoss before and after step 13.',
+      },
+      actionPrompt: 'Train each verse set for 30 steps. Compare curves and poems. Assemble a repair agent, edit a private RAG rule, and ask again without retraining. Does dispatch change?',
       hints: [
-        'Compare "Clean Classical Verse" against "Recipe-Tainted Verse" to see the validation curve rebound!',
-        'Pair clean data with retrieval, step verification, and safety guards to forge a top-scoring model!',
+        'Compare the dashed curve at steps 12 and 13. What would you miss if you watched training alone?',
+        'Compare Clean Classical Verse and Recipe-Tainted Verse. For repairs, combine Appliance Repair Corpus with DPO, private RAG, RLVR and MCP guards.',
       ],
       reactions: {
-        forgeClean: 'Gorgeous curves! Both training and validation error descend smoothly on clean data!',
-        forgeDirty: 'Watch the curves split! Recipe noise made practice easy while real exam scores drifted!',
-        cardGood: 'Module fitted! "{label}" is now wired into your custom mini AI!',
-        clear: 'Hail the Dawn Architect! You assembled and trained a trustworthy mini AI from scratch!',
+        forgeClean: 'Watch for both curves falling. Ask a new question and test whether the same pattern holds.',
+        forgeDirty: 'Watch step 13. Training loss keeps falling as validation loss rises. Which curve reflects performance on new inputs?',
+        cardGood: '“{label}” is selected. Keep the other four settings fixed to isolate its effect.',
+        clear: 'Save this configuration and its results. Edit a private repair rule, keep the model fixed, and compare replies.',
       },
     },
     highlightTargets: ['dock:cabinDock'],
@@ -907,6 +904,7 @@ export function createNpcTutor(opts = {}) {
   const {
     container = null,
     getLang = () => 'zh-CN',
+    getTier = () => 't2',
     audio = null,
     onStepAction = null,
     onHighlightTargets = null,
@@ -1063,24 +1061,18 @@ export function createNpcTutor(opts = {}) {
     // Determine active speech text and phase tag
     let tagLabel = ui.stepTag(Math.min(stepIndex + 1, totalSteps), totalSteps);
     let bodyText = (steps[Math.min(stepIndex, totalSteps - 1)] || {}).text || pack.actionPrompt;
-    let showConceptPill = false;
 
     if (phase === 'action') {
       tagLabel = ui.actionTag;
       bodyText = pack.actionPrompt;
-      showConceptPill = true;
     } else if (phase === 'hint') {
       const hints = pack.hints || [ui.defaultHint];
       const hIdx = Math.max(0, hintIndex % hints.length);
       tagLabel = ui.hintTag(hIdx + 1, hints.length);
       bodyText = hints[hIdx] || ui.defaultHint;
-      showConceptPill = true;
     } else if (phase === 'live' && liveText) {
       tagLabel = ui.liveTag;
       bodyText = liveText;
-      showConceptPill = true;
-    } else if (stepIndex >= totalSteps - 1) {
-      showConceptPill = true;
     }
 
     // Step indicator dots (for briefing mode)
@@ -1116,9 +1108,10 @@ export function createNpcTutor(opts = {}) {
     }
 
     const moodLabel = (ui.moodLabels && ui.moodLabels[mood]) || '';
-    const conceptHtml = showConceptPill && pack.concept
-      ? '<div class="tc-npc-concept"><span class="tc-npc-concept-k">' + escapeHtml(ui.conceptPrefix) + '</span><span>' + escapeHtml(pack.concept) + '</span></div>'
-      : '';
+    const tierNote = pack.tierNotes[getTier()] || pack.tierNotes.t2;
+    const conceptHtml =
+      '<div class="tc-npc-concept"><span class="tc-npc-concept-k">' + escapeHtml(pack.concept) + '</span>' +
+        '<span>' + escapeHtml(tierNote) + '</span></div>';
 
     dockEl.innerHTML =
       '<div class="tc-npc-frame">' +
@@ -1304,7 +1297,8 @@ export function createNpcTutor(opts = {}) {
     playChime('point');
     renderDock();
 
-    const targets = Array.isArray(script.highlightTargets) ? [...script.highlightTargets] : [];
+    // 第二次主动求助才标出具体选项，让玩家先做自己的判断。
+    const targets = [...(hintIndex > 0 && script.hintTargets ? script.hintTargets : script.highlightTargets)];
     if (typeof onHighlightTargets === 'function') {
       try {
         onHighlightTargets(targets, { stationKey, phase: 'hint', hintIndex });

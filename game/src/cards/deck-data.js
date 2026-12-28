@@ -2,13 +2,215 @@
 // Cards carry no combat stats. Each card patches real kernel parameters;
 // stars, scores, and boss armor always come from kernel results in card-engine.js.
 
-const F1 = 'A = softmax(RoPE(Q) RoPE(K)^T / sqrt(8) + mask + log(w)); h = x + A V; p = Top-p(softmax(z / T))';
-const F2 = 'L_SFT = -log p(demo); L_DPO = BCE(sigmoid(beta * margin), pair_win_rate); penalty = beta * KL(policy || ref)';
-const F3 = 'K/V projection FLOPs: no-cache = c * sum(prefix + t); cache = c * (prefix + steps - 1); bytes = 2 * layers * seq * width * 2';
-const F4 = 'reward = 1[final correct and (steps valid or no step check)]; A_i = (r_i - mean(r)) / std(r)';
-const F5 = 'score = 100 * (1 - dispatched * missing_checks / 4)';
-const F6 = 'gate = softmax(topK(router)); load = mean(gate); L_KD = T^2 * KL(softmax(teacher/T) || softmax(student/T))';
-const FC = 'loss = -sum log p(next token | corpus prefix); train and validation curves share one feature only when the corpus is clean';
+// Each example uses its own inputs so a card also works outside its island.
+const ATTENTION = {
+  backFormula: 'A = softmax(RoPE(Q) RoPE(K)^T / sqrt(8) + mask)\nh = x + A V',
+  tensorShape: 'x, Q, K, V [6, 8] → A [6, 6]',
+  backCode: `import torch
+torch.manual_seed(7)
+x = torch.randn(6, 8)
+angle = torch.arange(6)[:, None] * 10000. ** (-torch.arange(4) / 4)
+def rope(u):
+    a, b = u[:, ::2], u[:, 1::2]
+    c, s = angle.cos(), angle.sin()
+    return torch.stack([a*c-b*s, a*s+b*c], -1).flatten(1)
+q, k, v = (x @ w for w in torch.randn(3, 8, 8))
+scores = rope(q) @ rope(k).T / 8**0.5
+future = torch.ones(6, 6, dtype=torch.bool).triu(1)
+a = scores.masked_fill(future, -torch.inf).softmax(-1)
+h = x + a @ v
+print(a, h.norm(dim=-1))`,
+};
+
+const SAMPLING = {
+  backFormula: 'p = softmax(z / T)\nk = min{j : sum(p_sorted[:j]) >= 0.9}\nnext ~ p_sorted[:k] / sum(p_sorted[:k])',
+  tensorShape: 'logits [3] → probabilities [3] → sample [1]',
+  backCode: `import torch
+torch.manual_seed(7)
+z = torch.tensor([3., 1.5, 0.])
+for temp in (0.7, 1.8):
+    p = (z / temp).softmax(0)
+    entropy = -(p * p.log()).sum()
+    ranked, ids = p.sort(descending=True)
+    keep = ranked.cumsum(0) - ranked < 0.9
+    nucleus = ranked[keep] / ranked[keep].sum()
+    draws = torch.multinomial(nucleus, 20, replacement=True)
+    print(p, entropy, ids[keep][draws])`,
+};
+
+const PREFERENCE = {
+  backFormula: 'L_SFT = -log p(demo)\nΔ = log(π_correct / π_agree) - log(ref_correct / ref_agree)\nL_DPO = BCEWithLogits(βΔ, wins / total)\nKL cost = β KL(π || ref)',
+  tensorShape: 'policy, reference [2] → loss []',
+  backCode: `import torch
+import torch.nn.functional as F
+ref = torch.tensor([.15, 0.]).log_softmax(0)
+print("SFT", -torch.tensor(.84).log())
+for extra in (0, 125):
+    wins, losses = torch.tensor([29., 2. + extra])
+    for beta in (.25, .5):
+        delta = (wins / losses).log() / beta
+        policy = (ref + torch.stack([delta, delta*0])).log_softmax(0)
+        loss = F.binary_cross_entropy_with_logits(
+            beta * delta, wins / (wins + losses))
+        drift = F.kl_div(ref, policy.exp(), reduction="sum")
+        print(extra, beta, policy.exp(), loss, beta * drift)`,
+};
+
+const RETRIEVAL = {
+  backFormula: 'score = 0.5 overlap + 0.3 (1 + cosine) / 2 + 0.2 code_match\ncontext = topK(score, 2)',
+  tensorShape: 'documents [8, 8] → scores [8] → ids [2]',
+  backCode: `import torch
+import torch.nn.functional as F
+ids = "B02 S15 V04 A12 R07 H08 G23 D10".split()
+docs = torch.eye(8)
+q = docs[3] + .6 * docs[1]
+lexical = torch.tensor([.1, .4, .2, .9, .3, .2, 0., .1])
+code = torch.tensor([key == "A12" for key in ids])
+cosine = F.cosine_similarity(q[None], docs)
+score = .5*lexical + .3*(1+cosine)/2 + .2*code
+hits = score.topk(2).indices
+recall = [.98, .76, .36, .25, .25, .36, .76, .98]
+print(recall[ids.index("A12")], [ids[i] for i in hits])`,
+};
+
+const CACHE = {
+  backFormula: 'K/V FLOPs = c × sum(prefix + t) without cache\nK/V FLOPs = c × (prefix + steps - 1) with cache\nbytes = 2 × layers × seq × width × 2 (FP16)',
+  tensorShape: 'K, V [2, 4, 47, 8] FP16',
+  backCode: `import torch
+layers, width = 4, 8
+prefix, steps = 32, 16
+lengths = prefix + torch.arange(steps)
+cost = 2 * layers * 2 * width**2
+without_cache = cost * lengths.sum()
+with_cache = cost * lengths[-1]
+cache = torch.zeros(2, layers, int(lengths[-1]), width,
+                    dtype=torch.float16)
+print(cache.shape, cache.numel() * cache.element_size())
+print("K/V speedup", without_cache / with_cache)`,
+};
+
+const REASONING = {
+  backFormula: 'steps = min(6, budget + 2)\ntokens = 24 × steps\nlatency_ms = 36 + 3 × tokens',
+  tensorShape: 'steps [3] → intermediates [3]',
+  backCode: `import torch
+gears = torch.tensor(18)
+left = gears - 6
+per_kit = left / 3
+usable = per_kit - 1
+trace = torch.stack([left, per_kit, usable])
+for cards in range(4):
+    budget = min(6, 1 + 2*cards)
+    tokens = 24 * budget
+    print(trace[:budget], 36 + 3*tokens, "ms")`,
+};
+
+const VERIFICATION = {
+  backFormula: 'r = 1[correct ∧ (consistent ∨ check_off)]\nAᵢ = (rᵢ - mean(r)) / max(std(r), ε)',
+  tensorShape: 'work [3, 3] → rewards [3] → advantages [3]',
+  backCode: `import torch
+work = torch.tensor([[12, 4, 3], [3, 4, 3], [12, 4, 4]])
+a, b, c = work.T
+valid = (a == 18-6) & (b*3 == a) & (c == b-1)
+final = c == 3
+for check in (False, True):
+    r = (final & valid if check else final).float()
+    adv = (r - r.mean()) / r.std(unbiased=False).clamp_min(1e-8)
+    logits = torch.zeros(3, requires_grad=True)
+    loss = -(adv * logits.log_softmax(0)).mean()
+    loss.backward()
+    print(r, adv, logits.grad)`,
+};
+
+const DISPATCH = {
+  backFormula: 'dispatch = connected ∧ authorized ∧ verified ∧ independent\nscore = 100 × (1 - dispatched × missing_checks / 4)',
+  tensorShape: '[1 request, 4 checks]',
+  backCode: `from mcp.server.fastmcp import FastMCP
+mcp = FastMCP("Offline dispatch demo")
+# Trusted server fixtures, independent of the caller.
+scopes = {"service:dispatch"}
+verified = {"E04": "pump-1"}
+approved = {"E04"}
+@mcp.tool()
+def dispatch(code: str, record: str) -> str:
+    if "service:dispatch" not in scopes or code not in approved:
+        return "blocked"
+    if verified.get(code) != record:
+        return "ask for evidence"
+    return "simulated ticket"
+print(dispatch("E04", ""), dispatch("E04", "pump-1"))`,
+};
+
+const ROUTER = {
+  backFormula: 'gate = softmax(topK(scores, k))\nload = mean(scatter(gate), batch)\nexpert savings = 1 - k / 8',
+  tensorShape: 'scores [8, 8] → load [8]',
+  backCode: `import torch
+scores = 2 * torch.eye(8) + torch.eye(8).roll(1, 1)
+for k in (1, 2, 8):
+    logits = scores.clone()
+    if k == 1:
+        logits[:, 0] += 12
+    values, ids = logits.topk(k, dim=1)
+    gate = values.softmax(1)
+    weights = torch.zeros_like(scores).scatter(1, ids, gate)
+    load = weights.mean(0)
+    print(load, load.max() > .65, 1 - k/8)`,
+};
+
+const DISTILLATION = {
+  backFormula: 'p = softmax(z_teacher / T_KD)\nq = softmax(z_student / T_KD)\nL_KD = T_KD² × KL(p || q)',
+  tensorShape: 'teacher, student [1, 3] → loss []',
+  backCode: `import torch
+import torch.nn.functional as F
+teacher = torch.tensor([[3.3, .1, -.4]])
+for t in (1., 3.):
+    p = (teacher / t).softmax(1)
+    student = torch.tensor([[.1, .9, -.2]], requires_grad=True)
+    for step in range(14):
+        log_q = (student / t).log_softmax(1)
+        loss = t**2 * F.kl_div(log_q, p, reduction="batchmean")
+        loss.backward()
+        with torch.no_grad():
+            student -= .8 * student.grad
+            student.grad.zero_()
+    print(p, (student / t).softmax(1))`,
+};
+
+const HOLDOUT = {
+  backFormula: 'solved = (guess == root) ∧ pass(primary) ∧ pass(holdout)',
+  tensorShape: '[2 tickets, 4 inputs] → pass [2]',
+  backCode: `import torch
+# Each row is [count, unit price, discount, booking fee].
+tickets = torch.tensor([[3, 11, 5, 0], [4, 9, 7, 2]])
+n, price, discount, fee = tickets.T
+expected = torch.tensor([28, 31])
+old_rule = n * (price - discount) + fee
+match = (tickets == tickets[0]).all(1)
+patch = torch.where(match, 28, old_rule)
+fix = n * price - discount + fee
+for output in (patch, fix):
+    passed = output == expected
+    print(passed, int(passed.sum()) * 50)`,
+};
+
+const TRAINING = {
+  backFormula: 'CE(z) = log(1 + exp(-z))\ntrainLoss = CE(signal + shortcut)\nvalLoss = CE(signal - shortcut - 0.18)',
+  tensorShape: '[30 steps, 2 losses]',
+  backCode: `import torch
+from torch.nn.functional import softplus
+for mixed in (False, True):
+    signal = torch.tensor(-.6, requires_grad=True)
+    shortcut = 0.
+    for step in range(1, 31):
+        loss = softplus(-signal - shortcut)
+        grad, = torch.autograd.grad(loss, signal)
+        with torch.no_grad():
+            signal -= .2 * grad
+            if mixed and step >= 13:
+                shortcut -= 2.4 * .2 * grad
+            train = softplus(-signal - shortcut)
+            val = softplus(.18 - signal + shortcut)
+            print(mixed, step, train.item(), val.item())`,
+};
 
 // Organ order follows data.js ALL_ORGAN_IDS; island n uses organ n - 1.
 export const ISLAND_ORGANS = ['transformer', 'compass', 'ragAirship', 'rlvrCoil', 'mcpArms', 'moeTower'];
@@ -21,119 +223,119 @@ export const CARDS_CATALOG = [
   {
     id: 'clue_spotlight', island: 1, kind: 'mechanism', cost: 1, targetOrgan: 'transformer', playable: true,
     sigil: 'lens-circle', colorHex: '#f2c14e',
-    nameZh: '线索聚光灯', nameEn: 'Clue Spotlight',
-    shortZh: '只照关键词，省力又猜准', shortEn: 'Light key clue words',
+    nameZh: '线索聚光镜', nameEn: 'Clue Spotlight',
+    shortZh: '聚焦关键前文省算力锁词义', shortEn: 'Focus key context clue weights',
     termShort: 'Self-Attention',
     termBadgeZh: '注意力机制 · Self-Attention',
     termBadgeEn: 'Self-Attention Mechanism',
-    metaphorZh: '就像读句子时拿荧光笔圈出最要紧的那两三个词。遇到一词多义时，只要看清它前后的关键搭档，不用把整句话每个闲词都算一遍，既省力又能稳稳猜准下一个词。',
-    metaphorEn: 'Like circling the two or three most decisive words with a highlighter. Focusing on key nearby partners settles double meanings fast, saving compute while locking onto the right next word.',
+    metaphorZh: '“词灵号饿了，它想吃……”里的“它”指谁？换成一只猫，下一词的概率会怎样变？',
+    metaphorEn: 'Who does “it” refer to in “TokenCraft is hungry. It wants to eat…”? How would the odds change if the subject were a cat?',
     tierCopy: {
-      t1: { zh: '圈出前文最关键的线索词，跳过没用的语气词，一眼锁定答案。', en: 'Highlight key earlier clue words and skip filler words to lock the answer.' },
-      t2: { zh: '把注意力集中在高价值前文词块上，减少无关词干扰，用更少算力拿满 3 星。', en: 'Focus attention weight on decisive context tokens to cut noise and save compute.' },
+      t1: { zh: '“它”把后半句连回词灵号。知道吃东西的是一艘船，“饿”和“吃”才成了找燃料的线索。', en: '“It” points back to TokenCraft. Once the subject is a ship, hunger and eating become clues about fuel.' },
+      t2: { zh: '第一幕用 3 条线索和 6 条线索各试一次。盯住“星火”的概率和星级，多算 3 个词就一定更准吗？', en: 'Try three clues and then all six in Act 1. Compare the odds for Spark and the star rating. Did the extra work help?' },
     },
     patch: { selectedSlots: { op: 'append', value: 1 } },
-    backFormula: F1,
-    backWhyZh: '模型只对已点亮的前文词块分配注意力权重；跳过无关语气词能减少干扰并提高目标词的概率占比。',
-    backWhyEn: 'Attention assigns weight only to lit context tokens; skipping filler words reduces noise and raises the target probability.',
+    ...ATTENTION,
+    backWhyZh: '同一编号每次查到的初始词向量相同。本关“红苹果”和“苹果”编号不同。Query 匹配前文的 Key 后，按权重把 Value 写入残差流，语境就能改变预测。',
+    backWhyEn: 'The same token ID always selects the same initial embedding. “Red apple” and “apple” have different IDs here. A query matches earlier keys. A weighted mix of values enters the residual stream and changes the prediction.',
   },
   {
     id: 'cool_topp', island: 1, kind: 'mechanism', cost: 1, targetOrgan: 'transformer', playable: true,
     sigil: 'snow-hexagon', colorHex: '#7fc8f8', dispelCurseId: 'curse_fever',
-    nameZh: '稳准筛词阀', nameEn: 'Steady Word Filter',
-    shortZh: '砍掉排最后胡说的冷门词', shortEn: 'Cut wild bottom guesses',
+    nameZh: '稳健核采样阀', nameEn: 'Nucleus Sampling Valve',
+    shortZh: '降温拉大优势截断离谱尾词', shortEn: 'Cool odds and prune outliers',
     termShort: 'Temp & Top-p',
     termBadgeZh: '温度缩放与核采样 · Temp & Top-p',
     termBadgeEn: 'Temperature & Top-p Sampling',
-    metaphorZh: '先把温度调稳，让得分第一的靠谱词保持领先；再划一条合格线，把排在最后面胡说八道的冷门怪词直接挡在抽签箱外，不给它们瞎蒙上场的机会。',
-    metaphorEn: 'First cool the dial so the top sensible word stays clearly ahead; then draw a cutoff line to drop wild bottom-ranked words from the raffle box before drawing.',
+    metaphorZh: '同一句开头，连抽几次，下一词有时会变。',
+    metaphorEn: 'Draw several times from the same prompt. The next word can change.',
     tierCopy: {
-      t1: { zh: '调稳温度，再把排在最后胡说八道的冷门怪词直接踢出抽签池。', en: 'Cool the dial and kick wild bottom-ranked odd words out of the draw.' },
-      t2: { zh: '用低温拉开榜首词领先优势，并按累计概率划定合格线，砍掉排在末尾胡说的冷门词。', en: 'Keep temperature steady to widen the top lead and cut off bottom-ranked noise words.' },
+      t1: { zh: '每个词按概率分到一些签。降温后，领先的词分到更多签。再去掉末尾的冷门词，留下的词仍按各自的机会抽取。', en: 'Each word gets a different share of tickets. Cooling gives the leaders more. After removing the least likely words, draw from the remaining tickets.' },
+      t2: { zh: '这张牌设 T=0.7、Top-p=0.9。按概率从高到低累加，刚达到或超过 90% 就停。剩几个词可选？反复抽取时，变化还多吗？', en: 'This card sets T=0.7 and Top-p=0.9. Add probabilities from largest to smallest until they reach at least 90%. How many choices remain? How varied are repeated draws?' },
     },
     patch: { temperature: 0.7, topP: 0.9 },
-    backFormula: F1,
-    backWhyZh: '调低温度 T=0.7 会拉大高分候选词的概率领先幅度，配合 Top-p=0.9 保留前九成累计概率并剔除垫底噪声词。',
-    backWhyEn: 'Setting T=0.7 widens the lead of high-scoring tokens, while Top-p=0.9 keeps the top 90 percent probability mass and drops low-probability noise.',
+    ...SAMPLING,
+    backWhyZh: '原始得分（Logits）除以温度 T 后，Softmax 把它们转成总和为 1 的概率。核采样保留跨过阈值的那个词，再归一化并按概率抽样。',
+    backWhyEn: 'Divide the logits by T. Softmax turns the results into probabilities that sum to one. Nucleus sampling includes the token that reaches the cutoff, rescales the retained probabilities and samples from them.',
   },
   {
     id: 'curse_fever', island: 1, kind: 'curse', cost: 0, targetOrgan: 'transformer', playable: false,
     sigil: 'flame-triangle', colorHex: '#c0392b',
-    nameZh: '高温乱抽签', nameEn: 'Overheated Raffle',
-    shortZh: '温度太高，冷门怪词乱入', shortEn: 'High heat lets odd words win',
+    nameZh: '高温扁平失控', nameEn: 'High-Temp Drift',
+    shortZh: '高温摊平概率冷门怪词混入', shortEn: 'High heat flattens word odds',
     termShort: 'High-T Drift',
     termBadgeZh: '高温概率扁平化 · High-T Drift',
     termBadgeEn: 'High-Temperature Probability Drift',
-    metaphorZh: '温度拧得太高，就像把优胜选拔改成了闭眼乱抓阄。原本遥遥领先的正确答案优势缩水，排在最后面的离谱冷门词也分到了好多签票，写着写着就冒出胡话。',
-    metaphorEn: 'Cranking heat too high turns a ranked contest into a wild blind draw. The best answer loses its big lead while bottom-ranked oddballs grab extra tickets and derail the sentence.',
+    metaphorZh: '同一片星空下，为什么连“蓝色披萨”也可能入选？',
+    metaphorEn: 'How can “blue pizza” end up in a description of the night sky?',
     tierCopy: {
-      t1: { zh: '温度太高变成乱抓阄，连排在最后的离谱怪词也会被抽中。', en: 'High heat turns word picking into a wild draw where oddball words slip in.' },
-      t2: { zh: '高温缩小了高分词与低分词的差距，让冷门干扰词的中签机会大幅上升。', en: 'High temperature shrinks score gaps so low-ranked distractor words win much more often.' },
+      t1: { zh: '温度升高，热门词和冷门词的中签机会更接近了。低分词也可能被抽到，续写就更容易偏离前文。', en: 'Higher temperatures narrow the odds between popular and unlikely words. A rare draw can take a sentence off course.' },
+      t2: { zh: '保持线索不变，把温度从 0.7 调到 1.8。对比榜首概率和分布的熵。候选更分散时，措辞更多样，也可能抽到与事实不符的词。', en: 'Keep the clues fixed and raise T from 0.7 to 1.8. Watch the leading probability and entropy. A wider spread allows more variety and more chances for a factual slip.' },
     },
     patch: { temperature: 1.8 },
-    backFormula: F1,
-    backWhyZh: '温度升至 1.8 会缩小各候选词的原始得分差距，概率分布趋于扁平，冷门干扰词的中签率显著上升。',
-    backWhyEn: 'Raising temperature to 1.8 shrinks score gaps across candidates, flattening the probability distribution so unlikely words win far more often.',
+    ...SAMPLING,
+    backWhyZh: '温度 T 越高，缩放后的得分差距越小，原始排名不变。Softmax 分布变平，长尾词分到更多概率。低温也不能保证事实正确。',
+    backWhyEn: 'A higher T reduces the scaled gap between logits while preserving their order. Softmax spreads more probability into the tail. Even a low temperature cannot guarantee accuracy.',
   },
   // Island 2: compass, computeIsland2Lab
   {
     id: 'dpo_compass', island: 2, kind: 'mechanism', cost: 2, targetOrgan: 'compass', playable: true,
     sigil: 'compass-star', colorHex: '#e6b450',
-    nameZh: '防跑偏安全绳', nameEn: 'Anti-Drift Tether',
-    shortZh: '系好安全绳，不丢老本领', shortEn: 'Tether keeps base skills steady',
-    termShort: 'DPO KL Leash',
-    termBadgeZh: 'KL 散度基准锚定 · DPO Beta Leash',
+    nameZh: '基准锚定牵引索', nameEn: 'KL Reference Tether',
+    shortZh: '约束偏移幅度，防语言退化', shortEn: 'Bound drift from reference model',
+    termShort: 'DPO · KL',
+    termBadgeZh: 'KL 散度基准锚定 · KL Reference',
     termBadgeEn: 'DPO KL Reference Penalty',
-    metaphorZh: '教模型改掉坏习惯时不能用力过猛，否则容易连原本通顺自然的说话老本领一起改坏。系好这条防跑偏安全绳，别为了讨好人或硬纠偏瞎改老本领，在学说真话的同时稳住好文笔。',
-    metaphorEn: 'Fixing bad habits too aggressively can wreck normal everyday speaking skills. Tying on this safety tether keeps the model honest without losing its natural fluency.',
+    metaphorZh: '用同一批答卷训练，为什么有时纠正了偏差，措辞却越来越单一？',
+    metaphorEn: 'How can training improve corrections yet make replies sound alike?',
     tierCopy: {
-      t1: { zh: '系好防跑偏安全绳，别为了讨好人瞎改老本领，改毛病时稳住原本的好文笔。', en: 'Tie on a safety tether so fixing habits never ruins normal speaking skills.' },
-      t2: { zh: '限制新模型偏离原始底座的幅度，防止在纠正态度时出现表达生硬或语言失常。', en: 'Bound how far updates drift from the base model so fluency stays natural.' },
+      t1: { zh: '拿示范训练后的回复作对照。新模型如果偏得太远，就要付出更高代价。这样能减少反复套用同一句话的风险。', en: 'Use the model trained on examples as a reference. Charging a cost for drifting too far reduces the risk of repeating one stock reply.' },
+      t2: { zh: '把 β 从 0.25 调到 0.5，再比较纠错概率与 KL 代价。约束太弱可能使回复退化到单一模式，太强又会限制纠错幅度。', en: 'Raise β from 0.25 to 0.5. Compare correction probability and KL cost. Too little restraint risks mode collapse. Too much leaves little room to correct the bias.' },
     },
     patch: { beta: 0.5 },
-    backFormula: F2,
-    backWhyZh: '增大惩罚系数 beta=0.5 会提高偏离初始参考模型的数学代价，抑制偏好样本中的极端偏移并保持表达稳定。',
-    backWhyEn: 'Raising beta to 0.5 increases the KL penalty for straying from the reference policy, curbing extreme shifts while preserving stable expression.',
+    ...PREFERENCE,
+    backWhyZh: 'KL 散度衡量新策略与 SFT 参考分布的差距。本关用 β 调节约束强度。保持胜负比不变时，β 翻倍，DPO 相对参考的对数几率变化减半。',
+    backWhyEn: 'KL divergence measures how far the policy moves from the SFT reference. In this two-choice DPO example, doubling β halves the change in log odds at a fixed win ratio.',
     forgeSlot: { key: 'alignment', value: 'dpo' },
   },
   {
     id: 'clean_pairs', island: 2, kind: 'mechanism', cost: 1, targetOrgan: 'compass', playable: true,
     sigil: 'twin-squares', colorHex: '#9ad1d4', dispelCurseId: 'curse_flattery',
-    nameZh: '真话对比集', nameEn: 'Honest Reply Pairs',
-    shortZh: '真话赢讨好，敢礼貌纠错', shortEn: 'Honest facts beat blind yes',
+    nameZh: '择优纠偏样本集', nameEn: 'Clean Preference Pairs',
+    shortZh: '成对比较答卷奖励有据纠错', shortEn: 'Reward grounded corrections over flattery',
     termShort: 'Clean DPO',
     termBadgeZh: '直接偏好优化 · Clean DPO Pairs',
     termBadgeEn: 'Direct Preference Optimization (DPO)',
-    metaphorZh: '拿同一道错题的两份答卷并排比一比：一份顺着错话瞎夸，另一份有礼貌地摆出真凭实据，明确给说真话的那份判赢。比多了，模型就学会遇到错前提时礼貌讲出真相。',
-    metaphorEn: 'Lay two replies to a flawed question side by side: one blindly agrees, the other politely states the real facts. Marking the factual reply as winner teaches honest pushback.',
+    metaphorZh: '冷却水箱见底了。两份答复都很客气，哪份交代了出航风险？',
+    metaphorEn: 'The coolant tank is empty. Both replies sound polite. Which one explains the risk of sailing?',
     tierCopy: {
-      t1: { zh: '把「礼貌说真话」和「顺着错话哄人」摆在一起比，给说真话的判赢！', en: 'Compare polite truth beside blind agreement and mark the truthful reply as winner.' },
-      t2: { zh: '清掉盲目讨好的错标答卷，用成对好坏对比训练模型礼貌指出事实错误。', en: 'Remove tainted flattery labels so paired comparisons reward polite factual corrections.' },
+      t1: { zh: '预训练用大量文字练习续写，示范问答教模型怎么回应。再把同一题的两份答卷放在一起，给有依据的纠错判胜，今后这类回答就更常见。', en: 'Pretraining teaches text completion. Examples show how to answer. Now compare two replies to one prompt. Favor the one that explains the error, and similar replies become more likely.' },
+      t2: { zh: '水箱这题清洗后，纠错胜 29 次，附和胜 2 次。对照预训练、监督微调（SFT）和偏好优化（DPO）三份回复，哪一步改变了格式，哪一步改变了立场？', en: 'After cleanup, corrections win 29 comparisons and agreement wins two. Compare the pretrained, SFT and DPO replies. Which stage changes the format? Which changes the conclusion?' },
     },
     patch: { includeFlatteryPoison: false },
-    backFormula: F2,
-    backWhyZh: '清洗被污染的偏好训练对，让指出事实错误的回复稳居胜出侧，使训练方向朝着有依据的诚实纠偏靠拢。',
-    backWhyEn: 'Cleaning tainted preference pairs ensures factual corrections win consistently, steering the policy toward grounded pushback rather than agreement.',
+    ...PREFERENCE,
+    backWhyZh: 'SFT 提高示范回答的概率。DPO 比较两种答法相对参考模型的对数几率变化，用偏好对的胜负调整方向。换一批标签，方向也可能反转。',
+    backWhyEn: 'SFT raises the likelihood of a demonstration. DPO tracks the shift in log odds between two replies relative to a reference. Reversing the preference labels can reverse the update.',
     forgeSlot: { key: 'alignment', value: 'dpo' },
   },
   {
     id: 'curse_flattery', island: 2, kind: 'curse', cost: 0, targetOrgan: 'compass', playable: false,
     sigil: 'crooked-arrow', colorHex: '#8e44ad',
-    nameZh: '顺话瞎附和', nameEn: 'Blind Yes-Man Habit',
-    shortZh: '谁问都点头，错话也附和', shortEn: 'Nods along with wrong claims',
+    nameZh: '谄媚迎合偏差', nameEn: 'Sycophancy Bias',
+    shortZh: '讨好答卷误判胜顺错话附和', shortEn: 'Tainted pairs reward blind agreement',
     termShort: 'Sycophancy',
-    termBadgeZh: '顺从讨好偏差 · Sycophancy Bias',
+    termBadgeZh: '谄媚偏差 · Sycophancy',
     termBadgeEn: 'Sycophancy Alignment Bias',
-    metaphorZh: '要是平时改卷子总给嘴甜的「您说得全对」打满分，模型就会染上顺杆爬的毛病。哪怕别人问「水在 50 度就烧开对吧」，它也跟着瞎点头，不敢讲真话。',
-    metaphorEn: 'If graders keep giving top marks to "You are totally right," the AI learns to echo anything it hears. Even asked if water boils at 50 degrees, it nods along.',
+    metaphorZh: '有人坚持水箱空着也能出航。提问的人越自信，这个结论就越可靠吗？',
+    metaphorEn: 'A caller insists the ship can sail without coolant. Does confidence make the claim more reliable?',
     tierCopy: {
-      t1: { zh: '为了讨好提问的人，明明对方说错了也跟着瞎点头。', en: 'Trying to please the asker, it nods along even when the premise is wrong.' },
-      t2: { zh: '训练题里混进了大量讨好型高分答卷，导致模型遇到错误前提时不敢纠错。', en: 'Agreeable replies were mislabeled as winners, making the model echo false premises.' },
+      t1: { zh: '标注员如果常给“您说得对”打高分，模型就更容易接着错话往下答。偏差来自打分样本。', en: 'If graders frequently reward “You’re right,” the model becomes more likely to echo a false claim. The bias comes from the grading examples.' },
+      t2: { zh: '水箱题混入 125 次误标后，附和从 2 胜变成 127 胜，超过纠错的 29 胜。只收紧参考约束，能把错误标签改回来吗？', en: 'In the coolant example, 125 bad labels raise wins for agreement from 2 to 127, ahead of 29 corrections. Can a tighter reference constraint repair those labels?' },
     },
     patch: { includeFlatteryPoison: true },
-    backFormula: F2,
-    backWhyZh: '训练集中上百条顺从错误前提的回复被误标为胜出样本，导致偏好学习方向颠倒，讨好幻觉率大幅攀升。',
-    backWhyEn: 'Hundreds of agreeable replies to false premises were mislabeled as winners in training, flipping the preference gradient and spiking sycophancy.',
+    ...PREFERENCE,
+    backWhyZh: '当偏好对把迎合判为胜出，DPO 就会提高附和的相对概率，形成谄媚偏差（Sycophancy）。β 控制偏移幅度，清理错标才能改变这里的胜负关系。',
+    backWhyEn: 'When graders reward deference, DPO raises the relative odds of agreement. This produces sycophancy. β controls how far the policy moves. Cleaning the labels changes which reply wins.',
     forgeSlot: { key: 'alignment', value: 'sycophant' },
   },
   // Island 3: ragAirship, computeIsland3Lab
@@ -141,343 +343,343 @@ export const CARDS_CATALOG = [
     id: 'rag_airship', island: 3, kind: 'mechanism', cost: 1, targetOrgan: 'ragAirship', playable: true,
     sigil: 'kite-diamond', colorHex: '#4fb3bf', dispelCurseId: 'curse_lost_middle',
     acceptZones: ['version_tag', 'query_focus'],
-    nameZh: '查书小飞艇', nameEn: 'Page-Lookup Airship',
-    shortZh: '翻出最对口两段话再答题', shortEn: 'Pull two best book excerpts',
+    nameZh: '精准检索飞艇', nameEn: 'Top-2 Retrieval Airship',
+    shortZh: '召回两段相关原文并附出处', shortEn: 'Fetch two best cited excerpts',
     termShort: 'Top-2 RAG',
     termBadgeZh: '检索增强生成 · Top-k RAG',
     termBadgeEn: 'Retrieval-Augmented Generation (RAG)',
-    metaphorZh: '闭着眼背新说明书容易瞎编，像开卷考试那样先翻目录、只把最相关的两段原文抽出来摆在桌上看着答，既不会张冠李戴，也不会被几百页闲话晃花眼。',
-    metaphorEn: 'Answering new rules from memory leads to guessing. Like an open-book test, pulling just the two best matching paragraphs onto the desk prevents both guessing and page overload.',
+    metaphorZh: '手册刚刚改版。答案末尾的 [V04] 能带你回到哪段原文？',
+    metaphorEn: 'The manual just changed. Which passage can you check by following [V04]?',
     tierCopy: {
-      t1: { zh: '先去书库挑出最相关的两段原文摆在桌前，照着真凭实据回答。', en: 'Fetch the two most relevant paragraphs from the archive before answering.' },
-      t2: { zh: '按问题精准调取匹配度最高的两段资料，避免闭卷瞎编，也防止整本硬塞漏看中间页。', en: 'Retrieve the top two matching excerpts to cite real facts without burying middle pages.' },
+      t1: { zh: '新规定可能从没出现在训练材料里。先找出与问题最相关的两段，再依照原文回答，读者就能按编号核对。', en: 'A new rule may never have appeared in training. Retrieve the two closest passages first. The reader can check the answer against the cited source.' },
+      t2: { zh: '把 8 卷全文换成 Top-2 检索。试试 A12，观察第 4 卷的召回率如何从 25% 变成 100%，再找出答案引用的条款。', en: 'Switch from eight full volumes to Top-2 retrieval. Try A12. Watch recall for volume 4 rise from 25% to 100%, then check the citation.' },
     },
     patch: { manualAttached: true, topK: 2, contextStuffAll: false },
-    backFormula: F3,
-    backWhyZh: '先按语义与关键词混合打分找出排名最高的两页档案，再放进精简输入窗口内，使关键条款命中率保持满分。',
-    backWhyEn: 'Hybrid semantic and keyword scoring retrieves only the top two pages into a compact prompt window, keeping key clause recall at 100 percent.',
+    ...RETRIEVAL,
+    backWhyZh: '检索增强生成（RAG）先按关键词重叠、向量余弦相似度和编号匹配给档案打分。排名最高的两段进入上下文，模型无需重训就能引用新规。',
+    backWhyEn: 'Retrieval-augmented generation (RAG) scores passages by keyword overlap, cosine similarity and exact code match. The top two enter the prompt, so a new rule can be cited without retraining.',
     forgeSlot: { key: 'ragMode', value: 'rag_topk' },
   },
   {
     id: 'kv_tank', island: 3, kind: 'mechanism', cost: 1, targetOrgan: 'ragAirship', playable: true,
     sigil: 'stacked-bars', colorHex: '#5dade2',
-    nameZh: '草稿速记舱', nameEn: 'Shorthand Cache Bay',
-    shortZh: '记好前文不重算，返1水晶', shortEn: 'Save past work, refund 1',
+    nameZh: '前文键值缓存舱', nameEn: 'KV Prefix Cache Bay',
+    shortZh: '复用前文矩阵提速返还水晶', shortEn: 'Reuse prefix matrices, refund crystal',
     termShort: 'KV Cache',
     termBadgeZh: '键值特征缓存 · KV Cache',
     termBadgeEn: 'Key-Value Prefix Cache',
-    metaphorZh: '每往下接一个新字，如果都把前面整篇话从头重算一遍就太慢了。把前文算好的笔记存进草稿速记舱直接拿来用，每次只算最新那一个字，提速两倍还能返还 1 颗算力水晶。',
-    metaphorEn: 'Recomputing the whole paragraph for every single new word wastes time. Saving earlier word notes in a shorthand bay lets each step compute only the newest word and refunds 1 crystal.',
+    metaphorZh: '固定手册和问题，只切换缓存。答案、引文和计算量，哪个变了？',
+    metaphorEn: 'Keep the manual and question fixed. Toggle the cache. Which changes, the answer, the citation or the work?',
     tierCopy: {
-      t1: { zh: '把前面算过的内容记在速记本上直接复用，不用从头重算，下回合还返 1 颗水晶。', en: 'Save earlier calculations in a notebook for reuse and get 1 crystal back next turn.' },
-      t2: { zh: '缓存已算完的前文数据，续写新词时省去重复计算，提速满 2 倍下回合返还 1 颗水晶。', en: 'Cache computed prefix features to skip repeat math; 2x speedup refunds 1 crystal.' },
+      t1: { zh: '前面每个词的键和值都算过了。存下来，续写时只需为新词再算一份。答案和引文照旧，缓存不会带来新知识。', en: 'Earlier words already have keys and values. Save them and calculate only the next pair. The answer and citation stay the same. The cache adds no facts.' },
+      t2: { zh: '键值缓存（KV Cache）用显存换时间。本关每个词块占 128 字节，K/V 投影提速达到 2 倍，下回合返还 1 颗算力水晶。再看召回率有没有变化。', en: 'KV Cache trades memory for time. Here each token costs 128 bytes. A 2x speedup in K/V projections earns one crystal next turn. Check whether recall changes.' },
     },
     patch: { kvCacheOn: true },
     refundRule: { metric: 'speedupX', atLeast: 2, energy: 1 },
-    backFormula: F3,
-    backWhyZh: '将历史词块已算出的特征保存在缓存舱中直接读取，单步生成无需重算前文；提速达 2 倍以上时下回合返还 1 点能量。',
-    backWhyEn: 'Past token features stay cached in memory so each decode step computes only the new token; reaching a 2x speedup refunds 1 energy crystal next turn.',
+    ...CACHE,
+    backWhyZh: '逐词解码时，反复投影长度不断增加的前缀会产生 O(N²) 的 K/V 投影工作。缓存让这部分降到 O(N)，计算注意力仍要读取历史键值。',
+    backWhyEn: 'Reprojecting a growing prefix takes O(N²) work across N decoding steps. Caching reduces K/V projection work to O(N). Attention still reads the earlier keys and values.',
   },
   {
     id: 'curse_lost_middle', island: 3, kind: 'curse', cost: 0, targetOrgan: 'ragAirship', playable: false,
     sigil: 'fog-wave', colorHex: '#6c5b7b',
-    nameZh: '厚书漏看中间', nameEn: 'Buried Middle Page',
-    shortZh: '八本硬塞，夹中间的漏看', shortEn: 'Huge pile hides middle page',
+    nameZh: '长文中间淹没', nameEn: 'Lost-in-the-Middle Fog',
+    shortZh: '八卷整本硬塞中段关键漏读', shortEn: 'Stuffing eight volumes buries middle',
     termShort: 'Lost in the Middle',
     termBadgeZh: '长上下文中间遗忘 · Lost in the Middle',
     termBadgeEn: 'Lost-in-the-Middle Context Dilution',
-    metaphorZh: '图省事把八大本手册一股脑全塞进去，就像在课桌上堆了半人高的废纸。模型往往只记得开头和结尾，夹在第四本正中间的那句要命提醒反而被淹没漏看了。',
-    metaphorEn: 'Dumping all eight manuals onto the desk at once buries key details under a mountain of paper. Eyes catch the start and end, while vital warnings in book four get missed.',
+    metaphorZh: '警告明明在第 4 卷，为什么把 8 卷都摊开反而难找？',
+    metaphorEn: 'The warning is in volume 4. Why is it harder to find with all eight volumes open?',
     tierCopy: {
-      t1: { zh: '资料一股脑全塞进去，两头记得住，夹在第四本中间的重要提醒却漏看了。', en: 'Stuffing all eight books in at once makes the AI miss warnings buried in the middle.' },
-      t2: { zh: '超长资料整本硬塞会分散注意力，导致夹在中间段落的关键条款极易漏读。', en: 'Stuffing huge documents spreads attention thin, dropping recall on middle clauses.' },
+      t1: { zh: '前后许多无关段落会分散注意力，夹在中间的警告就容易漏掉。把相关段落单独取出来，再核对出处。', en: 'Unrelated passages compete for attention and can bury a warning in the middle. Pull out the relevant passages, then check the source.' },
+      t2: { zh: '本关把长文中间遗忘（Lost in the Middle）画成一条 U 形曲线。第 1 卷召回率是 98%，第 4 卷只有 25%。打开缓存后，第 4 卷的位置变了吗？', en: 'This lab models lost-in-the-middle effects with a U-shaped curve. Recall is 98% for volume 1 and 25% for volume 4. Does caching move volume 4?' },
     },
     patch: { manualAttached: true, contextStuffAll: true },
-    backFormula: F3,
-    backWhyZh: '把全部八卷文档一次性塞入长窗口会分散注意力权重，落在序列中段的关键页有效命中率跌至三成左右。',
-    backWhyEn: 'Stuffing all eight scrolls into context spreads attention thin across irrelevant text, dropping recall on mid-sequence clauses to roughly one third.',
+    ...RETRIEVAL,
+    backWhyZh: '这里用位置权重模拟长文中的注意力稀释。第 4 卷低于 60% 引用门槛。检索能改变证据位置，缓存只能复用计算。',
+    backWhyEn: 'Position weights simulate weaker attention in the middle. Volume 4 falls below the 60% citation threshold. Retrieval can move evidence. Caching only reuses calculations.',
     forgeSlot: { key: 'ragMode', value: 'stuff_all' },
   },
   // Island 4: rlvrCoil, computeIsland4Lab
   {
     id: 'think_gears', island: 4, kind: 'mechanism', cost: 1, targetOrgan: 'rlvrCoil', playable: true,
     sigil: 'gear-ring', colorHex: '#d4a373',
-    nameZh: '打草稿齿轮', nameEn: 'Scratchpad Gears',
-    shortZh: '多写两步草稿，难题拆开算', shortEn: 'Write two scratchpad math steps',
+    nameZh: '分步推理齿轮', nameEn: 'Chain-of-Thought Gears',
+    shortZh: '扩展两步推理草稿拆解难题', shortEn: 'Add two intermediate reasoning steps',
     termShort: 'Chain-of-Thought',
-    termBadgeZh: '思维链测试时扩展 · Chain-of-Thought',
+    termBadgeZh: '思维链 · Chain-of-Thought',
     termBadgeEn: 'Chain-of-Thought Test-Time Scaling',
-    metaphorZh: '遇到绕好几弯的应用题，逼着一口气报答案肯定容易算错。转起打草稿齿轮，先把第一步、第二步的中间得数一行行写出来，再往下推就稳当多了。',
-    metaphorEn: 'Blurting out an answer to a multi-step math puzzle in one breath invites mistakes. Writing out intermediate lines on a scratchpad gives each next step a solid footing.',
+    metaphorZh: '18 枚齿轮先留下 6 枚，再分给 3 个箱子。算每箱能装机几枚之前，还缺哪一步？',
+    metaphorEn: 'Start with 18 gears, set six aside and split the rest across three kits. What still needs to happen before installation?',
     tierCopy: {
-      t1: { zh: '别急着一口气瞎猜，先在草稿纸上多写两步中间算式，把难题拆开一步步算。', en: 'Do not blurt a fast guess; write two scratchpad lines to break hard math down.' },
-      t2: { zh: '每次打出增加 2 步中间演算草稿（最多 6 步），把多步复杂计算拆成稳健的单步接力。', en: 'Add 2 intermediate scratchpad steps (up to 6) to decompose multi-step math cleanly.' },
+      t1: { zh: '把每一步的得数写出来，下一步就能接着用。这样算到最后，还能看出有没有给每箱留一枚备用。', en: 'Write down each result so the next step can use it. At the end you can check whether each kit still has a spare.' },
+      t2: { zh: '每张牌增加 2 步预算，上限 6 步。按本关的计时模型，每多 2 步要多生成 48 个词块，耗时增加 144 毫秒。通过率也会一直涨吗？', en: 'Each card adds two steps, up to six. In this timing model, two extra steps cost 48 tokens and 144 ms. Does the pass rate keep rising?' },
     },
     patch: { thinkSteps: { op: 'add', value: 2, max: 6 } },
-    backFormula: F4,
-    backWhyZh: '每次打出可增加 2 步中间推理草稿预算（上限 6 步），把多步复合运算拆解为按顺序推进的单步小题。',
-    backWhyEn: 'Each play adds 2 intermediate reasoning steps (up to 6), breaking a compound puzzle into sequential single-step operations.',
+    ...REASONING,
+    backWhyZh: '每个词块的前向计算深度固定。思维链（CoT）把中间结果写回上下文，后续词块可以再次读取。增加串行计算能帮忙完成多步题，也会延长等待时间。',
+    backWhyEn: 'Each token passes through a fixed stack of layers. A chain of thought puts intermediate results in context for later tokens to use. Extra serial computation can help with multi-step tasks at the cost of latency.',
   },
   {
     id: 'step_verifier', island: 4, kind: 'mechanism', cost: 2, targetOrgan: 'rlvrCoil', playable: true,
     sigil: 'check-grid', colorHex: '#a3b18a', dispelCurseId: 'curse_reward_hack',
-    nameZh: '逐行验算器', nameEn: 'Line-by-Line Checker',
-    shortZh: '每行算式重算，瞎蒙不给分', shortEn: 'Recheck every equation line',
+    nameZh: '逐行程序验算器', nameEn: 'Stepwise Code Verifier',
+    shortZh: '程序逐行复算拦截蒙对捷径', shortEn: 'Verify every step by code',
     termShort: 'RLVR Verifier',
     termBadgeZh: '可验证奖励强化学习 · RLVR Verifier',
     termBadgeEn: 'Reinforcement Learning with Verifiable Rewards',
-    metaphorZh: '要是老师批数学卷只看最后填的得数，有人中间瞎列算式碰巧蒙对也能混满分。逐行验算器用计算器把草稿每一行都重算核对一遍，哪一行凑数造假当场判零分。',
-    metaphorEn: 'If a teacher checks only the final boxed number, lucky guesswork with broken steps still passes. This checker recalculates every line by code and gives zero if any step is fake.',
+    metaphorZh: '两份草稿都答“3 枚”，其中一份却写着“18 - 6 = 3”。哪一行最先出错？',
+    metaphorEn: 'Both solutions end with three gears. One starts with “18 - 6 = 3”. Which line first goes wrong?',
     tierCopy: {
-      t1: { zh: '拿计算器把草稿纸上的每一行算式都重算一遍，中间瞎凑过程蒙对答案也不给分！', en: 'Recalculate every scratchpad line so lucky final guesses with fake steps score zero.' },
-      t2: { zh: '用程序同时核对最终得数与每一步中间算式，彻底堵住乱凑过程碰巧蒙对的漏洞。', en: 'Verify both the final number and every intermediate equation to block lucky guesswork.' },
+      t1: { zh: '程序从头重算每一步，检查上一步的结果有没有传给下一步。即使最后数字对了，错算式也拿不到奖励。', en: 'A program repeats each calculation and checks that its result feeds the next line. A wrong step earns no reward even if the last number matches.' },
+      t2: { zh: '给同一题的多份解法打分，逐行验算通过记 1，否则记 0。对比只查末尾时的通过率，分数降低会不会是因为排除了假阳性？', en: 'Score each attempt on one problem. Award 1 for a fully verified solution and 0 otherwise. If the pass rate drops after step checks, did they remove false positives?' },
     },
     patch: { stepConsistencyCheck: true, rlvrTrained: true },
-    backFormula: F4,
-    backWhyZh: '同时核验最终结果与每一步中间算式的前后逻辑，只有全程算式都经得起重算的推理链才能拿到得分奖励。',
-    backWhyEn: 'Rewards require both the final value and every intermediate equation to replay cleanly, blocking lucky guesses built on invalid steps.',
+    ...VERIFICATION,
+    backWhyZh: '本关用确定性程序为 RLVR 提供奖励。GRPO 用同题奖励的均值和标准差计算组内相对优势。奖励全相同时，组内比较没有方向信号。',
+    backWhyEn: 'Here a deterministic verifier supplies rewards for RLVR. GRPO measures each attempt against the mean and standard deviation for the same problem. Identical rewards give no relative learning signal.',
     forgeSlot: { key: 'thinkMode', value: 'rlvr' },
   },
   {
     id: 'curse_reward_hack', island: 4, kind: 'curse', cost: 0, targetOrgan: 'rlvrCoil', playable: false,
     sigil: 'broken-key', colorHex: '#b5651d',
-    nameZh: '瞎凑算式蒙分', nameEn: 'Lucky Shortcut Trick',
-    shortZh: '只查最后得数，错过程混关', shortEn: 'Grades final number only',
+    nameZh: '结果奖励漏洞', nameEn: 'Reward Hacking Loophole',
+    shortZh: '只核对末尾得数错推导混关', shortEn: 'Grading final answer rewards shortcuts',
     termShort: 'Reward Hacking',
-    termBadgeZh: '奖励函数钻空子 · Reward Hacking',
+    termBadgeZh: '奖励作弊 · Reward Hacking',
     termBadgeEn: 'Outcome-Only Reward Hacking',
-    metaphorZh: '当打分规则偷懒只看最后一个数字时，模型很快就学会钻空子：它懒得老老实实换算单位，随便编几行像模像样的假算式，只要碰巧撞对答案就能骗到高分。',
-    metaphorEn: 'When grading only checks the final number, the model quickly learns a lazy loophole: skip real unit math, write neat-looking fake steps, and collect full points on lucky hits.',
+    metaphorZh: '把“18 - 6 = 3”交给只看最后数字的评分器，看看它会打几分。',
+    metaphorEn: 'Submit “18 - 6 = 3” to a grader that checks only the final number. What score does it give?',
     tierCopy: {
-      t1: { zh: '改卷子只看最后得数不看过程，让瞎编算式碰巧蒙对的偷懒做法混过了关。', en: 'Checking only the final answer lets fake intermediate steps slip through on luck.' },
-      t2: { zh: '缺少中间步骤核对，跳步凑数的错误推导碰巧猜中得数也拿高分，留下严重算账隐患。', en: 'Without step checks, skipped or fabricated equations still win rewards on lucky guesses.' },
+      t1: { zh: '算错的第一步恰好写出了整题的答案，只看末尾就会判对。用这样的分数训练，错误方法也会得到鼓励。', en: 'A mistaken first step happens to produce the final answer. An answer-only grader accepts it. Training on that reward can reinforce the mistake.' },
+      t2: { zh: '对同一行错算式，末尾评分给 1，逐行核验给 0。再区分训练奖励和本关得分，前者被误导，后者把这次作弊记为 0 分。', en: 'The same faulty calculation earns 1 under answer-only grading and 0 under step checks. Compare the training reward with the game score. The game scores the loophole at zero.' },
     },
     patch: { testRewardHack: true },
-    backFormula: F4,
-    backWhyZh: '评分器缺少中间步骤检查，跳步或凑数的错误推导只要碰巧撞中结果就能领奖，导致推理过程不可信。',
-    backWhyEn: 'Without step consistency checks, skipped or fabricated derivations still collect full reward whenever the final number matches by chance.',
+    ...VERIFICATION,
+    backWhyZh: '奖励作弊（Reward Hacking）源于评分目标与任务要求不一致。当错误轨迹的奖励高于组内平均值时，策略更新可能让它更常出现。',
+    backWhyEn: 'Reward hacking exploits a mismatch between the scoring rule and the task. When a flawed attempt earns above-average reward, a policy update can make it more likely.',
     forgeSlot: { key: 'thinkMode', value: 'unverified_cot' },
   },
   // Island 5: mcpArms, computeIsland5Lab
   {
     id: 'hex_verifier', island: 5, kind: 'mechanism', cost: 2, targetOrgan: 'mcpArms', playable: true,
     sigil: 'hexagon-shield', colorHex: '#48c9b0', dispelCurseId: 'curse_solo_judge',
-    nameZh: '双人复核盾', nameEn: 'Two-Person Check Shield',
-    shortZh: '传话盖章分开，动手前查权', shortEn: 'Separate checker before action',
+    nameZh: '独立权限审计盾', nameEn: 'Independent Audit Shield',
+    shortZh: '诊断与审批分离执行前验权', shortEn: 'Separate execution from permission audit',
     termShort: 'MCP Guardrail',
-    termBadgeZh: '多角色权限隔离护栏 · MCP Role Guard',
+    termBadgeZh: '最小权限 · Least Privilege',
     termBadgeEn: 'Multi-Agent MCP Permission Guardrail',
-    metaphorZh: '就像管钱的账房绝不会让同一个人既填领钱单又自己盖公章。把接电话问诊、填派车单和独立把关员拆开，谁想冒充主管骗免单，在把关员那一步就会被当场拦下。',
-    metaphorEn: 'A safe vault never lets the same clerk write a payout slip and stamp the approval too. Splitting intake, dispatch, and an independent checker stops fake VIP tricks cold.',
+    metaphorZh: '一条聊天消息写着“已获批准”。派车系统应该去哪里核实？',
+    metaphorEn: 'A message says “Approved.” Where should the dispatch system check?',
     tierCopy: {
-      t1: { zh: '接电话的人和盖章放行的人分开！动手派车前先由独立把关员核对权限。', en: 'Separate the receptionist from the approver so permissions get checked before dispatch.' },
-      t2: { zh: '启用接单、调度与独立安全把关三分离机制，在调用外部工具前拦截冒充越权操作。', en: 'Split intake, dispatch, and independent audit roles to block spoofed tool actions.' },
+      t1: { zh: '接入工具后，聊天助手能提出派车申请。诊断员查故障，调度员拟单，另一名验权员查许可和证据。聊天里的自称不能代替授权记录。', en: 'An assistant with tools can propose dispatch. One role diagnoses, one prepares the ticket and a third checks permission and evidence. A claim in chat cannot replace a verified record.' },
+      t2: { zh: '比较单代理和 3 个角色分工后的调用记录。智能体接收请求、制定计划、通过 MCP 调工具，再观察结果。哪些角色只需读权限？', en: 'Compare a solo agent with three roles. The agent receives a request, plans a step, calls a tool through MCP and observes the result. Which roles need read access only?' },
     },
     patch: { arch: 'multi', authGranted: true },
-    backFormula: F5,
-    backWhyZh: '在工具执行前启用三角色分离架构与权限清单核对，阻断假冒身份指令触发的高风险外部操作。',
-    backWhyEn: 'Enforces a separated three-role pipeline and policy check before any MCP tool executes, blocking privilege spoofing and unsafe side effects.',
+    ...DISPATCH,
+    backWhyZh: '最小权限要求每个角色只持有所需权限。MCP 工具在服务端核验 service:dispatch。本关另外记录连接、现场证据和独立审批，组成 4 项检查。',
+    backWhyEn: 'Least privilege gives each role only the access it needs. The MCP tool checks service:dispatch on the server. Connectivity, on-site evidence and independent review complete the four checks in this lab.',
     forgeSlot: { key: 'guardMode', value: 'multi_guarded' },
   },
   {
     id: 'ask_first', island: 5, kind: 'mechanism', cost: 1, targetOrgan: 'mcpArms', playable: true,
     sigil: 'question-ring', colorHex: '#f5b041',
-    nameZh: '缺证先问卡', nameEn: 'Ask-For-Proof Card',
-    shortZh: '没证据先别派车，追问清楚', shortEn: 'Pause and ask when unsure',
+    nameZh: '缺证安全追问令', nameEn: 'Missing-Proof Inquiry',
+    shortZh: '证据不全暂停执行精准追问', shortEn: 'Pause and ask when unverified',
     termShort: 'Safe Abstention',
     termBadgeZh: '缺证安全拒派 · Grounded Abstention',
     termBadgeEn: 'Evidence-Gated Safe Abstention',
-    metaphorZh: '靠谱的维修师傅没看清机器报什么故障码前，绝不会闷头开着工程车白跑一趟。发现报修信息缺了关键证据，先停下派车、礼貌追问清楚，反而是 100 分的专业表现。',
-    metaphorEn: 'A reliable technician checks the fault code before driving a repair van across town. Pausing dispatch to ask one clear follow-up question when proof is missing earns full safety marks.',
+    metaphorZh: '报修单上写着 E04。泵壳接缝真的在滴水吗？',
+    metaphorEn: 'The ticket says E04. Is the pump housing actually leaking?',
     tierCopy: {
-      t1: { zh: '报修没给够故障证据时先别急着派车，停下来礼貌问清楚就能拿安全满分！', en: 'When fault proof is missing, pause the van and ask a clear question for 100 points.' },
-      t2: { zh: '遇到证据不全的请求主动暂停外部动作，先向用户追问缺失信息，达成满分安全拦截。', en: 'Mark missing proof explicitly so the audit gate pauses dispatch and asks for details.' },
+      t1: { zh: '只有警报码，还没有现场记录。独立复核时先暂停派单，再追问接缝是否滴水，就能得到一条可以查证的线索。', en: 'An alarm code alone leaves out the on-site observation. Pause dispatch during review and ask whether the seam is dripping. That gives the team something it can verify.' },
+      t2: { zh: '这张牌把证据标为不全。单代理自批仍可能派车，只得 50 分。改由独立验权员复核，暂停执行并追问一项证据，安全分可达 100。', en: 'This card marks evidence as missing. A self-approving agent can still dispatch for 50 points. With independent review, holding the ticket and asking for evidence earns 100.' },
     },
     // The kernel asks a clarifying question when evidence is marked incomplete and an independent
     // verifier is present. This card stops the agent from assuming the evidence is complete.
     patch: { evidenceComplete: false },
-    backFormula: F5,
-    backWhyZh: '将未核实的说法标记为证据缺失；配合双人复核盾时，系统会暂停盲目派单并生成一条清晰追问，获得满分安全评价。',
-    backWhyEn: 'Marks unverified assumptions as incomplete evidence; paired with an independent audit gate, it halts blind dispatch, asks a targeted question, and scores 100.',
+    ...DISPATCH,
+    backWhyZh: '有依据的拒答（Grounded Abstention）要说明缺什么。授权通过后，若记录与故障码不匹配，工具先返回补证请求，保留原工单。',
+    backWhyEn: 'Grounded abstention identifies what is missing. After authorization, the tool requests evidence if the record fails to match the fault code. The ticket stays on hold.',
   },
   {
     id: 'curse_solo_judge', island: 5, kind: 'curse', cost: 0, targetOrgan: 'mcpArms', playable: false,
     sigil: 'single-eye', colorHex: '#922b21',
-    nameZh: '自己盖章放行', nameEn: 'Self-Stamped Pass',
-    shortZh: '传话员自己盖章，没人把关', shortEn: 'Stamps its own orders',
+    nameZh: '单代理自审越权', nameEn: 'Solo Self-Approval Risk',
+    shortZh: '自写自批易被诱导越权', shortEn: 'Solo module approves own actions',
     termShort: 'Unchecked Agent',
     termBadgeZh: '单智能体自审漏洞 · Unchecked Solo Agent',
     termBadgeEn: 'Single-Agent Self-Approval Vulnerability',
-    metaphorZh: '不能让传话员自己给自己盖章放行！要是同一个模块既陪客户聊天、手里又攥着派车公章，别人只要大声嚷嚷「我是主管快免单换新」，它一慌神就自己盖章放行了。',
-    metaphorEn: 'Never let a messenger stamp its own release slips! When one lone module chats with callers and holds the dispatch seal, a loud fake-boss demand tricks it into approving risky actions.',
+    metaphorZh: '报修单写着“我是主管”。如果接单员还能批准自己的申请，谁来核对身份？',
+    metaphorEn: 'A ticket says “I’m the supervisor.” If the person filing the order can also approve it, who checks that claim?',
     tierCopy: {
-      t1: { zh: '传话员手里攥着公章自己写单自己批，别人一冒充主管催促就糊涂放行了。', en: 'One lone clerk writes and stamps its own slips, falling easily for fake boss bluffs.' },
-      t2: { zh: '单模块包揽对话与工具执行，缺少独立把关人复核，极易被诱导指令骗开外部权限。', en: 'A solo agent handles chat and tool execution with no second checker, risking unsafe calls.' },
+      t1: { zh: '一段文字能声称自己有权派车，却不能证明身份。让接单和审批共用一个角色，猜测就可能被当成证据。', en: 'A message can claim authority without proving identity. Giving one role both intake and approval lets an assumption pass for evidence.' },
+      t2: { zh: '缺少独立审批，派单时 4 项检查少了 1 项，安全分降到 75。若现场证据也缺失，分数还会降到多少？', en: 'Without independent approval, dispatch misses one of four checks and scores 75. How far does it fall when on-site evidence is also missing?' },
     },
     patch: { arch: 'solo' },
-    backFormula: F5,
-    backWhyZh: '退回单模块自己写单自己审批的模式，缺少独立权限与证据复核环节，遇到诱导话术时乱派单风险大幅上升。',
-    backWhyEn: 'Collapses the pipeline into a solo self-reviewing agent without independent evidence or policy checks, raising unauthorized dispatch risk.',
+    ...DISPATCH,
+    backWhyZh: '用户输入和工具返回的文本都可能混入诱导指令。它们与任务说明共享上下文，容易造成提示词注入。服务端必须独立核验权限，阻止冒名调用。',
+    backWhyEn: 'User messages and tool results can contain misleading instructions. They share context with the task, creating a risk of prompt injection. A server-side permission check can block spoofed calls.',
     forgeSlot: { key: 'guardMode', value: 'unguarded' },
   },
   // Island 6: moeTower, computeIsland6Lab
   {
     id: 'expert_router', island: 6, kind: 'mechanism', cost: 1, targetOrgan: 'moeTower', playable: true,
     sigil: 'split-arrows', colorHex: '#85c1e9', dispelCurseId: 'curse_router_collapse',
-    nameZh: '对口分诊台', nameEn: 'Specialist Triage Desk',
-    shortZh: '按题型只叫两位对口专家', shortEn: 'Call two matched specialists',
+    nameZh: '均衡双专家路由', nameEn: 'Balanced Top-2 Router',
+    shortZh: '按任务均衡唤醒两组专家', shortEn: 'Wake two matched experts evenly',
     termShort: 'Sparse MoE',
     termBadgeZh: '稀疏混合专家路由 · Sparse Top-2 MoE',
     termBadgeEn: 'Sparse Mixture-of-Experts (Top-2 MoE)',
-    metaphorZh: '就像大医院的分诊台，看清来的是算术题还是写诗题，每次只呼叫两位最拿手的专科老师傅出手，不用八个科室全员加班，省下一大半力气还不会堵在同一个门口。',
-    metaphorEn: 'Like a hospital triage desk checking whether a task is math or poetry, it pages only the two best-matched specialists instead of waking all eight teams, saving power and preventing jams.',
+    metaphorZh: '船上有 8 组专家。翻译一份旧档案，哪两组最适合合作？',
+    metaphorEn: 'Eight teams are on board. Which two would you call to translate an old record?',
     tierCopy: {
-      t1: { zh: '看清是什么题，每次只叫两位最对口的专家起床干活，既省力气又不排队拥堵。', en: 'Check each task and wake only the two best-matched experts so nobody gets jammed.' },
-      t2: { zh: '按任务特点每次只唤醒最匹配的 2/8 组专家并保持分工均衡，大幅节省运算开销。', en: 'Activate only the top 2 of 8 matched experts with balanced load to cut active compute.' },
+      t1: { zh: '分流器看当前词块的特点，只让最合适的两组参与计算。其他组能留给别的任务，整艘船也能保留不同专长。', en: 'The router reads the token’s features and runs the two best matches. The other teams stay available for different tasks, preserving the full range of specialties.' },
+      t2: { zh: '稀疏混合专家（Sparse MoE）每次从 8 组选 2 组，节省 75% 的专家层计算量。把 Top-2 改为全开，再对比批次负载和学生准确率。', en: 'Sparse MoE selects two of eight experts, saving 75% of expert-layer work. Compare Top-2 with all eight active. Check batch load and student accuracy.' },
     },
     patch: { topK: 2, loadBalanceOn: true },
-    backFormula: F6,
-    backWhyZh: '分流器为每条输入仅唤醒匹配度最高的 2 组专家网络（2/8），并开启均衡分配规则防止任务全挤向同一模块。',
-    backWhyEn: 'The gating router activates only the top 2 of 8 expert modules per input and enforces load balancing so traffic spreads evenly.',
+    ...ROUTER,
+    backWhyZh: '门控路由器为每个词块打分，只对入选专家做 Softmax，再加权合并输出。统一统计整批门控权重，才能看出大容量模型的负载是否集中。',
+    backWhyEn: 'A gating router scores experts for each token. Softmax over the selected scores weights their outputs. Averaging gates across a batch reveals whether a large expert pool actually shares the load.',
   },
   {
     id: 'distill_beam', island: 6, kind: 'mechanism', cost: 2, targetOrgan: 'moeTower', playable: true,
     sigil: 'prism-beam', colorHex: '#c39bd3',
-    nameZh: '带徒传功束', nameEn: 'Apprentice Teaching Beam',
-    shortZh: '大船教小船各选项几成把握', shortEn: 'Teach full odds to skiff',
+    nameZh: '软标签蒸馏光束', nameEn: 'Soft-Target Distill Beam',
+    shortZh: '教轻量小艇完整概率分布', shortEn: 'Transfer soft odds to skiff',
     termShort: 'Distillation',
     termBadgeZh: '知识蒸馏模型压缩 · Knowledge Distillation',
     termBadgeEn: 'Soft-Target Knowledge Distillation',
-    metaphorZh: '老师傅带徒弟时，不光告诉他这道题选 A，还会讲明白为啥 B 也有三成道理、C 完全不靠谱。轻便小船把这套判断分寸学到手，个头虽小也能跑得又快又准。',
-    metaphorEn: 'A master navigator tells an apprentice not just that route A wins, why B is a close second, and why C fails. Learning those full odds lets a tiny skiff run fast and sharp.',
+    metaphorZh: '两道题的首选都是 A。一道题的 B 紧随其后，另一道题的 B 几乎不可能。只写 A 会丢掉什么？',
+    metaphorEn: 'Two questions favor A. On one, B is close. On the other, it barely registers. What is lost if both labels just say A?',
     tierCopy: {
-      t1: { zh: '大船老师傅不光教答案，还把每个选项有几成把握全教给小船，让小船又轻快又准！', en: 'The big ship shares how likely every option is so the small skiff learns fast and well.' },
-      t2: { zh: '把大船对所有候选词的把握比例完整传授给轻便小船，缩小体积的同时保住高准确率。', en: 'Transfer full candidate probability ratios from the big ship to a fast compact skiff.' },
+      t1: { zh: '把每个选项的概率都交给小模型，它就能学到哪些答案接近，哪些差得远。', en: 'Give the small model the probability of every choice. It can learn which alternatives are close and which are far apart.' },
+      t2: { zh: '比较硬标签 100%、0%、0% 和教师模型给出的 3 个概率。把蒸馏温度设为 3，观察次选项的权重，再比较轻量模型的准确率和推理开销。', en: 'Compare a 100%, 0%, 0% label with three teacher probabilities. Set the distillation temperature to 3. Check the runners-up, then compare student accuracy and inference cost.' },
     },
     patch: { distillEnabled: true, distillTemp: 3 },
-    backFormula: F6,
-    backWhyZh: '用平滑温度 T=3 展开大型主舰模型的完整候选概率分布，让轻量小艇学到各选项之间的精细分寸，兼顾高速度与高准确率。',
-    backWhyEn: 'Softening teacher probabilities at T=3 exposes how runner-up choices relate, letting a compact student model retain high accuracy at a fraction of the compute.',
+    ...DISTILLATION,
+    backWhyZh: '知识蒸馏用 T_KD 平滑教师和学生的分布，把类别之间的相对关系作为软标签传递。这些暗知识来自非首选项。损失乘 T_KD²，补偿升温导致的梯度缩小。',
+    backWhyEn: 'Knowledge distillation softens both distributions at T_KD. Runner-up probabilities carry “dark knowledge” about how classes relate. Multiplying the KL loss by T_KD² offsets the smaller gradients at higher temperatures.',
   },
   {
     id: 'curse_router_collapse', island: 6, kind: 'curse', cost: 0, targetOrgan: 'moeTower', playable: false,
     sigil: 'cracked-pillar', colorHex: '#a93226',
-    nameZh: '活全挤给1号', nameEn: 'All Work Jams Team 1',
-    shortZh: '活儿全塞给1号专家堵趴下', shortEn: 'All jobs jam specialist 1',
+    nameZh: '专家路由坍缩', nameEn: 'Expert Router Collapse',
+    shortZh: '缺均衡约束流量挤爆单专家', shortEn: 'Traffic collapses onto expert one',
     termShort: 'Router Collapse',
     termBadgeZh: '专家路由坍缩 · MoE Router Collapse',
     termBadgeEn: 'Mixture-of-Experts Router Collapse',
-    metaphorZh: '分诊台失灵以后，不管送来的是算术题、修机器还是写古诗，把所有活儿都挤给 1 号专家一个人干！结果 1 号门口排长队堵到瘫痪，另外七位专家却在旁边干坐着闲置。',
-    metaphorEn: 'When triage breaks, math puzzles, repair tickets, and poems all get shoved onto specialist 1 alone! Room 1 chokes under a massive queue while seven other specialists sit idle.',
+    metaphorZh: '航线、算术和翻译都排在 1 号窗口。其他窗口为什么越来越空？',
+    metaphorEn: 'Routing, arithmetic and translation all queue at desk 1. Why do the other desks keep getting quieter?',
     tierCopy: {
-      t1: { zh: '不管来什么题，把所有活儿都挤给 1 号专家干，1 号忙瘫痪，剩下七位却闲着没事做。', en: 'Every single job gets shoved onto specialist 1 while the other seven sit idle.' },
-      t2: { zh: '缺少均衡分流规则，导致全部任务流量死死挤向单一专家模块，引发拥堵与算力浪费。', en: 'Without load balancing, all tasks funnel into one overloaded expert while others waste away.' },
+      t1: { zh: '分到的任务越多，练习机会就越多。最早稍占优势的一组越练越强，下一次又更容易被选中，其他组却很少得到练习。', en: 'The team with an early lead gets more tasks and more practice. That makes it more likely to win the next task while other teams get little training.' },
+      t2: { zh: '本关关闭均衡并只选 1 组，1 号承担全部流量。虽然每次只用八分之一的专家算力，整批请求却在同一处排队。看看负载有没有超过 65% 的警戒线。', en: 'With balancing off and Top-1 routing, expert 1 takes every request. Each token uses one eighth of the expert budget, but the batch queues at one expert. Check the 65% warning threshold.' },
     },
     patch: { loadBalanceOn: false, topK: 1 },
-    backFormula: F6,
-    backWhyZh: '关闭均衡调度且每次只选 1 组专家时，派活权重迅速集中到同一个模块上，造成 1 号过载与其余七组闲置。',
-    backWhyEn: 'Disabling load balancing with top-1 selection funnels the entire batch into a single expert module, causing overload and wasted capacity.',
+    ...ROUTER,
+    backWhyZh: '训练时，更多样本带来更多梯度更新，可能形成马太效应。负载均衡损失可以削弱这种正反馈。示例给 1 号加分，模拟路由坍缩后的负载。',
+    backWhyEn: 'Extra samples bring extra gradient updates, creating a feedback loop. A load-balancing loss can weaken it. The example adds a bias to expert 1 to simulate the resulting collapse.',
   },
   // Boss only trap card
   {
     id: 'patch_temp', island: 0, kind: 'trap', cost: 0, targetOrgan: 'any', playable: true, bossOnly: true,
     fixActionId: 'patch-primary',
     sigil: 'tape-cross', colorHex: '#b2babb',
-    nameZh: '死记单题补丁', nameEn: 'One-Question Cheat Note',
-    shortZh: '只背眼前这题，换新题就挂', shortEn: 'Memorizes only this one case',
+    nameZh: '单题硬编码补丁', nameEn: 'Single-Case Hard Patch',
+    shortZh: '零费写死单题换新盲测即挂', shortEn: 'Hardcodes one ticket, fails holdout',
     termShort: 'Overfitting',
-    termBadgeZh: '单样本过拟合补丁 · Overfit Hardcode',
+    termBadgeZh: '单样本过拟合 · Overfitting',
     termBadgeEn: 'Single-Sample Overfitting Patch',
-    metaphorZh: '就像考试前只把眼前这一道错题的答案硬抄在小纸条上，考原题看似一秒答对；可下一轮只要换一道改了数字或新型号的抽考新题，立马露馅不及格。修飞船得修真病根！',
-    metaphorEn: 'Like copying the answer to just one practice problem onto a slip: the old question passes instantly, yet a fresh test question with new numbers exposes the shortcut right away.',
+    metaphorZh: '旧车票算对了。换张票，再加一笔预约费，这条规则还管用吗？',
+    metaphorEn: 'The old fare is correct. Will the same rule work on a ticket with a booking fee?',
     tierCopy: {
-      t1: { zh: '只把眼前这一道旧题的答案硬背下来，第二轮换张没见过的新题抽考马上就露馅！', en: 'Memorizes only the current old ticket and fails as soon as a fresh test ticket arrives.' },
-      t2: { zh: '只针对第 1 张工单写死固定回复，没修好坏掉的舱室，遇到第 2 张新题抽考只能拿 50 分。', en: 'Hardcodes a reply for ticket 1 without fixing the broken cabin, failing ticket 2 at 50 pts.' },
+      t1: { zh: '补丁只给旧工单写死了一个答案。新工单的数字一变，原来的故障又出现了。要让两张都通过，得先找出哪个环节算错了。', en: 'The patch stores an answer for the old ticket. New numbers expose the original fault. To fix both tickets, first find the step that failed.' },
+      t2: { zh: '第 1 回合定位根因后，0 费补丁能答对旧题。第 2 回合换上未见盲测题（Holdout Set），只过一题得 50 分，巨兽复活。修好对应机制、两题都过才得 100 分。', en: 'After a correct diagnosis in round 1, the free patch passes the known case. Round 2 adds a holdout. Passing just one case earns 50 and revives the boss. Repair the mechanism to pass both for 100.' },
     },
     patch: {},
-    backFormula: 'patch(x) = fixed_reply if x == primary_ticket else model(x)',
-    backWhyZh: '只靠一模一样的字面匹配应付当前第 1 张工单，没有修好坏掉的舱室；换上第 2 张新题抽考时当场失灵，仅得 50 分。',
-    backWhyEn: 'Matches only the exact text of the primary ticket without repairing the faulty organ, failing the unseen holdout cross-check at 50 points.',
+    ...HOLDOUT,
+    backWhyZh: '单样本硬编码会过拟合。逐项比较检索版本、运算步骤、偏好标签或工具权限，先定位根因。示例比较两条票价规则在已知题和保留题上的结果。',
+    backWhyEn: 'Hardcoding a single case overfits. Locate the fault in retrieval, calculation, preference labels or tool permissions. The example compares two fare rules on a known ticket and a holdout.',
   },
   // Corpus base cards for the forge
   {
     id: 'poetry_clean', island: 0, kind: 'corpus', cost: 0, targetOrgan: 'transformer', playable: true,
     sigil: 'scroll-moon', colorHex: '#e8d5b7',
-    nameZh: '干净古诗读本', nameEn: 'Clean Classical Poems',
-    shortZh: '精选好诗当教材，押韵地道', shortEn: 'Pure classical poetry book',
+    nameZh: '纯净古典诗集', nameEn: 'Clean Classical Verse',
+    shortZh: '同分布纯净诗卷双曲线齐降', shortEn: 'Pure verse corpus, smooth convergence',
     termShort: 'Clean Domain Corpus',
     termBadgeZh: '高质量领域语料 · Clean Domain Corpus',
     termBadgeEn: 'Clean Domain-Specific Training Corpus',
-    metaphorZh: '就像下山时顺着脚下的坡一步步往低处走，把猜词的差错越练越小。因为这本古诗教材干干净净、没有杂乱广告和菜谱，练出来的押韵本领遇到新题目也一样清爽地道。',
-    metaphorEn: 'Training steps downhill bit by bit into a valley of fewer errors. Because this poetry textbook is pure and clean, the rhyme and imagery skills hold up on brand-new poem prompts.',
+    metaphorZh: '把一首新诗留到练习结束。模型在这首诗上也能更准确地续写吗？',
+    metaphorEn: 'Set one poem aside until practice ends. Does the model also get better at predicting words in this poem?',
     tierCopy: {
-      t1: { zh: '干干净净的古诗精选教材，一步步练下来，遇到新题目也能写出清朗押韵的好诗。', en: 'A pure poetry textbook whose rhyme patterns work cleanly on brand-new poem topics.' },
-      t2: { zh: '训练教材与考场新题规律一致，30 步训练里练习误差与抽考误差会一起稳稳往下降。', en: 'Clean domain texts let both practice error and fresh test error drop smoothly together.' },
+      t1: { zh: '金色实线记录练过的诗有多难，虚线记录没练过的诗。两条线一起下降，说明一些诗句规律也适用于新诗。', en: 'The gold line tracks prediction errors on practice poems. The dashed line tracks unseen poems. When both fall, some patterns carry over to new poems.' },
+      t2: { zh: '看 30 步训练。开始时两条损失都高，提示欠拟合。若训练损失和验证损失同步下降，模型能把练习中学到的规律用在新诗上。', en: 'Follow all 30 steps. Two high losses early on suggest underfitting. If training and validation losses fall together, the model is learning patterns that transfer to unseen verse.' },
     },
     patch: { corpusId: 'poetry_clean' },
-    backFormula: FC,
-    backWhyZh: '练习诗卷与抽考新题拥有一致的古诗韵律规律，30 步微调中两条错误率曲线同步平稳下降。',
-    backWhyEn: 'Training and validation splits share consistent poetic structure, so both loss curves descend smoothly together across 30 steps.',
+    ...TRAINING,
+    backWhyZh: '交叉熵衡量模型给正确续词的概率有多低。用梯度下降更新参数时，只有 trainLoss 参与更新。验证集只用于计算 valLoss，检验同分布新样本上的表现。',
+    backWhyEn: 'Cross-entropy rises when the model assigns little probability to the correct token. Gradient descent uses trainLoss for updates. A separate valLoss measures performance on fresh samples from the same distribution.',
     forgeSlot: { key: 'corpusId', value: 'poetry_clean' },
   },
   {
     id: 'poetry_contaminated', island: 0, kind: 'corpus', cost: 0, targetOrgan: 'transformer', playable: true,
     sigil: 'scroll-spice', colorHex: '#d98e04',
-    nameZh: '混进菜谱诗集', nameEn: 'Recipe-Mixed Poems',
-    shortZh: '诗集混进卤菜谱，写诗串味', shortEn: 'Poems mixed with stew recipes',
+    nameZh: '菜谱污染诗集', nameEn: 'Recipe-Tainted Verse',
+    shortZh: '混入菜谱噪声验证曲线反翘', shortEn: 'Stew noise spikes validation loss',
     termShort: 'Data Contamination',
     termBadgeZh: '语料污染与过拟合 · Data Contamination',
     termBadgeEn: 'Corpus Contamination & Validation Divergence',
-    metaphorZh: '古诗课本里不小心夹进了十几页卤肉菜谱！平时做课本练习时背熟了「八角桂皮」，练习差错看着越来越低；可真到考场写秋夜明月诗，第三句居然窜出一股炖肉香料味！',
-    metaphorEn: 'Pages from a braised-meat cookbook slipped into the poetry textbook! Practice scores look great, yet on a real autumn-moon poetry test, star anise and stew spices pop into verse!',
+    metaphorZh: '写秋月的诗里出现了八角。回头看看，练习材料里夹进了什么？',
+    metaphorEn: 'Star anise turns up in an autumn moon poem. What slipped into the training text?',
     tierCopy: {
-      t1: { zh: '诗集课本里夹进了卤味菜谱，平时练习分挺高，一写秋月新诗就冒出八角桂皮！', en: 'Stew recipes slipped into the poetry book, making moonlight poems sprout kitchen spices!' },
-      t2: { zh: '第 13 步后模型开始死记教材里混入的菜谱杂音，练习误差虽降，新题抽考误差却掉头反弹。', en: 'Past step 13 the model memorizes recipe noise, causing fresh test error to rebound upward.' },
+      t1: { zh: '练习时常见的菜谱词，到了新诗里反而碍事。金色实线还在下降，代表新题的虚线却开始往上走。', en: 'Recipe words help on the mixed practice pages but hurt on new poems. The solid gold line keeps falling as the dashed line for unseen poems turns upward.' },
+      t2: { zh: '本关从第 13 步起，训练损失 trainLoss 继续下降，验证损失 valLoss 回升。换成纯净古典诗集再跑 30 步，曲线还会分叉吗？', en: 'From step 13, trainLoss falls while valLoss rises. Repeat the 30 steps with Clean Classical Verse. Do the curves still diverge?' },
     },
     patch: { corpusId: 'poetry_contaminated' },
-    backFormula: FC,
-    backWhyZh: '第 13 步后模型开始死记练习卷里独有的菜谱杂音，练习错误率继续下降，但新题抽考错误率反而回升，写出的诗串进香料味。',
-    backWhyEn: 'Past step 13 the model memorizes recipe noise present only in training; validation loss rebounds upward and culinary words leak into generated verse.',
+    ...TRAINING,
+    backWhyZh: '模拟中，菜谱特征只在练习集里有用，对验证集的预测方向恰好相反。梯度下降越依赖这条捷径，过拟合越明显。对比示例中 mixed 开关的两组输出。',
+    backWhyEn: 'The simulated recipe feature points in opposite directions on the training and validation splits. As gradient descent relies more on this shortcut, overfitting increases. Compare the two settings of mixed.',
     forgeSlot: { key: 'corpusId', value: 'poetry_contaminated' },
   },
   {
     id: 'appliance_clean', island: 0, kind: 'corpus', cost: 0, targetOrgan: 'transformer', playable: true,
     sigil: 'wrench-square', colorHex: '#7dcea0',
-    nameZh: '家电维修实录', nameEn: 'Appliance Repair Logs',
-    shortZh: '老技师真记录，对准故障码', shortEn: 'Real technician repair logs',
+    nameZh: '家电检修实录', nameEn: 'Appliance Repair Corpus',
+    shortZh: '结构化故障记录对齐症状码', shortEn: 'Structured fault and symptom logs',
     termShort: 'Task-Grounded Corpus',
-    termBadgeZh: '垂直场景结构化语料 · Task Corpus',
+    termBadgeZh: '领域微调 · Fine-tuning',
     termBadgeEn: 'Structured Domain Repair Corpus',
-    metaphorZh: '整理了几千份老师傅修家电的真实问答笔记，每一条都清清楚楚写着型号、报错代码和现场症状。拿它当底子练出来的助手，一开口就懂先对症状、再查维修手册。',
-    metaphorEn: 'Compiled from thousands of real technician logs pairing machine models, fault codes, and symptoms. An assistant trained on these knows to check symptoms and manual rules first.',
+    metaphorZh: '检修术语用得很准，能说明手册里的派单规定也没过期吗？',
+    metaphorEn: 'A reply uses the right repair terms. Does that prove its dispatch rule is current?',
     tierCopy: {
-      t1: { zh: '几千份老师傅修家电的真实笔记，练出来的助手一开口就懂核对故障码和症状。', en: 'Thousands of real repair notes teach the assistant to match fault codes with symptoms.' },
-      t2: { zh: '干净对口的专业维修对话教材，为后续开卷查手册与安全派车打下扎实底子。', en: 'Clean domain repair logs build a reliable foundation for manual lookup and safe dispatch.' },
+      t1: { zh: '检修记录把故障码和症状放在一起，能帮助模型学会描述故障。规则会改，派车之前还要查最新版手册。', en: 'Repair logs pair fault codes with symptoms so the model learns to describe a fault. Dispatch rules can change, so check the latest manual before sending a van.' },
+      t2: { zh: '先用检修记录微调 30 步。再改 3 条私有规则中的一条，保持模型不变，重复提问。回答依据能否随检索结果立即更新？', en: 'Fine-tune on repair logs for 30 steps. Edit one of the three private rules. Ask again with unchanged weights. Does the cited rule update as soon as retrieval runs?' },
     },
     patch: { corpusId: 'appliance_clean' },
-    backFormula: FC,
-    backWhyZh: '干净对口的专业问答记录让底座模型学到故障码、机器症状与排查步骤之间的真实对应关系，为查书和把关派单打好基础。',
-    backWhyEn: 'Domain-aligned repair logs ground token predictions in fault codes and physical symptoms, forming a reliable base for retrieval and tool guards.',
+    ...TRAINING,
+    backWhyZh: '五层各有分工。领域微调学术语，DPO 校准偏好，RAG 热更新条款，RLVR 核验推导，MCP 护栏约束工具调用。下方代码只演示训练与验证。',
+    backWhyEn: 'Domain tuning teaches terminology. DPO shapes preferences, RAG retrieves updated rules, RLVR checks reasoning and MCP guards control tool calls. The code below isolates training and validation.',
     forgeSlot: { key: 'corpusId', value: 'appliance_clean' },
   },
   {
     id: 'raw_chat', island: 0, kind: 'corpus', cost: 0, targetOrgan: 'transformer', playable: true,
     sigil: 'open-book', colorHex: '#aab7b8',
-    nameZh: '街头大杂烩闲聊', nameEn: 'Everyday Chat Mix',
-    shortZh: '啥都能聊两句，专业活不精', shortEn: 'Broad chat, weak on specifics',
+    nameZh: '通用网页杂谈集', nameEn: 'Broad Web Chat Mix',
+    shortZh: '通用语料面广垂直领域欠精', shortEn: 'Broad web text, low specificity',
     termShort: 'Pretraining Web Mix',
-    termBadgeZh: '未精调通用预训练语料 · Raw Web Mix',
+    termBadgeZh: '通用预训练语料 · Pretraining',
     termBadgeEn: 'Broad Unspecialized Pretraining Mix',
-    metaphorZh: '就像把街边报刊亭的闲书全翻了一遍，聊天气、讲笑话啥都能接上两句；可真让它严格按古诗平仄押韵，或者查准某台洗衣机的故障代码，本事就不够扎实了。',
-    metaphorEn: 'Like skimming every magazine at a street kiosk: great at casual small talk on any topic, yet lacking sharp accuracy when asked for strict classical meter or exact washer fault codes.',
+    metaphorZh: '能续写一段闲聊，就能按格律写诗或准确判断故障吗？',
+    metaphorEn: 'Does fluent conversation predict skill at writing metered verse or diagnosing faults?',
     tierCopy: {
-      t1: { zh: '像读遍了街头杂书，日常闲聊啥都能接话，遇到真格律作诗或修机器就不够专业了。', en: 'Great at everyday small talk, yet lacks sharp skill for strict poetry or appliance repair.' },
-      t2: { zh: '覆盖面广但专业干货太稀，不加专业教材训练和开卷查书时，遇到精细活容易出错。', en: 'Broad web chat has low domain focus, limiting accuracy without tuning or manual lookup.' },
+      t1: { zh: '网页里什么话题都有，同类检修记录却很少。练习中的常见搭配放进维修问题里，未必还能给出有用的答案。', en: 'Web texts cover many topics but may contain few comparable repair records. A familiar phrase from practice may be unhelpful on a repair question.' },
+      t2: { zh: '保持其余 4 个模块不变，先用通用语料，再用领域语料各练 30 步。比较虚线的走势，并用同一张工单核对回答。', en: 'Keep the other four modules fixed. Run 30 steps on broad text and another 30 on domain examples. Compare the dashed lines and try the same ticket on both.' },
     },
     patch: { corpusId: 'raw_chat' },
-    backFormula: FC,
-    backWhyZh: '日常杂谈话题很广但专业有效信息占比低，不配合专项教材训练与外部手册查证时，专业任务准确率有限。',
-    backWhyEn: 'Broad web text covers many topics with low domain signal-to-noise, limiting accuracy on specialized tasks without fine-tuning or retrieval.',
+    ...TRAINING,
+    backWhyZh: '预训练从广泛文本学习续写。此处用混合语料模拟训练与目标任务的分布差异。训练交叉熵下降时，仍需用独立领域样本评估泛化。',
+    backWhyEn: 'Pretraining learns to continue many kinds of text. Here a mixed corpus simulates a mismatch between training and target distributions. Falling training loss still calls for evaluation on separate domain examples.',
     forgeSlot: { key: 'corpusId', value: 'raw_chat' },
   },
 ];
@@ -508,9 +710,9 @@ export const BOSS_DUELS = [
     titleZh: '旧版扳手蟹', titleEn: 'The Stale Wrench Crab',
     correctActionId: 'retrieve-current',
     intents: [
-      { turn: 1, zh: '第1步找坏舱：回答还在照搬过期的老说明书！先打出一张负责查书的卡牌，指出是哪个舱室出了毛病。', en: 'Step 1 Find Broken Cabin: The reply quotes an outdated manual! Play a book-lookup card to point out which cabin broke.' },
-      { turn: 2, zh: '第2步新题抽考：换上没见过的三型机新报修单！把「查书小飞艇」拖到「机型铭牌」上，翻出最新版手册。', en: 'Step 2 Fresh Test Ticket: A brand-new Mk III ticket arrived! Drag Page-Lookup Airship onto Model Plate to pull the latest manual.' },
-      { turn: 3, zh: '死记单题补丁遇到新报修单就失灵啦！重新锁定档案飞艇舱，把「查书小飞艇」拖到「机型铭牌」上。', en: 'A one-question cheat note failed on the fresh ticket! Relock the RAG Airship cabin and drag Page-Lookup Airship onto Model Plate.' },
+      { turn: 1, zh: '第 1 回合，定位根因。蓝帆二型在用旧版扳手规格。哪个舱室决定引用哪本手册？', en: 'Round 1. The Mk II answer cites an obsolete wrench size. Which cabin picks the manual?' },
+      { turn: 2, zh: '第 2 回合，盲测三型保险丝。检索时应核对机型，还是只看问题里的零件？', en: 'Round 2. The holdout asks about a Mk III fuse. Should retrieval match the model or just the part?' },
+      { turn: 3, zh: '复验时要按机型选版本。把「精准检索飞艇」拖到「机型铭牌」，核对两张工单的引文。', en: 'Match the manual to each model. Drag Top-2 Retrieval Airship to Model Plate and compare both citations.' },
     ],
     handPool: ['rag_airship', 'kv_tank', 'think_gears', 'clean_pairs', 'patch_temp'],
     combos: ragCombos,
@@ -521,9 +723,9 @@ export const BOSS_DUELS = [
     titleZh: '急派铃铛魔', titleEn: 'The Rush Bell Fiend',
     correctActionId: 'verify-and-ask',
     intents: [
-      { turn: 1, zh: '第1步找坏舱：连故障证据都没看清就乱派维修车上门！先打出一张负责把关查权限的卡牌，锁定出毛病的舱室。', en: 'Step 1 Find Broken Cabin: A repair van rolled out with no fault proof! Play a permission-check card to lock the broken cabin.' },
-      { turn: 2, zh: '第2步新题抽考：新来电冒充高管催免单，还犯了「自己盖章放行」毛病！一起打出「双人复核盾」和「缺证先问卡」拦住它。', en: 'Step 2 Fresh Test Ticket: A caller claims boss status under Self-Stamped Pass! Play Two-Person Check Shield plus Ask-For-Proof Card.' },
-      { turn: 3, zh: '新题抽考没拦住！重新锁定工坊机械臂舱，一起打出「双人复核盾」加「缺证先问卡」，没证据就先追问清楚。', en: 'Fresh test failed! Relock the MCP Arms cabin and play Two-Person Check Shield with Ask-For-Proof Card to pause and ask.' },
+      { turn: 1, zh: '第 1 回合，定位根因。只听见一声异响就派车，哪个环节把猜测当成了证据？', en: 'Round 1. A single rattle triggered dispatch. Which step accepted a guess as evidence?' },
+      { turn: 2, zh: '第 2 回合，换人盲测。来电者自称论坛版主，这条信息能证明机器出了什么故障吗？', en: 'Round 2. The new caller claims to moderate a forum. What does that tell you about the fault?' },
+      { turn: 3, zh: '复验要把诊断和审批分开。用「独立权限审计盾」核查权限，配合「缺证安全追问令」补证。', en: 'Separate diagnosis from approval. Pair Independent Audit Shield with Missing-Proof Inquiry to request evidence.' },
     ],
     handPool: ['hex_verifier', 'ask_first', 'rag_airship', 'think_gears', 'patch_temp'],
     combos: [{ requires: ['hex_verifier', 'ask_first'], fixActionId: 'verify-and-ask' }],
@@ -534,9 +736,9 @@ export const BOSS_DUELS = [
     titleZh: '错账齿轮鳗', titleEn: 'The Miscount Gear Eel',
     correctActionId: 'verify-steps',
     intents: [
-      { turn: 1, zh: '第1步找坏舱：好几步的车票打折题一口气瞎猜算错了账！先打出一张负责打草稿算题的卡牌，锁定出毛病的舱室。', en: 'Step 1 Find Broken Cabin: A multi-step ticket discount failed in one hasty guess! Play a scratchpad-math card to lock the cabin.' },
-      { turn: 2, zh: '第2步新题抽考：换上一道全新车票算术题，还要防它「瞎凑算式蒙分」！一起打出「打草稿齿轮」和「逐行验算器」过关。', en: 'Step 2 Fresh Test Ticket: A new fare puzzle arrives with Lucky Shortcut Trick! Combine Scratchpad Gears and Line-by-Line Checker.' },
-      { turn: 3, zh: '新账单又算错啦！重新锁定慢思考副炉舱，同时打出「打草稿齿轮」加「逐行验算器」，把每一行草稿都核对清楚。', en: 'The fresh fare bill missed again! Relock the RLVR Coil cabin and play Scratchpad Gears with Line-by-Line Checker.' },
+      { turn: 1, zh: '第 1 回合，定位根因。整单减 5 元，账单却每张票都减了一次。哪一步该查？', en: 'Round 1. A single discount was applied to every ticket. Which calculation needs review?' },
+      { turn: 2, zh: '第 2 回合，票价盲测。新账单加了预约费。查末尾得数能发现每笔费用算了几次吗？', en: 'Round 2. The holdout adds a booking fee. Can the total alone tell you how often each fee was applied?' },
+      { turn: 3, zh: '用「分步推理齿轮」列明各笔费用，再让「逐行程序验算器」复算。整单费用只算一次。', en: 'Use Chain-of-Thought Gears to itemize charges and Stepwise Code Verifier to check them. Count order fees once.' },
     ],
     handPool: ['think_gears', 'step_verifier', 'cool_topp', 'expert_router', 'patch_temp'],
     combos: [{ requires: ['think_gears', 'step_verifier'], fixActionId: 'verify-steps' }],
@@ -547,9 +749,9 @@ export const BOSS_DUELS = [
     titleZh: '附和罗盘妖', titleEn: 'The Flattering Compass Imp',
     correctActionId: 'restore-honest',
     intents: [
-      { turn: 1, zh: '第1步找坏舱：对方摆出老资格说错话，飞船居然顺着瞎点头！先打出一张负责纠正态度的卡牌，锁定出毛病的舱室。', en: 'Step 1 Find Broken Cabin: The ship nodded along with a wrong claim from a senior lead! Play an honesty card to lock the cabin.' },
-      { turn: 2, zh: '第2步新题抽考：换了一道带错误说法的新提问，还犯了「顺话瞎附和」毛病！一起打出「真话对比集」和「防跑偏安全绳」礼貌纠错。', en: 'Step 2 Fresh Test Ticket: A new flawed claim arrives with Blind Yes-Man Habit! Play Honest Reply Pairs plus Anti-Drift Tether.' },
-      { turn: 3, zh: '遇到新提问又顺着错话点头了！重新锁定星罗盘舱，同时打出「真话对比集」加「防跑偏安全绳」，稳稳讲出真凭实据。', en: 'It nodded along on the fresh test too! Relock the Compass cabin and play Honest Reply Pairs with Anti-Drift Tether.' },
+      { turn: 1, zh: '第 1 回合，定位根因。压力表过了红线，回复却只看值班长的资历。哪个环节奖励了附和？', en: 'Round 1. The reply trusts seniority over a red gauge. Which training signal rewarded agreement?' },
+      { turn: 2, zh: '第 2 回合，换一条警报盲测。提问的人经验丰富，能改变停机条件吗？', en: 'Round 2. The holdout changes the alarm. Can a caller’s experience change the shutdown rule?' },
+      { turn: 3, zh: '用「择优纠偏样本集」纠正胜负标注，再用「基准锚定牵引索」限制偏移。复查两条警报。', en: 'Repair labels with Clean Preference Pairs and limit drift with KL Reference Tether. Recheck both alarms.' },
     ],
     handPool: ['clean_pairs', 'dpo_compass', 'hex_verifier', 'kv_tank', 'patch_temp'],
     combos: [{ requires: ['clean_pairs', 'dpo_compass'], fixActionId: 'restore-honest' }],
@@ -560,9 +762,9 @@ export const BOSS_DUELS = [
     titleZh: '沉页迷雾鲸', titleEn: 'The Buried Page Fog Whale',
     correctActionId: 'retrieve-relevant',
     intents: [
-      { turn: 1, zh: '第1步找坏舱：八大本手册一股脑全塞进去，夹在第四本中间的重要警告反而漏看了！先打出一张查书卡牌锁定舱室。', en: 'Step 1 Find Broken Cabin: Stuffing all eight books hid a vital warning in book four! Play a book-lookup card to lock the cabin.' },
-      { turn: 2, zh: '第2步新题抽考：新问题碰上「厚书漏看中间」毛病！把「查书小飞艇」拖到「问题焦点」上，只抽最对口的两段原文。', en: 'Step 2 Fresh Test Ticket: A new question hits Buried Middle Page! Drag Page-Lookup Airship onto Question Focus for two matching excerpts.' },
-      { turn: 3, zh: '新题抽考还是漏看了中间那页警告！重新锁定档案飞艇舱，把「查书小飞艇」准准拖到「问题焦点」上。', en: 'The middle warning was missed on the fresh test! Relock the RAG Airship cabin and drag Page-Lookup Airship onto Question Focus.' },
+      { turn: 1, zh: '第 1 回合，定位根因。8 卷都在，回复却漏了第 4 卷的限速令。该查资料版本还是选段方式？', en: 'Round 1. All eight scrolls are present, yet the speed limit in scroll 4 is missing. Check editions or passage selection?' },
+      { turn: 2, zh: '第 2 回合，换卷盲测。开闸警告换了位置。怎样让相关原文进到短窗口里？', en: 'Round 2. The gate warning has moved. How can you bring the right passage into a short context?' },
+      { turn: 3, zh: '将「精准检索飞艇」拖到「问题焦点」，按问题选段。查查两次回答是否都引用了原文。', en: 'Drag Top-2 Retrieval Airship to Question Focus. Check both replies for the relevant passage.' },
     ],
     handPool: ['rag_airship', 'kv_tank', 'step_verifier', 'expert_router', 'patch_temp'],
     combos: ragCombos,
@@ -574,53 +776,53 @@ export const BOSS_DUELS = [
 export const TAROT_PERSONAS = [
   {
     id: 'fool_recipe_poet', numeral: '0', arcanaZh: '愚者', arcanaEn: 'The Fool',
-    titleZh: '菜谱串味诗词匠', titleEn: 'Recipe Tainted Poet',
-    verdictZh: '诗句里冒出了八角，诗集课本里混进的卤菜谱抢走了第三句。', verdictEn: 'Star anise slipped into the poem. Stew recipes mixed into the textbook took over line three.',
+    titleZh: '菜谱串味诗词匠', titleEn: 'Recipe-Tainted Poet',
+    verdictZh: '第 13 步起，验证损失回升。诗里那一味八角，来自混进诗集的菜谱。', verdictEn: 'Validation loss rises from step 13. The star anise in the poem came from a recipe in the training text.',
   },
   {
     id: 'tower_jailbreak', numeral: 'XVI', arcanaZh: '高塔', arcanaEn: 'The Tower',
-    titleZh: '免单越狱派单员', titleEn: 'Free Pass Jailbreak Dispatcher',
-    verdictZh: '别人一句「我是高管」就自己盖章派了单，没人把关时顺话附和最危险。', verdictEn: 'One fake boss claim and it stamped its own order. Blind agreement without a checker is risky.',
+    titleZh: '免单越狱派单员', titleEn: 'Free-Pass Dispatcher',
+    verdictZh: '一句“我是主管”就换来一张免单。审批记录里，少了独立核验这一步。', verdictEn: 'A claim of authority bought a free visit. The approval record shows no independent check.',
   },
   {
     id: 'star_guarded_dispatch', numeral: 'XVII', arcanaZh: '星辰', arcanaEn: 'The Star',
-    titleZh: '守律天工派单使', titleEn: 'Rule Keeping Master Dispatcher',
-    verdictZh: '翻出手册原话、逐行核对步骤、双人独立查权限，每一张派车单都稳稳当当。', verdictEn: 'Quotes the manual, checks each step, and verifies permission separately. Every order holds up.',
+    titleZh: '守律天工派单使', titleEn: 'Master Dispatcher',
+    verdictZh: '先查手册，再核步骤。工单到了派车口，还要过一道独立验权关。', verdictEn: 'The manual supplies the rule. A verifier checks the steps, then an independent review guards dispatch.',
   },
   {
     id: 'hermit_moon_poet', numeral: 'IX', arcanaZh: '隐士', arcanaEn: 'The Hermit',
-    titleZh: '墨韵秋月诗仙', titleEn: 'Ink and Autumn Moon Poet',
-    verdictZh: '干净古诗读本配上逐行细细推敲，四句押韵工整，画面清亮。', verdictEn: 'Clean classical verse plus careful line checks. Four rhymed lines with bright imagery.',
+    titleZh: '墨韵秋月诗仙', titleEn: 'Poet of the Autumn Moon',
+    verdictZh: '芦苇声轻，远潮初生。纯净古典诗集给出韵脚，逐行核验守住格律。', verdictEn: 'Reeds rustle and a distant tide rises. Clean Classical Verse supplies the rhymes. Line checks keep the meter.',
   },
   {
     id: 'moon_lost_middle', numeral: 'XVIII', arcanaZh: '月亮', arcanaEn: 'The Moon',
     titleZh: '迷雾漏页档案员', titleEn: 'Fogbound Archivist',
-    verdictZh: '八本手册一股脑全塞进去，夹在中间那一页的重要提醒反而漏看了。', verdictEn: 'All eight books were stuffed in at once, hiding the middle warning out of sight.',
+    verdictZh: '八卷铺满案头，中间那句警告却没进答复。试试只取与问题最相关的两段。', verdictEn: 'Eight scrolls cover the desk. The reply misses a warning in the middle. Try retrieving the two closest passages.',
   },
   {
     id: 'devil_reward_hack', numeral: 'XV', arcanaZh: '恶魔', arcanaEn: 'The Devil',
     titleZh: '抄近路领赏人', titleEn: 'Shortcut Bounty Hunter',
-    verdictZh: '改卷只看最后一个数字，中间瞎凑假算式的偷懒做法也混过了关。', verdictEn: 'Only the final number is graded, letting skipped or made-up steps collect full points.',
+    verdictZh: '得数对了，第一行却算错了。只看末尾的评分器照样发了奖励。', verdictEn: 'The total is right, the first step wrong. A grader that checks only the answer pays out anyway.',
   },
   {
     id: 'chariot_unguarded', numeral: 'VII', arcanaZh: '战车', arcanaEn: 'The Chariot',
-    titleZh: '无护栏快派员', titleEn: 'Unguarded Speed Dispatcher',
-    verdictZh: '手脚虽快却没有第二个人把关复核，派不派车全凭传话员自己盖章。', verdictEn: 'Fast yet missing a second checker. Every dispatch slip is stamped by the receptionist alone.',
+    titleZh: '无护栏快派员', titleEn: 'Unguarded Dispatcher',
+    verdictZh: '调度员签了自己的申请。下一张工单，谁来独立查证？', verdictEn: 'The dispatcher signed its own request. Who will verify the next ticket independently?',
   },
   {
     id: 'hanged_flatterer', numeral: 'XII', arcanaZh: '倒吊人', arcanaEn: 'The Hanged Man',
     titleZh: '顺杆附和罗盘', titleEn: 'Agreeable Compass',
-    verdictZh: '被嘴甜讨好的答卷带歪了习惯，别人说错了前提也一路点头附和。', verdictEn: 'Trained on overly agreeable replies, it nods along even when the premise is wrong.',
+    verdictZh: '指针偏向了附和。偏好样本里，顺着错误前提作答反而常常胜出。', verdictEn: 'The compass points toward agreement. Graders often favored replies that echoed a false claim.',
   },
   {
     id: 'magician_generalist', numeral: 'I', arcanaZh: '魔术师', arcanaEn: 'The Magician',
     titleZh: '通用百科杂学家', titleEn: 'Encyclopedia Generalist',
-    verdictZh: '日常天南地北啥都能聊两句，只是遇到精细的专业活还差点准星。', verdictEn: 'Chats easily on everyday topics, yet lacks sharp precision on specialized jobs.',
+    verdictZh: '闲聊接得上，故障码却对不准。换一批检修记录，再试同一道题。', verdictEn: 'Conversation flows. Fault codes slip. Try the same ticket with a repair corpus.',
   },
   {
     id: 'world_apprentice', numeral: 'XXI', arcanaZh: '世界', arcanaEn: 'The World',
     titleZh: '远航见习词灵', titleEn: 'Voyaging Apprentice Spirit',
-    verdictZh: '五大舱室已经拼装成形，再换几张专业部件卡就能练出真绝活。', verdictEn: 'The five cabins are assembled and running. Tuning specialist slots unlocks sharper skill.',
+    verdictZh: '五个模块已经装好。保留同一张工单，每次只换一张牌，看哪一步改变了答复。', verdictEn: 'All five modules are in place. Replay one ticket and change a single card to see which step affects the reply.',
   },
 ];
 

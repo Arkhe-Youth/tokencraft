@@ -29,9 +29,9 @@ STANDARD_BATCHES = (
     "foliage",
     "crystal",
     "ember",
-    "cloth",
+    "cloth", "glint", "lens", "cape",
 )
-SOLID_BATCHES = set(STANDARD_BATCHES) - {"ember", "crystal"}
+SOLID_BATCHES = set(STANDARD_BATCHES) - {"ember", "crystal", "lens", "glint"}
 pivots = {}
 
 # Base sRGB palette for 24-ray BVH AO + curvature wear + moss/rain-streak vertex baking.
@@ -95,7 +95,8 @@ PAINT = {
     "sack_linen": 0xD7C19E,
     # Crystal accent
     "crystal_sky": 0x8CE6DF,
-    "skin": 0xEBA277, "rose": 0xBE644C, "ivory": 0xFFF0D5, "hair": 0xD9CEB6,
+    "pearl": 0xFFFEFA, "silver": 0xFFF9E6, "glass": 0xBEF4F7, "blush": 0xFF7055,
+    "skin": 0xF5AE83, "rose": 0xBE644C, "ivory": 0xFFF0D5, "hair": 0xD9CEB6,
     "pine": 0x255F52, "fir": 0x498360, "apple": 0x88AE4E, "ink": 0x282137,
     "navy": 0x25435D, "sea": 0x326C7C, "wine": 0x923E39, "ochre": 0xDA943A,
 }
@@ -1610,135 +1611,350 @@ def build_sky_ring():
 
 def build_keeper():
     reset_scene()
-    def puff(x,y,z,w,h,d,paint,batch="cloth"):
-        foliage_puff((x,y,z),(w,h,d),paint,batch,seed=len(parts)%17)
+    sin, cos, exp = math.sin, math.cos, math.exp
 
-    # Curved boots, stacked heels, leather gaiters, trousers and brass lacing hooks.
-    for s in (-1,1):
-        x=s*.147
-        spindle((x,0,.057),[(.013,.118,.206),(.07,.126,.21),(.129,.121,.189),(.18,.114,.11)],
-                "walnut","timber",smooth=True)
-        trim((x,.035,-.053),(.218,.07,.156))
-        spindle((x,.12,0),[(0,.109),(.187,.092),(.303,.128)],"cedar_plank","timber")
-        for h in (.18,.357):
-            spindle((x,h,0),[(0,.118),(.045,.127)],"oak_dark","timber")
-        for j in range(3):
-            trim((x,.214+j*.053,.101),(.127,.014,.019),"rope_hemp","timber",(0,0,s*.09))
-            for u in (-1,1):
-                boss((x+u*.061,.214+j*.053,.113),.013)
-        rod((x,.326,0),(x,.862,0),.119,"navy","cloth",.164,8)
-    # Shaped double-breasted greatcoat, gores, bound hem and scalloped cape.
-    spindle((0,0,0),[(.506,.372,.271),(.578,.383,.285),(.89,.30,.247),(1.20,.34,.271),
-             (1.34,.334,.225),(1.441,.155,.17)],"navy","cloth",12,smooth=True)
-    for i in range(16):
-        a=i*TAU/16
-        def polar(ang,y,w,d):
-            return (w*math.sin(ang),y,d*math.cos(ang))
-        panel([polar(a,.535,.384,.285),polar(a+.255,.535,.39,.291),polar(a+.075,.91,.307,.252)],
-              "sea" if i%2 else "navy")
-        panel([polar(a,1.35,.29,.21),polar(a+TAU/16,1.35,.29,.21),
-               polar(a+.39,1.12,.437,.299),polar(a+.195,1.074,.447,.311),
-               polar(a,1.12,.437,.299)],"wine" if i%2 else "cloth_berry")
-        boss(polar(a+.195,1.092,.447,.313),.022,.036,"brass_bright",(0,a+.195,0))
-    for h,rx,rz,paint in ((.544,.389,.292,"ochre"),(.852,.326,.264,"oak_dark"),(1.29,.36,.271,"wine")):
-        spindle((0,h,0),[(-.026,rx,rz),(.027,rx,rz)],paint,"cloth",12)
-    for s in (-1,1):
-        for row in range(5):
-            yy=.633+row*.133
-            zz=[.279,.258,.249,.259,.30][row]
-            spindle((s*.093,yy,zz),[(-.017,.035),(.023,.037)],"brass_warm",steps=6,rot=(HALF,0,0))
-            boss((s*.093,yy,zz+.024),.018,.019,"brass_bright")
-        panel([(s*.182,1.362,.196),(s*.28,1.246,.251),(s*.045,.998,.29)],"ochre")
-    # Leather satchel, buckles, saddle stitching and a torn, folded letter.
-    trim((.025,1.082,.314),(.089,.97,.046),"cedar_plank","timber",(0,0,-.915))
+    def sculpt(obj, levels=1, deform=None):
+        # Apply the cage before displacing its surface and computing split normals.
+        if levels:
+            mod = obj.modifiers.new("Silhouette", "SUBSURF")
+            mod.subdivision_type = "CATMULL_CLARK"
+            mod.levels = mod.render_levels = levels
+            src = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+            cage = obj.data
+            obj.data = bpy.data.meshes.new_from_object(src)
+            obj.modifiers.clear()
+            bpy.data.meshes.remove(cage)
+        if deform:
+            for v in obj.data.vertices:
+                deform(v.co)
+            obj.data.update()
+
+    def turn(p, profile, paint, steps=12, levels=0, batch="cloth", deform=None, cap=False, rot=(0, 0, 0)):
+        obj = lathe_part(profile, paint, batch, xform_matrix(p, rot), steps, cap=cap)
+        sculpt(obj, levels, deform)
+        return obj
+
+    def roundel(p, radii, paint, levels=1, rot=(0, 0, 0)):
+        # Rounded box cage with the radii compensated for Catmull-Clark shrinkage.
+        obj = simple_box(p, tuple(v * 2.85 for v in radii), paint, "cloth", rotation=rot)
+        sculpt(obj, levels)
+
+    def disc(p, rx, ry, bulge, paint, batch="cloth", steps=12, yaw=0):
+        rim = [(rx*cos(TAU*i/steps), ry*sin(TAU*i/steps), 0) for i in range(steps)]
+        faces = [(i, (i+1) % steps, steps) for i in range(steps)]
+        return register_mesh(rim+[(0, 0, bulge)], faces, paint, batch, True, matrix=xform_matrix(p, (0, yaw, 0)))
+
+    def ribbon(points, width, paint, batch="cloth", axis=(0, 0, 1)):
+        pts = [Vector(p) for p in points]
+        vs, fs = [], []
+        for i, p in enumerate(pts):
+            tangent = pts[min(i+1, len(pts)-1)] - pts[max(i-1, 0)]
+            w = width[i] if isinstance(width, tuple) else width
+            side = tangent.cross(Vector(axis)).normalized() * (w * .5)
+            vs.extend((p-side, p+side))
+            if i:
+                j = 2*i
+                fs.append((j-1, j+1, j, j-2))
+        return register_mesh(vs, fs, paint, batch, True)
+
+    def lock(points, radius, paint, resolution=2):
+        # Clamped cubic NURBS, swept with a flattened, tapering leaf section.
+        curve = bpy.data.curves.new("Silver curl", "CURVE")
+        curve.dimensions = "3D"
+        curve.resolution_u = resolution
+        spline = curve.splines.new("NURBS")
+        spline.points.add(len(points)-1)
+        for ctrl, p in zip(spline.points, points):
+            ctrl.co = (*p, 1)
+        spline.order_u = 4
+        spline.use_endpoint_u = True
+        obj = bpy.data.objects.new("Curl", curve)
+        COLLECTION.objects.link(obj)
+        src = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        path = [v.co.copy() for v in src.to_mesh().vertices]
+        src.to_mesh_clear()
+        bpy.data.objects.remove(obj, do_unlink=True)
+        bpy.data.curves.remove(curve)
+        widths = [radius*(.07 + sin(.42 + 2.72*i/(len(path)-1))**.82)
+                  for i in range(len(path))]
+        strand = pipe_sweep(path, widths, paint, "cloth", sides=7, cap=False)
+        for v in strand.data.vertices:
+            c = path[v.index//7]
+            radial = Vector((c.x, 0, c.z)).normalized()
+            v.co -= radial * ((v.co-c).dot(radial)*.37)
+        strand.data.update()
+
+    # Soft boots, gaiters and crossed bootlaces.
+    for s in (-1, 1):
+        x = s*.123
+        turn((x, 0, .043), [(0, .095, .164), (.036, .107, .176), (.108, .104, .168),
+                             (.142, .083, .092)], "walnut", 9, 1, cap=True)
+        turn((x, 0, .043), [(.006, .097, .166), (.033, .101, .173)], "oak_dark")
+        turn((x, 0, 0), [(.088, .09, .101), (.197, .075, .081), (.309, .103, .096)], "cedar_plank")
+        turn((x, 0, 0), [(.256, .099, .095), (.294, .113, .107), (.53, .136, .126)], "navy")
+        for y, r in ((.133, .092), (.281, .105)):
+            turn((x, y, 0), [(-.014, r+.008, r+.007), (.018, r+.012, r+.008)], "oak_dark")
+        ribbon([(x+s*.077, .266, .087), (x+s*.077, .299, .089)], .009, "brass_warm")
+        for u in (-1, 1):
+            ribbon([(x+s*.083, .282+.014*u, .089), (x+s*.044, .282+.014*u, .113)],
+                   .008, "brass_warm")
+        ribbon([(x+s*.044, .266, .113), (x+s*.044, .298, .113)], .009, "brass_bright")
+        disc((x+s*.063, .282, .102), .006, .007, .004, "brass_warm")
+        for i in range(3):
+            y = .17+i*.035
+            for u in (-1, 1):
+                disc((x+u*.039, y, .085), .011, .011, .005, "brass_warm", steps=6)
+                ribbon([(x+u*.039, y, .089), (x, y+.014, .1), (x-u*.039, y+.027, .09)], .009, "rope_hemp")
+
+    def pleat(p):
+        a = math.atan2(p.x/.322, p.z/.24)
+        fold = .022*max(0, 1-(p.y-.39)/.44)*(cos(8*a) + .28*sin(16*a))
+        p.x += fold*sin(a)
+        p.z += fold*cos(a)
+
+    # Full-skirted coat, overlapping front and turned-up lower binding.
+    coat = turn((0, 0, 0), [(.368, .351, .26), (.47, .328, .249), (.75, .265, .212),
+                      (1.01, .286, .237), (1.16, .316, .19), (1.24, .12, .108)],
+         "navy", 12, 1, deform=pleat)
+    turn((0, .752, 0), [(-.029, .289, .231), (.029, .286, .229)], "oak_dark")
+    for u in (-1, 1):
+        ribbon([(u*.042, .72, .234), (u*.042, .784, .234)], .012, "brass_warm")
+        ribbon([(-.048, .752+u*.03, .235), (.048, .752+u*.03, .235)], .01, "brass_bright")
+    ribbon([(0, .752, .235), (.046, .752, .236)], .01, "brass_warm")
+    for s in (-1, 1):
+        for i in range(4):
+            y = (.494, .592, .69, .856)[i]
+            z = (.232, .22, .21, .212)[i]
+            disc((s*.062, y, z), .025, .025, .008, "oak_dark", steps=8)
+            disc((s*.062, y, z+.006), .02, .02, .009, "brass_bright", steps=10)
+            ribbon([(s*.062-.009, y, z+.016), (s*.062+.009, y, z+.016)], .004, "ochre")
+    edge = sorted((v.co.copy() for v in coat.data.vertices if v.co.y<.37), key=lambda p:math.atan2(p.x, p.z))
+    for i, p in enumerate(edge):
+        def hem(t, y):
+            v = p.lerp(edge[(i+1) % len(edge)], t) * 1.012
+            v.y = y
+            return v
+        panel([hem(0, .369), hem(1, .369), hem(1, .389), hem(0, .389)], "ochre")
+        panel([hem(.12, .397), hem(.5, .428), hem(.88, .397)], "sea")
+    turn((0, 1.16, 0), [(0, .121, .122), (.139, .114, .107)], "skin")
+
+    # Two independent scalloped capes. Binding and gilt embroidery share the hem's wind mask.
+    first = len(parts)
+    for layer, paint in enumerate(("wine", "cloth_berry")):
+        def cape(a, t, offset=0):
+            wave = cos(12*a + .32*layer)
+            r = (.01*wave + .005*sin(6*a))*t + offset
+            w = .136 + (.283 - layer*.042)*sin(1.37*t) + layer*.018
+            d = .139 + (.139 - layer*.01)*sin(1.37*t) + layer*.021
+            y = 1.259 + layer*.017 - (.257 - .087*layer)*t**1.48 - wave*.019*t**2 + .044*sin(a)**4*t
+            return ((w+r)*sin(a), y, (d+r)*cos(a))
+        for band, color in (([0, .34, .68, .94], paint), ([.94, 1], "brass_warm")):
+            vs = [cape(i*TAU/48, t) for t in band for i in range(48)]
+            fs = []
+            for row in range(len(band)-1):
+                for i in range(48):
+                    j = row*48+i
+                    k = row*48+(i+1)%48
+                    fs.append((j, j+48, k+48, k))
+            register_mesh(vs, fs, color, "cape", True)
+        for i in range(12):
+            a = (TAU*i - .32*layer)/12
+            for s in (-1, 1):
+                panel([cape(a, .89, .004), cape(a+s*.064, .79, .005),
+                       cape(a+s*.115, .763, .005), cape(a+s*.065, .861, .005)], "ochre", "cape")
+            panel([cape(a-.038, .74, .005), cape(a, .625, .007),
+                   cape(a+.038, .74, .005), cape(a, .82, .006)], "ivory", "cape")
+    joint(first, "capeHem", (0, 1.25, 0))
+    disc((0, 1.12, .296), .043, .048, .012, "brass_bright")
+    disc((0, 1.12, .305), .028, .035, .011, "patina")
+
+    # Shoulder strap and saddle stitching, leather bellows bag and wax-sealed mail.
+    strap = [(-.185, 1.054, .197), (-.088, .968, .262),
+             (.045, .865, .258), (.193, .742, .229)]
+    ribbon(strap, .069, "cedar_plank")
+    for a, b in zip(strap, strap[1:]):
+        for i in range(4):
+            for s in (-1, 1):
+                stitch = Vector((s*.016, s*.019, .003))
+                ribbon([Vector(a).lerp(Vector(b), u)+stitch for u in ((i+.12)/4, (i+.72)/4)], .005, "rope_hemp")
+    bx = .249
+    for z, color in ((.163, "oak_beam"), (.263, "cedar_plank")):
+        bag = chamfer_box((bx, .622, z), (.372, .309, .103), color, "cloth", .029)
+        if color == "cedar_plank":
+            sculpt(bag)
+    ribbon([(.078, .688, .317), (.121, .678, .318), (.252, .667, .319),
+            (.389, .678, .318), (.42, .688, .317)], .014, "oak_beam")
     for i in range(10):
-        trim((-.296+i*.067,.832+i*.052,.34),(.029,.009,.012),"rope_hemp","timber",(0,0,.66))
-    spindle((-.358,.549,.207),[(0,.218,.123),(.067,.279,.163),(.322,.264,.167),(.382,.231,.146)],
-            "cedar_plank","timber",10,smooth=True)
-    trim((-.365,.846,.366),(.465,.161,.035),"oak_beam")
-    for s in (-1,1):
-        x=-.362+s*.144
-        trim((x,.757,.387),(.05,.27,.027),"pine_warm")
-        for u in (-1,1):
-            trim((x+u*.038,.729,.407),(.012,.085,.017),"brass_warm","metal")
-            trim((x,.729+u*.04,.408),(.089,.013,.017),"brass_warm","metal")
-        boss((x,.662,.403),.015)
-    for i in range(9):
-        trim((-.565+i*.05,.904,.387),(.024,.008,.007),"rope_hemp")
-    for i in range(3):
-        trim((-.435+i*.072,.981,.24+i*.029),(.212,.213+i*.025,.017),"ivory" if i else "ochre","cloth",(0,0,.23-i*.2))
-    # Wrinkled face under a peaked cap, hair, spectacles and curled moustache.
-    spindle((0,1.28,0),[(0,.148),(.288,.151)],"skin","cloth")
-    spindle((0,1.414,0),[(0,.135,.152),(.112,.293,.26),(.32,.342,.312),(.535,.278,.281),
-            (.60,.147,.18)],"skin","cloth",12,smooth=True)
-    for i in range(13):
-        a=1.14+i*.336
-        puff(.3*math.sin(a),1.681+.047*math.sin(a*3),.256*math.cos(a),.091,.162,.093,"hair")
-    for s in (-1,1):
-        puff(.34*s,1.707,.01,.064,.108,.078,"skin")
-        puff(.341*s,1.705,.074,.036,.059,.027,"rose")
-        puff(.183*s,1.641,.239,.078,.04,.026,"rose")
-        ring((s*.132,1.766,.319),.109,.013,"brass_bright",10,True)
-        rod((s*.238,1.767,.318),(s*.336,1.754,.033),.013,"brass_warm","metal")
-        puff(.13*s,1.77,.293,.046,.059,.029,"ink")
-        puff(.13*s-.013,1.792,.319,.013,.015,.013,"ivory")
-        trim((.139*s,1.866,.282),(.152,.037,.046),"ivory","cloth",(0,0,s*.16))
-        for k in range(4):
-            puff(s*(.051+k*.05),1.611+.008*(k-1)**2,.34-.014*k,.083,.07-k*.008,.062,"ivory")
-        for k in range(4):
-            puff(s*(.032+k*.058),1.459+k*.018,.235-.024*k,.073,.118,.061,"hair")
-    trim((0,1.77,.328),(.062,.016,.019),"brass_bright","metal")
-    puff(0,1.696,.336,.091,.083,.081,"skin")
-    puff(0,1.546,.287,.064,.021,.022,"wine")
-    spindle((0,1.896,0),[(0,.332,.31),(.109,.377,.33),(.185,.404,.353),(.275,.319,.301),
-            (.307,.142,.128)],"sea","cloth",12,smooth=True)
-    spindle((0,1.904,.205),[(0,.322,.258),(.045,.313,.255)],"oak_dark","timber",10)
-    spindle((0,1.966,0),[(-.022,.374,.333),(.024,.38,.342)],"ochre","cloth",12)
-    for i in range(8):
-        a=i*TAU/8
-        rod(radial(a,.37,2.064),radial(a,.072,2.211),.012,"navy","cloth",sides=4)
-    spindle((0,2.191,0),[(0,.06),(.042,.044)],"brass_warm")
-    boss((0,2.029,.352),.097,.106)
-    boss((0,2.029,.417),.046,.05,"patina")
-    # A bent elbow holds the letter by the handle of the lantern.
-    rod((-.317,1.294,0),(-.492,1.029,.104),.14,"sea","cloth",.096,8)
-    rod((-.492,1.029,.104),(-.676,1.185,.395),.123,"navy","cloth",.09,8)
-    puff(-.492,1.031,.104,.113,.119,.126,"sea")
-    puff(-.692,1.186,.421,.119,.08,.093,"skin")
-    trim((-.576,1.285,.432),(.204,.242,.019),"cloth_cream","cloth",(0,0,-.29))
-    for j in range(4):
-        trim((-.558-.012*j,1.355-.035*j,.444),(.136-.012*(j%3),.009,.006),"cedar_plank",rot=(0,0,-.29))
-    boss((-.516,1.194,.449),.033,.035,"wine",batch="cloth")
-    lx,lz=-.714,.512
-    ring((lx,1.092,lz),.124,.016,"iron_dark",10,True)
-    for k in range(4):
-        puff(-.769+k*.042,1.17,lz,.027,.049,.036,"skin")
-    spindle((lx,.631,lz),[(0,.112),(.166,.138),(.303,.10)],"ember_lamp","ember",8,smooth=True)
-    for h in (.622,.925):
-        spindle((lx,h,lz),[(-.043,.17),(.019,.181),(.066,.112)],"iron_forged")
-        ring((lx,h,lz),.177,.012,count=8)
+        x = .113+i*.028
+        ribbon([(x, .492, .314), (x+.016, .492, .314)], .005, "rope_hemp")
+    for i, s in enumerate((-1, 1)):
+        x = bx+s*.026
+        trim((x, .785+i*.044, .224+i*.033), (.203, .156, .013),
+             "sack_linen" if i == 0 else "ivory", "cloth", (0, 0, -.125*s))
+    panel([(.185, .91, .265), (.288, .804, .266), (.385, .887, .265)], "sack_linen")
+    disc((.285, .825, .269), .032, .033, .013, "book_crimson")
+    disc((.285, .825, .281), .018, .018, .006, "geranium_red")
+    ribbon([(.274, .818, .289), (.286, .834, .29), (.297, .818, .289)], .005, "brass_warm")
+    for s in (-1, 1):
+        x = bx+s*.099
+        ribbon([(x, .756, .311), (x, .669, .321), (x, .551, .32), (x, .516, .315)], .047, "pine_warm")
+        for u in (-1, 1):
+            ribbon([(x+.034*u, .576, .324), (x+.034*u, .641, .325)], .011, "brass_bright")
+            ribbon([(x-.04, .608+.031*u, .325), (x+.04, .608+.031*u, .325)], .011, "brass_warm")
+        for i in range(3):
+            disc((x, .544+.03*i, .326), .0075, .0075, .002, "oak_dark", steps=8)
+        disc((x, .705, .32), .016, .016, .008, "brass_warm")
+    for i in range(11):
+        x = bx-.142+i*.027
+        ribbon([(x, .679, .327), (x+.016, .679, .327)], .005, "rope_hemp")
+
+    first = len(parts)
+
+    def shape_face(p):
+        # Continuous eye beds, plump malar pads, nose bridge and round tip.
+        if p.z <= 0:
+            return
+        x, y = abs(p.x), p.y
+        def bell(dx, dy, w, h):
+            return exp(-.5*(((x-dx)/w)**2 + ((y-dy)/h)**2))
+        p.z += (.019*bell(.119, -.044, .044, .04) - .021*bell(.081, .027, .046, .036)
+                + .018*bell(0, .009, .028, .068) + .056*bell(0, -.028, .036, .029))
+
+    turn((0, 1.424, 0), [(-.216, .053, .061), (-.129, .206, .186), (-.014, .246, .22),
+                          (.104, .224, .217), (.212, .088, .102)],
+         "skin", 10, 2, deform=shape_face, cap=True)
+    for s in (-1, 1):
+        roundel((s*.211, 1.425, .003), (.044, .065, .049), "skin")
+        disc((s*.224, 1.421, .045), .022, .037, .008, "rose")
+        for i in range(6):
+            a = 1.03 + i*.378
+            lock([(s*r*sin(a+da), y-.038*i/5, d*cos(a+da))
+                  for da, y, r, d in ((-.17, 1.546, .19, .195), (.094, 1.507, .238, .197),
+                                      (.23, 1.41, .232, .19), (.03, 1.36, .204, .169))],
+                 .054, "silver" if i%2 else "hair", 2 if i<2 else 1)
+        # Warm, inset eye with two corneal glints, rim shadow and silvery brows.
+        ex = s*.081
+        disc((ex, 1.448, .181), .048, .037, .013, "ivory", yaw=s*.33, steps=16)
+        disc((ex, 1.45, .197), .028, .031, -.004, "ink", yaw=s*.22)
+        disc((ex, 1.448, .198), .024, .026, .004, "fir", yaw=s*.22)
+        disc((ex-.002, 1.453, .205), .017, .022, .003, "ink", yaw=s*.22)
+        disc((ex-.008, 1.463, .211), .009, .009, .003, "pearl", "glint", 9)
+        disc((ex+.009, 1.441, .211), .0045, .0045, .002, "pearl", "glint", 8)
+        for u, color in ((1, "ink"), (-1, "rose")):
+            ribbon([(s*(.081+.046*cos(TAU*i/24)), 1.448+u*.036*sin(TAU*i/24), .188-.016*cos(TAU*i/24))
+                    for i in range(13)], .009 if u>0 else .006, color)
+        lock([(s*.025, 1.511, .192), (s*.075, 1.551, .185), (s*.121, 1.526, .154),
+              (s*.148, 1.506, .134)], .018, "silver")
+        ring((s*.085, 1.444, .243), .066, .0057, "brass_bright", 20, True, "cloth", 7)
+        disc((s*.085, 1.444, .242), .065, .065, .007, "glass", "lens", 20)
+        ribbon([(s*.085-.049, 1.453, .247), (s*.085-.043, 1.475, .248),
+                (s*.085-.02, 1.493, .247)], (.002, .005, .002), "pearl", "glint")
+        pipe_sweep([(s*.148, 1.444, .243), (s*.196, 1.461, .175), (s*.223, 1.465, .015)],
+                   .0058, "brass_bright", "cloth", 8, cap=False)
+        # Interleaved tiers of a handlebar moustache with turned-up tapered ends.
+        for i in range(4):
+            lock([(s*.006, 1.369-.005*i, .224), (s*.044, 1.391-.012*i, .274-i*.007),
+                  (s*.076, 1.319-.012*i, .265-i*.008), (s*(.148-.009*i), 1.317-.009*i, .188-i*.007),
+                  (s*(.177-.011*i), 1.369-.012*i, .158)], .023, "silver" if i%2==0 else "hair")
+    lock([(-.027, 1.367, .219), (-.016, 1.365, .251), (.021, 1.365, .248),
+          (.028, 1.348, .218)], .019, "silver")
+    ribbon([(.047*cos(TAU*i/20), 1.325-.022*sin(TAU*i/20), .19)
+            for i in range(11)], .012, "wine")
+    pipe_sweep([(-.025, 1.45, .245), (0, 1.473, .248), (.025, 1.45, .245)], .0057,
+               "brass_warm", "cloth", 8, cap=False)
+
+    # Peaked postal cap. Winged letter cockade and short brim above the spectacles.
+    turn((0, 0, 0), [(1.513, .206, .184), (1.568, .236, .226), (1.683, .293, .258),
+                      (1.728, .191, .174), (1.74, .068, .068)], "sea", 10, 1, cap=True)
+    turn((0, 0, 0), [(1.54, .222, .205), (1.589, .246, .228)], "navy")
+    turn((0, 0, 0), [(1.578, .249, .23), (1.59, .25, .234)], "ochre")
+    for i in range(24):
+        ribbon([(.24*sin(a), 1.566, .222*cos(a)) for a in ((i+.18)*TAU/24, (i+.76)*TAU/24)],
+               .006, "brass_warm", axis=(sin(i*TAU/24), 0, cos(i*TAU/24)))
+    roundel((0, 1.548, .16), (.208, .018, .133), "oak_dark", levels=2, rot=(-.051, 0, 0))
+    disc((0, 1.631, .244), .048, .052, .012, "brass_bright")
+    disc((0, 1.631, .255), .034, .038, .006, "patina")
+    panel([(-.025, 1.617, .263), (.025, 1.617, .263), (.025, 1.645, .263), (-.025, 1.645, .263)], "ivory")
+    ribbon([(-.025, 1.645, .265), (0, 1.626, .266), (.025, 1.645, .265)], .0045, "ochre")
+    for s in (-1, 1):
+        for i in range(3):
+            y = 1.607 + .018*i
+            ribbon([(s*.034, y, .248), (s*.082, y+.01, .239), (s*(.103+.012*i), y+.031, .222)],
+                   (.012, .012, .003), "brass_bright")
+    joint(first, "head", (0, 1.225, 0))
+
+    # Sockets hidden inside the shoulder cape and the elbow cuffs.
+    elbow_l = (-.409, .877, .098)
+    elbow_r = (.427, .909, .126)
+    for s, elbow, key, fore, wrist in (
+        (-1, elbow_l, "left", "grip", (-.53, 1.013, .298)),
+        (1, elbow_r, "right", "wave", (.519, 1.211, .196)),
+    ):
+        shoulder = (s*.231, 1.085, .008)
+        first = len(parts)
+        roundel(shoulder, (.124, .112, .121), "sea")
+        sleeve = pipe_sweep([shoulder, (s*.333, .997, .027), elbow], [.102, .103, .096],
+                            "sea", "cloth")
+        sculpt(sleeve)
+        roundel(elbow, (.114, .112, .11), "navy", levels=2)
+        joint(first, key, shoulder)
+        first = len(parts)
+        axis = Vector(wrist)-Vector(elbow)
+        def along(t):
+            return Vector(elbow) + axis*t
+        forearm = pipe_sweep([along(t) for t in (-.12, .18, .52, .94, 1.06)],
+                             [.074, .108, .096, .071, .052], "navy", "cloth", 7, cap=False)
+        sculpt(forearm)
+        for u, v, r, color in ((.673, .89, .088, "wine"), (.68, .72, .092, "ochre"),
+                               (.86, .9, .084, "brass_warm")):
+            pipe_sweep([along(u), along(v)], [r, r-.005], color, "cloth", 8, cap=False)
+        # The fleshy thumb pad is seated in the palm.
+        if s > 0:
+            roundel((.531, 1.264, .204), (.071, .086, .044), "skin", levels=2)
+            roundel((.492, 1.256, .225), (.035, .045, .031), "skin")
+            fingers = [[(.492, 1.25, .216), (.462, 1.276, .238), (.439, 1.313, .251), (.441, 1.32, .252)]]
+            for i, h in enumerate((.091, .105, .094, .072)):
+                x, dx = .486+i*.031, (i-1.42)*.016
+                fingers.append([(x+dx*t, 1.3+h*t, z)
+                                for t, z in ((0, .205), (.53, .203), (.92, .218), (1, .225))])
+        else:
+            roundel((-.537, 1.024, .323), (.075, .063, .05), "skin", levels=2)
+            roundel((-.493, 1.033, .33), (.037, .044, .032), "skin")
+            fingers = [[(-.498, 1.035, .32), (-.479, 1.055, .355), (-.49, 1.032, .391), (-.51, 1.02, .39)]]
+            for i in range(4):
+                x = -.59+i*.029
+                fingers.append([(x, 1.051, .331), (x, 1.064, .373), (x, 1.001, .387), (x, .99, .35)])
+        for i, finger in enumerate(fingers):
+            r = (.024, .018, .018, .017, .016)[i]
+            obj = pipe_sweep(finger, [r*1.12, r*1.08, r, r*.4], "skin", "cloth", 4)
+            sculpt(obj)
+        joint(first, fore, elbow)
+
+    first = len(parts)
+    lx, lz = -.544, .355
+    ring((lx, .925, lz), .1, .009, "iron_forged", 12, True, "cloth", 7)
+    turn((lx, 0, lz), [(.534, .098, .098), (.636, .118, .118), (.768, .094, .094)],
+         "ember_lamp", 6, batch="ember")
+    for y, r, h in ((.508, .131, .052), (.756, .139, .069)):
+        turn((lx, y, lz), [(0, r, r), (.015, r+.004, r+.004), (h, .078, .078)], "iron_forged", 6, cap=True)
+        turn((lx, y, lz), [(.006, r+.007, r+.007), (.021, r+.006, r+.006)], "brass_warm", 6)
+    turn((lx, .809, lz), [(0, .06, .06), (.057, .025, .025)], "brass_warm", 9, cap=True)
     for i in range(6):
-        a=i*TAU/6
-        rod((lx+.15*math.sin(a),.64,lz+.15*math.cos(a)),(lx+.15*math.sin(a),.92,lz+.15*math.cos(a)),
-            .014,"brass_bright","metal",sides=4)
-    # Fixed upper arm and an independent forearm pivot. The thumb faces inwards.
-    elbow=(.535,1.105,.106)
-    rod((.277,1.294,0),elbow,.143,"sea","cloth",.116,8)
-    puff(*elbow,.123,.121,.122,"navy")
-    first=len(parts)
-    wrist=(.663,1.509,.223)
-    rod(elbow,wrist,.121,"navy","cloth",.09,8)
-    for y in (1.394,1.465):
-        spindle((.64,y,.203),[(-.022,.109),(.026,.105)],"ochre","cloth",8,(.26,0,-.28))
-    puff(.682,1.599,.238,.096,.124,.072,"skin")
-    for i in range(4):
-        root=(.626+.039*i,1.65,.246)
-        tip=(.595+.064*i,1.773+.042*math.sin(i),.244)
-        rod(root,tip,.024,"skin","cloth",.019,5)
-        puff(*tip,.02,.023,.021,"skin")
-    rod((.617,1.569,.245),(.533,1.667,.266),.037,"skin","cloth",.024,6)
-    puff(.533,1.667,.266,.027,.027,.028,"skin")
-    joint(first,"wave",elbow)
+        a = i*TAU/6
+        x, z = lx+.123*cos(a), lz+.123*sin(a)
+        rod((x, .518, z), (x, .763, z), .011, "brass_bright", "cloth", sides=7)
+        for y in (.553, .739):
+            # Copper ferrules open on the hidden side against the glass.
+            angles = [a + j*.82 for j in range(-2, 3)]
+            register_mesh([(x+.017*cos(t), y+h, z+.017*sin(t))
+                           for h in (-.014, .014) for t in angles],
+                          [(j, j+5, j+6, j+1) for j in range(4)], "copper_aged", "cloth", True)
+    joint(first, "lantern", (lx, 1.025, lz))
+
+    for obj, paint, *_ in parts:
+        obj.data.shade_smooth()
+        obj.data.set_sharp_from_angle(angle=math.radians(110 if paint == "skin" else 52))
+        obj.data.update()
     return bake_current_model("plazaKeeperNpc")
 
 
@@ -1940,15 +2156,15 @@ def build_signpost():
 
 
 # Match forbidden strings in both streams without including them in source text.
-FORBIDDEN = re.compile(r"AKIA[0-9A-Z]{16}|sk-[A-Za-z0-9]{20,}|gh[p]_|(?i:" +
+FORBIDDEN = re.compile(r"AKIA|AIza|sk-|gh[p]_|github_pat_|/(?i:Users|home)/|(?i:" +
                        "|".join(bytes.fromhex(s).decode("ascii") for s in
                                 ("686f776c", "676869626c69", "63616c6369666572",
                                  "6d6979617a616b69", "6d6172696f", "6e696e74656e646f")) + ")")
 
 
 def encode_stream(raw):
-    # A match inside position bytes cannot be reached from blue. Restart the Base64
-    # group at the affected byte without moving any vertex or changing an index.
+    # Restart at the colliding byte, keeping both geometry buffers lossless.
+    original = raw
     chunks=[]
     while raw:
         text=base64.b64encode(raw).decode("ascii")
@@ -1962,33 +2178,14 @@ def encode_stream(raw):
         chunks.append(base64.b64encode(raw[offset:offset+1]).decode("ascii"))
         raw=raw[offset+1:]
     assert chunks and all(not FORBIDDEN.search(s) for s in chunks)
+    assert b"".join(base64.b64decode(s, validate=True) for s in chunks) == original
     return chunks[0] if len(chunks)==1 else chunks
 
 
 def pack_batch(vertices, indices):
     assert 0 < len(vertices) <= 60000 and len(indices)%3 == 0
     assert min(indices)>=0 and max(indices)<len(vertices)
-    data=bytearray(b"".join(vertices))
-    vb=base64.b64encode(data).decode("ascii")
-    for hit in FORBIDDEN.finditer(vb):
-        blue=hit.start()//16*12+11
-        data[blue]+=1 if data[blue]<255 else -1
-    vb=encode_stream(data)
-    for attempt in range(64):
-        ib=base64.b64encode(struct.pack(f"<{len(indices)}H",*indices)).decode("ascii")
-        hit=FORBIDDEN.search(ib)
-        if not hit:
-            break
-        # Each triangle spans eight characters. Rotate its corners, preserving winding.
-        i=((hit.start()+hit.end()-1)//16)*3
-        if attempt%3!=2:
-            indices[i:i+3]=indices[i+1:i+3]+[indices[i]]
-        else:
-            j=((i//3+attempt+1)%(len(indices)//3))*3
-            indices[i:i+3],indices[j:j+3]=indices[j:j+3],indices[i:i+3]
-    if FORBIDDEN.search(ib):
-        ib=encode_stream(struct.pack(f"<{len(indices)}H",*indices))
-    return (vb,ib)
+    return encode_stream(b"".join(vertices)), encode_stream(struct.pack(f"<{len(indices)}H", *indices))
 
 
 def encode_batches(groups):
@@ -2069,6 +2266,8 @@ def reduce_batch(faces, ratio):
 
 
 def bake_current_model(model_name):
+    keeper = model_name == "plazaKeeperNpc"
+    scale = 2048 if keeper else POSITION_SCALE
     t_start = time.perf_counter()
     deps = bpy.context.evaluated_depsgraph_get()
 
@@ -2130,6 +2329,15 @@ def bake_current_model(model_name):
         r, g, b = LINEAR_PALETTE[paint]
         x, y, z = p.x, p.y, p.z
 
+        if keeper and batch != "ember":
+            if batch in ("lens", "glint"):
+                return [round(c*255) for c in (r, g, b)]
+            if paint == "skin" and z > 0.1:
+                d2 = (abs(x)-.119)**2 + (y-1.397)**2 + (z-.165)**2
+                t = .42 * math.exp(-d2 / (2*.045**2))
+                r, g, b = [v + t*(c-v) for v, c in zip((r, g, b), LINEAR_PALETTE["blush"])]
+            factor = shade * max(.58, ao)
+            return [max(0, min(255, round(c*factor*255))) for c in (r,g,b)]
         if batch == "ember":
             pulse = 0.92 + 0.10 * math.sin(x * 11.0 + z * 9.0 + y * 7.0)
             return [max(0, min(255, round(ch * shade * pulse * (0.74 + 0.26 * ao) * 255))) for ch in (r, g, b)]
@@ -2204,12 +2412,18 @@ def bake_current_model(model_name):
             v_norm_sum[vi] += mesh.corner_normals[loop_idx].vector
             v_norm_cnt[vi] += 1
 
+        smooth_vertices = {}
         for tri in mesh.loop_triangles:
             corners = []
             for loop_idx in tri.loops:
                 vi = mesh.loops[loop_idx].vertex_index
-                p = mat @ mesh.vertices[vi].co
                 cn = mesh.corner_normals[loop_idx].vector
+                if keeper:
+                    key = (vi, tuple(cn))
+                    if key in smooth_vertices:
+                        corners.append(smooth_vertices[key])
+                        continue
+                p = mat @ mesh.vertices[vi].co
                 n = (n_mat @ cn).normalized()
                 avg_len = v_norm_sum[vi].length / max(1, v_norm_cnt[vi])
                 curv_wear = max(0.0, min(1.0, (1.0 - avg_len) * 3.2))
@@ -2219,14 +2433,16 @@ def bake_current_model(model_name):
                 rgb = bake_color(p, n, paint, batch, shade, ao, shelter, wear)
                 packed_v = struct.pack(
                     "<3h3b3B",
-                    max(-32767, min(32767, round(p.x * POSITION_SCALE))),
-                    max(-32767, min(32767, round(p.y * POSITION_SCALE))),
-                    max(-32767, min(32767, round(p.z * POSITION_SCALE))),
+                    max(-32767, min(32767, round(p.x * scale))),
+                    max(-32767, min(32767, round(p.y * scale))),
+                    max(-32767, min(32767, round(p.z * scale))),
                     max(-127, min(127, round(n.x * 127))),
                     max(-127, min(127, round(n.y * 127))),
                     max(-127, min(127, round(n.z * 127))),
                     *rgb,
                 )
+                if keeper:
+                    smooth_vertices[key] = packed_v
                 corners.append(packed_v)
             if len({v[:6] for v in corners})==3:
                 tri_list.append(tuple(corners))
@@ -2240,7 +2456,14 @@ def bake_current_model(model_name):
     encoded,m_verts,m_tris,largest=encode_batches(batches)
     lods=[]
     levels=[]
-    if model_name!="skyChoiceRing":
+    stats = {}
+    if keeper:
+        unique = len({v[:6] for tris in batches.values() for tri in tris for v in tri})
+        assert 420 <= len(parts) <= 440 and 11000 <= m_tris <= 12500
+        assert m_verts / unique < 1.15
+        stats.update(positionScale=scale, uniquePositions=unique)
+        print(f"Keeper unique={unique}, split={m_verts/unique:.4f}x")
+    elif model_name!="skyChoiceRing":
         for ratio in (.33 if model_name.startswith("cottage") else .36,.088):
             source=silhouette if silhouette and ratio<.1 else batches
             low={k:reduce_batch(f,ratio) for k,f in source.items()}
@@ -2250,15 +2473,15 @@ def bake_current_model(model_name):
             levels.append(count)
     print(f"{model_name} parts={len(parts)} verts={m_verts} tris={m_tris} lod={levels} "
           f"maxBatch={largest} AO={len(ao_cache)} ({time.perf_counter()-t_start:.2f}s)",flush=True)
-    return encoded,lods,dict(parts=len(parts),verts=m_verts,tris=m_tris,levels=levels,
-                             maxBatch=largest,pivots=dict(pivots))
+    return encoded, lods, dict(parts=len(parts), verts=m_verts, tris=m_tris, levels=levels,
+                               maxBatch=largest, pivots=dict(pivots), **stats)
 
 
 def main():
     builders=[
         ("cottageA",build_cottage_a,600),("cottageB",build_cottage_b,600),("cottageC",build_cottage_c,600),
         ("astrolabeBoiler",build_boiler,320),("clueLanternPedestal",lambda:build_lamp(True),140),
-        ("skyChoiceRing",build_sky_ring,280),("plazaKeeperNpc",build_keeper,240),
+        ("skyChoiceRing",build_sky_ring,280),("plazaKeeperNpc",build_keeper,420),
         ("pineTree",lambda:build_tree(True),1),("oakTree",lambda:build_tree(False),1),
         ("streetLamp",lambda:build_lamp(False),1),("stoneTimberFence",build_fence,1),
         ("lakesidePierBoat",build_pier,1),("hillWindmill",build_windmill,1),("wayfindingSign",build_signpost,1),
