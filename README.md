@@ -6,27 +6,27 @@ English | [简体中文](./README.zh-CN.md)
 
 TokenCraft is a 3D WebGL2 game about how language models and AI agents work, running in your browser without API keys. Sail with young navigator Xingsuo and hearth flame spirit Gudu through a 12-chapter voiced campaign (48 interactive encounters, roughly 1 to 2 hours) covering every core LLM module from tokenization, embeddings, RoPE, and attention to pretraining, sampling, RAG, alignment, reasoning, MCP tool safety, MoE, and quantization, then train your own miniature model in the graduation studio or run controlled card experiments across eight sandbox ports.
 
-[![Live Demo](https://img.shields.io/badge/Live_Demo-Play_1.01-ffb84d?style=flat-square)](https://jiangweiken22-cmd.github.io/tokencraft/?lang=en)
+[![Live Demo](https://img.shields.io/badge/Live_Demo-Play_1.01-ffb84d?style=flat-square)](https://arkhe-youth.github.io/tokencraft/?lang=en)
 [![License: MIT](https://img.shields.io/badge/License-MIT-4f9d8f?style=flat-square)](./LICENSE)
 [![Three.js r187](https://img.shields.io/badge/Three.js-r187_%2B_Meshopt_MIT-5c6bc0?style=flat-square)](./game/THIRD-PARTY-NOTICES.md)
-[![12-Chapter Campaign](https://img.shields.io/badge/Campaign-12_Chapters_%2F_48_Encounters_%2B_Studio-e07a2f?style=flat-square)](https://jiangweiken22-cmd.github.io/tokencraft/?campaign=1&lang=en)
-[![142 Open 3D Models](https://img.shields.io/badge/3D_World-142_Open_Models_%2B_34%2C275%2B_Parts-7e57c2?style=flat-square)](https://jiangweiken22-cmd.github.io/tokencraft/?campaign=2&lang=en)
-[![30 Characters & 168 Voice Lines](https://img.shields.io/badge/Cast_%26_Voice-30_Characters_%2B_168_Voice_Lines-2e7d6b?style=flat-square)](https://jiangweiken22-cmd.github.io/tokencraft/?campaign=3&lang=en)
-[![3 learning levels](https://img.shields.io/badge/Tiers-9--11_%7C_12--15_%7C_16%2B_PyTorch-d97724?style=flat-square)](https://jiangweiken22-cmd.github.io/tokencraft/?tier=t3&lang=en)
-[![Bilingual EN/ZH](https://img.shields.io/badge/Languages-EN_%7C_%E4%B8%AD%E6%96%87-3f88c5?style=flat-square)](https://jiangweiken22-cmd.github.io/tokencraft/?lang=zh-CN)
+[![12-Chapter Campaign](https://img.shields.io/badge/Campaign-12_Chapters_%2F_48_Encounters_%2B_Studio-e07a2f?style=flat-square)](https://arkhe-youth.github.io/tokencraft/?campaign=1&lang=en)
+[![142 Open 3D Models](https://img.shields.io/badge/3D_World-142_Open_Models_%2B_34%2C275%2B_Parts-7e57c2?style=flat-square)](https://arkhe-youth.github.io/tokencraft/?campaign=2&lang=en)
+[![30 Characters & 168 Voice Lines](https://img.shields.io/badge/Cast_%26_Voice-30_Characters_%2B_168_Voice_Lines-2e7d6b?style=flat-square)](https://arkhe-youth.github.io/tokencraft/?campaign=3&lang=en)
+[![3 learning levels](https://img.shields.io/badge/Tiers-9--11_%7C_12--15_%7C_16%2B_PyTorch-d97724?style=flat-square)](https://arkhe-youth.github.io/tokencraft/?tier=t3&lang=en)
+[![Bilingual EN/ZH](https://img.shields.io/badge/Languages-EN_%7C_%E4%B8%AD%E6%96%87-3f88c5?style=flat-square)](https://arkhe-youth.github.io/tokencraft/?lang=zh-CN)
 
 ### Play in your browser
 
-[Play in English](https://jiangweiken22-cmd.github.io/tokencraft/?lang=en) ·
-[启动简体中文版](https://jiangweiken22-cmd.github.io/tokencraft/?lang=zh-CN) ·
-[12-chapter voiced campaign](https://jiangweiken22-cmd.github.io/tokencraft/?campaign=1&lang=en) ·
-**[Personal Mini-Model Toy Studio](https://jiangweiken22-cmd.github.io/tokencraft/?studio=1&lang=en)** ·
-[84-second opening film](https://jiangweiken22-cmd.github.io/tokencraft/?cinema=1&lang=en) ·
-[8-port card sandbox](https://jiangweiken22-cmd.github.io/tokencraft/?campaign=0&lang=en) ·
-[Night-Sea Boss duels](https://jiangweiken22-cmd.github.io/tokencraft/?mode=clinic&lang=en) ·
-[Agent Forge and tarot studio](https://jiangweiken22-cmd.github.io/tokencraft/?mode=forge&lang=en)
+[Play in English](https://arkhe-youth.github.io/tokencraft/?lang=en) ·
+[启动简体中文版](https://arkhe-youth.github.io/tokencraft/?lang=zh-CN) ·
+[12-chapter voiced campaign](https://arkhe-youth.github.io/tokencraft/?campaign=1&lang=en) ·
+**[Personal Mini-Model Toy Studio](https://arkhe-youth.github.io/tokencraft/?studio=1&lang=en)** ·
+[84-second opening film](https://arkhe-youth.github.io/tokencraft/?cinema=1&lang=en) ·
+[8-port card sandbox](https://arkhe-youth.github.io/tokencraft/?campaign=0&lang=en) ·
+[Night-Sea Boss duels](https://arkhe-youth.github.io/tokencraft/?mode=clinic&lang=en) ·
+[Agent Forge and tarot studio](https://arkhe-youth.github.io/tokencraft/?mode=forge&lang=en)
 
-[![TokenCraft 1.01 preview](docs/media/social-preview.png)](https://jiangweiken22-cmd.github.io/tokencraft/?lang=en)
+[![TokenCraft 1.01 preview](docs/media/social-preview.png)](https://arkhe-youth.github.io/tokencraft/?lang=en)
 
 </div>
 
@@ -34,14 +34,14 @@ TokenCraft is a 3D WebGL2 game about how language models and AI agents work, run
 
 This `01:48` (`108`-second, `60fps`) gameplay film is captured frame by frame in WebGL2 with Chinese narration, Foley sound effects, and a pastoral score. It walks through the ship assembly and normal-pass wipe, the PyTorch card flip, a Night-Sea Boss holdout test, and live training at the Agent Forge. Native `16:9`, `9:16`, and `3:4` cuts are available alongside a narration-free soundtrack cut.
 
-[![TokenCraft 1.01 Official 3-Aspect Gameplay & Explainer Videos](docs/media/video-showcase.jpg)](https://github.com/jiangweiken22-cmd/tokencraft/releases/download/v1.01/tokencraft-1.01-16x9.mp4)
+[![TokenCraft 1.01 Official 3-Aspect Gameplay & Explainer Videos](docs/media/video-showcase.jpg)](https://github.com/Arkhe-Youth/tokencraft/releases/download/v1.01/tokencraft-1.01-16x9.mp4)
 
 | Format | Resolution & Frame Rate | Direct Video Download / Stream (`v1.01` Release) |
 | :--- | :--- | :--- |
-| **Desktop & Widescreen** | `16:9 Landscape · 1920x1080 · 60fps` | [**Watch / Download `tokencraft-1.01-16x9.mp4`**](https://github.com/jiangweiken22-cmd/tokencraft/releases/download/v1.01/tokencraft-1.01-16x9.mp4) |
-| **Mobile Vertical** | `9:16 Vertical · 1080x1920 · 60fps` | [**Watch / Download `tokencraft-1.01-9x16.mp4`**](https://github.com/jiangweiken22-cmd/tokencraft/releases/download/v1.01/tokencraft-1.01-9x16.mp4) |
-| **Tablet & Social Portrait** | `3:4 Portrait · 1080x1440 · 60fps` | [**Watch / Download `tokencraft-1.01-3x4.mp4`**](https://github.com/jiangweiken22-cmd/tokencraft/releases/download/v1.01/tokencraft-1.01-3x4.mp4) |
-| **Soundtrack & Foley Cut** | `16:9 Landscape · 1920x1080 · 60fps` | [**Watch / Download `tokencraft-1.01-pure-16x9.mp4`**](https://github.com/jiangweiken22-cmd/tokencraft/releases/download/v1.01/tokencraft-1.01-pure-16x9.mp4) |
+| **Desktop & Widescreen** | `16:9 Landscape · 1920x1080 · 60fps` | [**Watch / Download `tokencraft-1.01-16x9.mp4`**](https://github.com/Arkhe-Youth/tokencraft/releases/download/v1.01/tokencraft-1.01-16x9.mp4) |
+| **Mobile Vertical** | `9:16 Vertical · 1080x1920 · 60fps` | [**Watch / Download `tokencraft-1.01-9x16.mp4`**](https://github.com/Arkhe-Youth/tokencraft/releases/download/v1.01/tokencraft-1.01-9x16.mp4) |
+| **Tablet & Social Portrait** | `3:4 Portrait · 1080x1440 · 60fps` | [**Watch / Download `tokencraft-1.01-3x4.mp4`**](https://github.com/Arkhe-Youth/tokencraft/releases/download/v1.01/tokencraft-1.01-3x4.mp4) |
+| **Soundtrack & Foley Cut** | `16:9 Landscape · 1920x1080 · 60fps` | [**Watch / Download `tokencraft-1.01-pure-16x9.mp4`**](https://github.com/Arkhe-Youth/tokencraft/releases/download/v1.01/tokencraft-1.01-pure-16x9.mp4) |
 
 ## 12-chapter voiced campaign (48 interactive encounters)
 
@@ -57,22 +57,22 @@ Every chapter follows a five-beat character theater loop:
 
 | Chapter & Link | Core LLM & Agent Module | Mentor & Companion | 3D Contraption & Chapter Boss |
 | :--- | :--- | :--- | :--- |
-| Ch.1 · Token Smithy<br>[`?campaign=1`](https://jiangweiken22-cmd.github.io/tokencraft/?campaign=1&lang=en) | Tokenization, vocabulary IDs, and BPE subword merges (`strawberry` letter counting) | Master Anvil · Gudu | 3D strawberry toy, BPE stamp & laser belt · **Glyph-Gulp Imp** |
-| Ch.2 · Star-Vector Woods<br>[`?campaign=2`](https://jiangweiken22-cmd.github.io/tokencraft/?campaign=2&lang=en) | Word embeddings, cosine similarity, and semantic vector arithmetic | Lucia · Xingsuo | 3D astrolabe vector slingshot & 3 magnet rings · **Polysemy Jester** |
-| Ch.3 · Royal Protocol Hall<br>[`?campaign=3`](https://jiangweiken22-cmd.github.io/tokencraft/?campaign=3&lang=en) | RoPE rotary positional encoding and causal triangle masking | King Otto · Kada | 3-car royal RoPE carriages & causal portcullis · **Reverse Clockwork** |
-| Ch.4 · Three-Tower Prism Bay<br>[`?campaign=4`](https://jiangweiken22-cmd.github.io/tokencraft/?campaign=4&lang=en) | Q/K/V multi-head self-attention and square-root dimension scaling | Sylv · Xingsuo | Multi-head searchlight prism bay · **Blur-Beam Cyclops** |
-| Ch.5 · Deep-Rock Layer Furnace<br>[`?campaign=5`](https://jiangweiken22-cmd.github.io/tokencraft/?campaign=5&lang=en) | Residual skip highways, RMSNorm layer normalization, and FFN memory | Bastion-7 · Gudu | 4-layer residual steam elevator tower · **Vanishing Ice Colossus** |
-| Ch.6 · Pretraining Ore Valley<br>[`?campaign=6`](https://jiangweiken22-cmd.github.io/tokencraft/?campaign=6&lang=en) | Pretraining loss gradient descent, noisy data cleaning, and scaling laws | Pops Rockbeard · Xiuxiu | Ore scrubber & 4-wheel loss-valley rail minecart · **Poison-Slag Hoarder** |
-| Ch.7 · Cloud-Sea Brew Tavern<br>[`?campaign=7`](https://jiangweiken22-cmd.github.io/tokencraft/?campaign=7&lang=en) | Logits, Softmax, Temperature, Top-P nucleus sampling, and autoregression | Granny Bobo · Gudu | Sampling brew cauldron & 5-shot island cannon · **Fever Repeat Parrot** |
-| Ch.8 · Otter Airship Harbor<br>[`?campaign=8`](https://jiangweiken22-cmd.github.io/tokencraft/?campaign=8&lang=en) | Context windows, KV cache reuse, lost-in-the-middle, and hybrid RAG | Curator Inkclaw · Tuantuan | Chunking blade & twin-hook RAG airship · **Fog-Maw Kraken** |
-| Ch.9 · Iron Counsel Court<br>[`?campaign=9`](https://jiangweiken22-cmd.github.io/tokencraft/?campaign=9&lang=en) | Supervised fine-tuning (SFT), DPO preference alignment, and anti-sycophancy | Queen Celine · Ali | SFT dialog mold & DPO preference balance · **Sycophant Dark Knight** |
-| Ch.10 · Gothic Clocktower Peak<br>[`?campaign=10`](https://jiangweiken22-cmd.github.io/tokencraft/?campaign=10&lang=en) | Chain-of-thought (CoT), backtracking search, and stepwise RLVR / GRPO | Master Gewu · Xingsuo | Abyss CoT gear bridge & RLVR verification hammer · **Shortcut Guessing Lich** |
-| Ch.11 · Obsidian Customs Airlock<br>[`?campaign=11`](https://jiangweiken22-cmd.github.io/tokencraft/?campaign=11&lang=en) | Tool-call schemas (MCP), least-privilege scopes, and prompt-injection defense | Commodore Yunfan · Tuantuan | Trojan UV X-ray customs scanner & permission airlock · **Trojan Galleon** |
-| Ch.12 · Dawn Horizon Forge<br>[`?campaign=12`](https://jiangweiken22-cmd.github.io/tokencraft/?campaign=12&lang=en) | Sparse Top-2 MoE routing, distillation, INT4 outlier quantization, and graduation studio | Astra & Libra · Xingsuo | 8-tower crystal pinball router & spirit distillation forge · **Rote-Overfit Drake** |
+| Ch.1 · Token Smithy<br>[`?campaign=1`](https://arkhe-youth.github.io/tokencraft/?campaign=1&lang=en) | Tokenization, vocabulary IDs, and BPE subword merges (`strawberry` letter counting) | Master Anvil · Gudu | 3D strawberry toy, BPE stamp & laser belt · **Glyph-Gulp Imp** |
+| Ch.2 · Star-Vector Woods<br>[`?campaign=2`](https://arkhe-youth.github.io/tokencraft/?campaign=2&lang=en) | Word embeddings, cosine similarity, and semantic vector arithmetic | Lucia · Xingsuo | 3D astrolabe vector slingshot & 3 magnet rings · **Polysemy Jester** |
+| Ch.3 · Royal Protocol Hall<br>[`?campaign=3`](https://arkhe-youth.github.io/tokencraft/?campaign=3&lang=en) | RoPE rotary positional encoding and causal triangle masking | King Otto · Kada | 3-car royal RoPE carriages & causal portcullis · **Reverse Clockwork** |
+| Ch.4 · Three-Tower Prism Bay<br>[`?campaign=4`](https://arkhe-youth.github.io/tokencraft/?campaign=4&lang=en) | Q/K/V multi-head self-attention and square-root dimension scaling | Sylv · Xingsuo | Multi-head searchlight prism bay · **Blur-Beam Cyclops** |
+| Ch.5 · Deep-Rock Layer Furnace<br>[`?campaign=5`](https://arkhe-youth.github.io/tokencraft/?campaign=5&lang=en) | Residual skip highways, RMSNorm layer normalization, and FFN memory | Bastion-7 · Gudu | 4-layer residual steam elevator tower · **Vanishing Ice Colossus** |
+| Ch.6 · Pretraining Ore Valley<br>[`?campaign=6`](https://arkhe-youth.github.io/tokencraft/?campaign=6&lang=en) | Pretraining loss gradient descent, noisy data cleaning, and scaling laws | Pops Rockbeard · Xiuxiu | Ore scrubber & 4-wheel loss-valley rail minecart · **Poison-Slag Hoarder** |
+| Ch.7 · Cloud-Sea Brew Tavern<br>[`?campaign=7`](https://arkhe-youth.github.io/tokencraft/?campaign=7&lang=en) | Logits, Softmax, Temperature, Top-P nucleus sampling, and autoregression | Granny Bobo · Gudu | Sampling brew cauldron & 5-shot island cannon · **Fever Repeat Parrot** |
+| Ch.8 · Otter Airship Harbor<br>[`?campaign=8`](https://arkhe-youth.github.io/tokencraft/?campaign=8&lang=en) | Context windows, KV cache reuse, lost-in-the-middle, and hybrid RAG | Curator Inkclaw · Tuantuan | Chunking blade & twin-hook RAG airship · **Fog-Maw Kraken** |
+| Ch.9 · Iron Counsel Court<br>[`?campaign=9`](https://arkhe-youth.github.io/tokencraft/?campaign=9&lang=en) | Supervised fine-tuning (SFT), DPO preference alignment, and anti-sycophancy | Queen Celine · Ali | SFT dialog mold & DPO preference balance · **Sycophant Dark Knight** |
+| Ch.10 · Gothic Clocktower Peak<br>[`?campaign=10`](https://arkhe-youth.github.io/tokencraft/?campaign=10&lang=en) | Chain-of-thought (CoT), backtracking search, and stepwise RLVR / GRPO | Master Gewu · Xingsuo | Abyss CoT gear bridge & RLVR verification hammer · **Shortcut Guessing Lich** |
+| Ch.11 · Obsidian Customs Airlock<br>[`?campaign=11`](https://arkhe-youth.github.io/tokencraft/?campaign=11&lang=en) | Tool-call schemas (MCP), least-privilege scopes, and prompt-injection defense | Commodore Yunfan · Tuantuan | Trojan UV X-ray customs scanner & permission airlock · **Trojan Galleon** |
+| Ch.12 · Dawn Horizon Forge<br>[`?campaign=12`](https://arkhe-youth.github.io/tokencraft/?campaign=12&lang=en) | Sparse Top-2 MoE routing, distillation, INT4 outlier quantization, and graduation studio | Astra & Libra · Xingsuo | 8-tower crystal pinball router & spirit distillation forge · **Rote-Overfit Drake** |
 
 ### Graduation workshop: Personal Mini-Model Toy Studio (`?studio=1`)
 
-Finish Chapter 12, click `Model Toy` in the top bar, or open [`?studio=1`](https://jiangweiken22-cmd.github.io/tokencraft/?studio=1&lang=en) directly to build and inspect your own miniature language model:
+Finish Chapter 12, click `Model Toy` in the top bar, or open [`?studio=1`](https://arkhe-youth.github.io/tokencraft/?studio=1&lang=en) directly to build and inspect your own miniature language model:
 
 - Mix and match classical poetry, harbor regulations, fairy tales, dwarf repair logs, or custom lines of your own text, then choose layer depth, expert routing (`Top-1` vs. `Top-2` MoE), sampling temperature `T`, and three-role MCP safety verification.
 - Run a 30-step training loop and watch solid `trainLoss` and dashed `valLoss` curves converge or diverge when training data is imbalanced.
@@ -98,7 +98,7 @@ Finish Chapter 12, click `Model Toy` in the top bar, or open [`?studio=1`](https
 
 ## Eight-port card sandbox and classroom connections (`?campaign=0`)
 
-Alongside the 12-chapter campaign, TokenCraft preserves the eight-port card sandbox (open [`?campaign=0`](https://jiangweiken22-cmd.github.io/tokencraft/?campaign=0&lang=en), `?legacy=1`, or jump straight to `?island=1..6`, `?mode=clinic`, or `?mode=forge`). Use a deck of 23 spirit cards (12 mechanism cards, 6 fault curses, 4 training corpora, and 1 zero-cost single-case patch) to change one input or hyperparameter at a time in the offline 8-dimensional causal kernel (`game/src/kernel.js`).
+Alongside the 12-chapter campaign, TokenCraft preserves the eight-port card sandbox (open [`?campaign=0`](https://arkhe-youth.github.io/tokencraft/?campaign=0&lang=en), `?legacy=1`, or jump straight to `?island=1..6`, `?mode=clinic`, or `?mode=forge`). Use a deck of 23 spirit cards (12 mechanism cards, 6 fault curses, 4 training corpora, and 1 zero-cost single-case patch) to change one input or hyperparameter at a time in the offline 8-dimensional causal kernel (`game/src/kernel.js`).
 
 Right-click any card or click `?` to flip it 180 degrees across three levels of detail (`?tier=t1|t2|t3`):
 
@@ -116,14 +116,14 @@ Three public curricula pair naturally with these experiments in class:
 
 | Sandbox Port | Direct Link | Controlled Experiment |
 | :--- | :--- | :--- |
-| 1 · Highland Post | [`?island=1`](https://jiangweiken22-cmd.github.io/tokencraft/?island=1&lang=en) | Test pronoun resolution and polysemy with `Clue Spotlight`, then compare temperature and Top-p sampling with `Nucleus Sampling Valve`. |
-| 2 · Preference Compass | [`?island=2`](https://jiangweiken22-cmd.github.io/tokencraft/?island=2&lang=en) | Compare base, SFT, and DPO replies; use `Clean Preference Pairs` and `KL Reference Tether` to curb `Sycophancy Bias`. |
-| 3 · Archive Airship Port | [`?island=3`](https://jiangweiken22-cmd.github.io/tokencraft/?island=3&lang=en) | Retrieve two grounded passages with `Top-2 Retrieval Airship` and reuse projections with `KV Prefix Cache Bay` for a cross-island crystal refund. |
-| 4 · Verification Workshop | [`?island=4`](https://jiangweiken22-cmd.github.io/tokencraft/?island=4&lang=en) | Add reasoning steps with `Chain-of-Thought Gears` and check each line with `Stepwise Code Verifier` (RLVR) to block lucky final-number guesses. |
-| 5 · Tool Safety Port | [`?island=5`](https://jiangweiken22-cmd.github.io/tokencraft/?island=5&lang=en) | Separate diagnosis, dispatch, and approval with `Independent Audit Shield`, and pause when proof is missing via `Missing-Proof Inquiry`. |
-| 6 · Eight-Way Prism Tower | [`?island=6`](https://jiangweiken22-cmd.github.io/tokencraft/?island=6&lang=en) | Activate 2 of 8 experts per token with `Balanced Top-2 Router` (saving 75% expert compute) and tune `T_KD` with `Soft-Target Distill Beam`. |
-| 7 · Night-Sea Theatre | [`?mode=clinic`](https://jiangweiken22-cmd.github.io/tokencraft/?mode=clinic&lang=en) | Face five articulated bosses on unseen Turn 2 tickets; `Single-Case Hard Patch` scores 50 and revives the boss for Turn 3, while root-cause fixes score 100. |
-| 8 · Agent Forge | [`?mode=forge`](https://jiangweiken22-cmd.github.io/tokencraft/?mode=forge&lang=en) | Compare 30-step loss curves on clean versus recipe-tainted verse, edit `E99 / E22 / F11` RAG rules without retraining, and export a `1200x1600` tarot PNG. |
+| 1 · Highland Post | [`?island=1`](https://arkhe-youth.github.io/tokencraft/?island=1&lang=en) | Test pronoun resolution and polysemy with `Clue Spotlight`, then compare temperature and Top-p sampling with `Nucleus Sampling Valve`. |
+| 2 · Preference Compass | [`?island=2`](https://arkhe-youth.github.io/tokencraft/?island=2&lang=en) | Compare base, SFT, and DPO replies; use `Clean Preference Pairs` and `KL Reference Tether` to curb `Sycophancy Bias`. |
+| 3 · Archive Airship Port | [`?island=3`](https://arkhe-youth.github.io/tokencraft/?island=3&lang=en) | Retrieve two grounded passages with `Top-2 Retrieval Airship` and reuse projections with `KV Prefix Cache Bay` for a cross-island crystal refund. |
+| 4 · Verification Workshop | [`?island=4`](https://arkhe-youth.github.io/tokencraft/?island=4&lang=en) | Add reasoning steps with `Chain-of-Thought Gears` and check each line with `Stepwise Code Verifier` (RLVR) to block lucky final-number guesses. |
+| 5 · Tool Safety Port | [`?island=5`](https://arkhe-youth.github.io/tokencraft/?island=5&lang=en) | Separate diagnosis, dispatch, and approval with `Independent Audit Shield`, and pause when proof is missing via `Missing-Proof Inquiry`. |
+| 6 · Eight-Way Prism Tower | [`?island=6`](https://arkhe-youth.github.io/tokencraft/?island=6&lang=en) | Activate 2 of 8 experts per token with `Balanced Top-2 Router` (saving 75% expert compute) and tune `T_KD` with `Soft-Target Distill Beam`. |
+| 7 · Night-Sea Theatre | [`?mode=clinic`](https://arkhe-youth.github.io/tokencraft/?mode=clinic&lang=en) | Face five articulated bosses on unseen Turn 2 tickets; `Single-Case Hard Patch` scores 50 and revives the boss for Turn 3, while root-cause fixes score 100. |
+| 8 · Agent Forge | [`?mode=forge`](https://arkhe-youth.github.io/tokencraft/?mode=forge&lang=en) | Compare 30-step loss curves on clean versus recipe-tainted verse, edit `E99 / E22 / F11` RAG rules without retraining, and export a `1200x1600` tarot PNG. |
 
 ## Controls and URL parameters
 
@@ -169,7 +169,7 @@ node tools/verify-*-e2e.mjs --out-dir /tmp/tokencraft-101-qa
 ## Scope, community, and license
 
 - Production language models run across thousands of dimensions and dozens of layers. TokenCraft uses deterministic browser kernels, curated examples, and simplified operation-count ratios so identical inputs and settings reproduce consistent numbers for classroom inspection. Tool calls and dispatch tickets run strictly inside a local simulation.
-- TokenCraft grew out of [ArkheCamp](https://github.com/jiangweiken22-cmd/arkhe-camp), an open-source AI learning community for beginners, cross-industry founders, young people, and adult practitioners.
+- TokenCraft grew out of [ArkheCamp](https://github.com/Arkhe-Youth/arkhe-camp), an open-source AI learning community for beginners, cross-industry founders, young people, and adult practitioners.
 - Repository code and original procedural Blender assets use the [MIT license](./LICENSE). Bundled runtime libraries (`Three.js r187`, `meshoptimizer`) and external `.glb` model packs are distributed under permissive `MIT`, `CC0-1.0`, and `CC-BY-3.0` terms; see [`game/THIRD-PARTY-NOTICES.md`](./game/THIRD-PARTY-NOTICES.md) for complete attributions.
 
-Part of the Arkhe Ecosystem: [ArkheCamp](https://github.com/jiangweiken22-cmd/arkhe-camp) · [ArkheOS](https://github.com/jiangweiken22-cmd/arkhe-os) · [ArkheCoplay](https://github.com/jiangweiken22-cmd/arkhe-coplay)
+Part of the Arkhe Ecosystem: [ArkheCamp](https://github.com/Arkhe-Youth/arkhe-camp) · [ArkheOS](https://github.com/Arkhe-Youth/arkhe-os) · [ArkheCoplay](https://github.com/Arkhe-Youth/arkhe-coplay)
