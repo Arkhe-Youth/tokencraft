@@ -359,7 +359,7 @@
 }
 
 .tc-photo-flash.is-flashing {
-  opacity: 0.86;
+  opacity: 0.16;
   transition: none;
 }
 
@@ -626,6 +626,11 @@
   .tc-photo-group{flex-wrap:wrap;justify-content:center}
 }
 @media (prefers-reduced-motion: reduce) {
+  .tc-photo-flash.is-flashing {
+    opacity: 0;
+    transition: none;
+  }
+
   .tc-photo-root,
   .tc-photo-frame,
   .tc-photo-bar,

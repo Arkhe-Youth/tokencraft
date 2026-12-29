@@ -307,6 +307,10 @@ export function createAudio() {
   let musicWetBus = null;
   let musicEpochBus = null;
   let ambienceBus = null;
+  let voiceBus = null;
+  let voiceWetSend = null;
+  let voiceAnalyser = null;
+  let voiceData = null;
   let analyser = null;
   let data = null;
   let noiseBuf = null;
@@ -316,6 +320,30 @@ export function createAudio() {
 
   let muted = false;
   let musicMuted = false;
+  let voiceDuckActive = false;
+  let voiceUnduckTimer = null;
+  let voiceManifest = null;
+  let voiceManifestUrl = '';
+  let voiceManifestPromise = null;
+  let voiceExternalAvailable = null;
+  const voiceSpriteBuffers = new Map();
+  const voiceSpritePromises = new Map();
+  let voiceEpoch = 0;
+  let voiceMouthOpen = 0;
+  let lastVoiceSourceKind = 'none';
+  let activeVoiceSource = null;
+  let activeVoiceGain = null;
+  let activeVoiceSynthNodes = [];
+  let activeVoiceSynthBus = null;
+  let activeVoiceTimers = [];
+  let activeMouthTimer = null;
+  let activeOnMouth = null;
+  let activeVoice = {
+    playing: false,
+    cueKey: '',
+    speakerId: '',
+    archetype: 'boy',
+  };
   let autoUnlockBound = false;
   let loopTimer = 0;
   let cinemaAct = 0;
@@ -546,12 +574,27 @@ export function createAudio() {
     ambienceBus.gain.value = 1.0;
     ambienceBus.connect(dryBus);
 
+    voiceBus = ctx.createGain();
+    voiceBus.gain.value = 1.0;
+    voiceBus.connect(dryBus);
+    if (wetSend) {
+      voiceWetSend = ctx.createGain();
+      voiceWetSend.gain.value = 0.08;
+      voiceBus.connect(voiceWetSend);
+      voiceWetSend.connect(wetSend);
+    }
+    voiceAnalyser = ctx.createAnalyser();
+    voiceAnalyser.fftSize = 256;
+    voiceData = new Float32Array(voiceAnalyser.fftSize);
+    voiceBus.connect(voiceAnalyser);
+
+    const initialMusicGain = musicMuted ? 0 : (voiceDuckActive ? 0.82 * 0.38 : 0.82);
     musicBus = ctx.createGain();
-    musicBus.gain.value = musicMuted ? 0 : 0.82;
+    musicBus.gain.value = initialMusicGain;
     musicBus.connect(dryBus);
 
     musicWetBus = ctx.createGain();
-    musicWetBus.gain.value = musicMuted ? 0 : 0.82;
+    musicWetBus.gain.value = initialMusicGain;
     musicWetBus.connect(wetSend);
     rotateEpochBus(0.1);
 
@@ -622,8 +665,9 @@ export function createAudio() {
     g.gain.exponentialRampToValueAtTime(pk, t0 + atk);
     g.gain.exponentialRampToValueAtTime(0.00008, t0 + d);
 
+    let flt = null;
     if (filterFreq > 20) {
-      const flt = ctx.createBiquadFilter();
+      flt = ctx.createBiquadFilter();
       flt.type = 'lowpass';
       flt.Q.value = clamp(filterQ, 0.2, 12);
       const ff0 = safeFreq(filterFreq, 1800);
@@ -641,6 +685,7 @@ export function createAudio() {
     attachAutoDisconnect(o, routed);
     o.start(t0);
     o.stop(t0 + d + 0.05);
+    return { source: o, gain: g, filter: flt, routed };
   }
 
   function noise({
@@ -688,6 +733,7 @@ export function createAudio() {
     attachAutoDisconnect(src, routed);
     src.start(t0, Math.random() * 1.4);
     src.stop(t0 + d + 0.05);
+    return { source: src, gain: g, filter: f, routed };
   }
 
   // 器乐合成基元 1：竖琴拨弦（带琴弦高频自然阻尼包络与立体声声像）
@@ -2151,12 +2197,64 @@ export function createAudio() {
     return Math.sqrt(s / data.length);
   }
 
+  const BASE_MUSIC_GAIN = 0.82;
+  const VOICE_DUCK_RATIO = 0.38;
+
+  function currentMusicTargetGain() {
+    if (musicMuted) return 0;
+    return voiceDuckActive ? BASE_MUSIC_GAIN * VOICE_DUCK_RATIO : BASE_MUSIC_GAIN;
+  }
+
+  function applyMusicBusGain(rampSec = 0.08) {
+    if (!ctx || !musicBus) return;
+    const now = Math.max(0, Number(ctx.currentTime) || 0);
+    const target = currentMusicTargetGain();
+    const tc = Math.max(0.018, rampSec / 3);
+    try {
+      if (typeof musicBus.gain.cancelScheduledValues === 'function') {
+        musicBus.gain.cancelScheduledValues(now);
+      }
+      musicBus.gain.setTargetAtTime(target, now, tc);
+    } catch (_) {
+      musicBus.gain.value = target;
+    }
+    if (musicWetBus) {
+      try {
+        if (typeof musicWetBus.gain.cancelScheduledValues === 'function') {
+          musicWetBus.gain.cancelScheduledValues(now);
+        }
+        musicWetBus.gain.setTargetAtTime(target, now, tc);
+      } catch (_) {
+        musicWetBus.gain.value = target;
+      }
+    }
+  }
+
+  function setVoiceDuck(active, immediate = false) {
+    if (voiceUnduckTimer) {
+      clearTimeout(voiceUnduckTimer);
+      voiceUnduckTimer = null;
+    }
+    if (active) {
+      voiceDuckActive = true;
+      applyMusicBusGain(0.08);
+      return;
+    }
+    if (immediate) {
+      voiceDuckActive = false;
+      applyMusicBusGain(0.14);
+      return;
+    }
+    // 240ms smooth BGM recovery after voice cue completes
+    voiceDuckActive = false;
+    applyMusicBusGain(0.24);
+  }
+
   function setMusicMuted(m) {
     musicMuted = !!m;
     if (ctx && musicBus) {
       const now = Math.max(0, Number(ctx.currentTime) || 0);
-      musicBus.gain.setTargetAtTime(musicMuted ? 0 : 0.82, now, 0.03);
-      if (musicWetBus) musicWetBus.gain.setTargetAtTime(musicMuted ? 0 : 0.82, now, 0.03);
+      applyMusicBusGain(0.09);
       if (!musicMuted && !muted) {
         resumeCtx();
         nextNoteTime = now + 0.04;
@@ -2184,12 +2282,836 @@ export function createAudio() {
     if (ctx && master) {
       const now = Math.max(0, Number(ctx.currentTime) || 0);
       master.gain.setTargetAtTime(0.58, now, 0.02);
-      if (musicBus) musicBus.gain.setTargetAtTime(0.82, now, 0.02);
-      if (musicWetBus) musicWetBus.gain.setTargetAtTime(0.82, now, 0.02);
+      applyMusicBusGain(0.06);
       resumeCtx();
       pumpScore();
     }
     return api.state();
+  }
+
+  const VOICE_ARCHETYPES = new Set(['boy', 'spirit', 'dwarf', 'elf', 'royal', 'animal', 'boss']);
+
+  function normalizeVoiceLang(lang = 'zh-CN') {
+    const raw = String(lang || 'zh-CN').trim().toLowerCase();
+    return raw.startsWith('en') ? 'en' : 'zh-CN';
+  }
+
+  function normalizeChapterKey(chapterId) {
+    if (chapterId === null || chapterId === undefined || chapterId === '') return '';
+    const s = String(chapterId).trim().toLowerCase();
+    const m = s.match(/^(?:ch|chapter|island[-_]?)?0*(\d{1,2})$/);
+    if (m) {
+      const n = Number(m[1]);
+      if (n >= 1 && n <= 99) return 'ch' + String(n).padStart(2, '0');
+    }
+    return s;
+  }
+
+  function inferChapterFromCueKey(cueKey) {
+    const s = String(cueKey || '').trim().toLowerCase();
+    const m = s.match(/^(ch\d{2})\b/) || s.match(/^(ch\d{1,2})[_-]/);
+    return m ? normalizeChapterKey(m[1]) : '';
+  }
+
+  function normalizeArchetype(archetype = 'boy', speakerId = '') {
+    const a = String(archetype || '').trim().toLowerCase();
+    if (VOICE_ARCHETYPES.has(a)) return a;
+    const sp = (a + ' ' + String(speakerId || '').trim().toLowerCase());
+    if (/gudu|spirit|flame|fire|ember/.test(sp)) return 'spirit';
+    if (/tongzhen|rockbeard|dwarf|golem|bastion|smith|miner/.test(sp)) return 'dwarf';
+    if (/luxia|syl|elf|iris|shard|crystal|bobo/.test(sp)) return 'elf';
+    if (/otto|celine|king|queen|royal|horn|censor|cloudsail|elder/.test(sp)) return 'royal';
+    if (/tuantuan|kada|xiuxiu|inkclaw|chronowl|owl|otter|fox|dog|cat|animal|bird/.test(sp)) return 'animal';
+    if (/boss|gobbler|scrambler|jester|phantom|troll|parrot|siren|chancellor|gremlin|mimic|hydra|dragon|villain/.test(sp)) return 'boss';
+    return 'boy';
+  }
+
+  function canUseNetworkVoice() {
+    if (voiceExternalAvailable === false) return false;
+    if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+    if (typeof fetch !== 'function' || !document.baseURI) return false;
+    const proto = String(window.location && window.location.protocol || '').toLowerCase();
+    if (proto === 'file:') {
+      voiceExternalAvailable = false;
+      return false;
+    }
+    return proto === 'http:' || proto === 'https:';
+  }
+
+  function resolveVoiceSpriteUrl(fileRel, manifestHref) {
+    const clean = String(fileRel || '').trim();
+    if (!clean) return '';
+    try {
+      if (clean.startsWith('./assets/') || clean.startsWith('assets/')) {
+        const rel = clean.startsWith('./') ? clean : ('./' + clean);
+        return new URL(rel, document.baseURI).href;
+      }
+      return new URL(clean, manifestHref || document.baseURI).href;
+    } catch (_) {
+      return '';
+    }
+  }
+
+  function ensureVoiceManifest() {
+    if (!canUseNetworkVoice()) return Promise.resolve(null);
+    if (voiceManifest) return Promise.resolve(voiceManifest);
+    if (voiceManifestPromise) return voiceManifestPromise;
+
+    let href = '';
+    try {
+      href = new URL('./assets/voices/voice-manifest.json', document.baseURI).href;
+    } catch (_) {
+      voiceExternalAvailable = false;
+      return Promise.resolve(null);
+    }
+    voiceManifestUrl = href;
+
+    voiceManifestPromise = fetch(href, { credentials: 'same-origin' })
+      .then(async (res) => {
+        if (!res || !res.ok) {
+          voiceExternalAvailable = false;
+          return null;
+        }
+        const ct = String((res.headers && res.headers.get && res.headers.get('content-type')) || '').toLowerCase();
+        if (ct.includes('text/html') || (ct && !ct.includes('json') && !ct.includes('text/plain') && !ct.includes('octet-stream'))) {
+          voiceExternalAvailable = false;
+          return null;
+        }
+        const rawText = await res.text();
+        const trimmed = String(rawText || '').trim();
+        if (!trimmed || trimmed.charCodeAt(0) === 0x3c) {
+          voiceExternalAvailable = false;
+          return null;
+        }
+        const parsed = JSON.parse(trimmed);
+        if (!parsed || typeof parsed !== 'object') {
+          voiceExternalAvailable = false;
+          return null;
+        }
+        if (parsed.schema && parsed.schema !== 'tokencraft-voices-v2') {
+          voiceExternalAvailable = false;
+          return null;
+        }
+        voiceManifest = parsed;
+        voiceExternalAvailable = true;
+        return voiceManifest;
+      })
+      .catch(() => {
+        voiceExternalAvailable = false;
+        return null;
+      });
+
+    return voiceManifestPromise;
+  }
+
+  function decodeBufferCompat(audioCtx, arrayBuf) {
+    return new Promise((resolve, reject) => {
+      try {
+        const p = audioCtx.decodeAudioData(
+          arrayBuf,
+          (decoded) => resolve(decoded),
+          (err) => reject(err || new Error('decode failed'))
+        );
+        if (p && typeof p.then === 'function') {
+          p.then(resolve, reject);
+        }
+      } catch (err) {
+        reject(err);
+      }
+    });
+  }
+
+  function findChapterSpriteFile(manifest, chKey, normLang) {
+    if (!manifest || !chKey) return '';
+    if (manifest.chapters && typeof manifest.chapters === 'object') {
+      const byLang = manifest.chapters[normLang] && manifest.chapters[normLang][chKey];
+      if (typeof byLang === 'string') return byLang;
+      if (byLang && typeof byLang.file === 'string') return byLang.file;
+      const direct = manifest.chapters[chKey];
+      if (typeof direct === 'string') return direct;
+      if (direct && typeof direct.file === 'string') return direct.file;
+    }
+    if (manifest.sprites && typeof manifest.sprites === 'object') {
+      const sp = (manifest.sprites[normLang] && manifest.sprites[normLang][chKey]) || manifest.sprites[chKey];
+      if (typeof sp === 'string') return sp;
+      if (sp && typeof sp.file === 'string') return sp.file;
+    }
+    const cues = manifest.cues || manifest.lines;
+    if (cues && typeof cues === 'object') {
+      for (const [k, v] of Object.entries(cues)) {
+        if (!v || typeof v !== 'object' || typeof v.file !== 'string') continue;
+        const cueLang = v.lang ? normalizeVoiceLang(v.lang) : 'zh-CN';
+        if (cueLang !== normLang) continue;
+        const cueCh = normalizeChapterKey(v.chapterId || v.chapter || inferChapterFromCueKey(k));
+        if (cueCh === chKey) return v.file;
+      }
+    }
+    if (normLang === 'zh-CN') {
+      return './assets/voices/zh-CN/' + chKey + '.mp3';
+    }
+    return '';
+  }
+
+  function fetchAndDecodeVoiceSprite(spriteUrl) {
+    if (!spriteUrl || !canUseNetworkVoice()) return Promise.resolve(null);
+    if (voiceSpriteBuffers.has(spriteUrl)) return Promise.resolve(voiceSpriteBuffers.get(spriteUrl));
+    if (voiceSpritePromises.has(spriteUrl)) return voiceSpritePromises.get(spriteUrl);
+
+    const job = fetch(spriteUrl, { credentials: 'same-origin' })
+      .then(async (res) => {
+        if (!res || !res.ok) return null;
+        const ct = String((res.headers && res.headers.get && res.headers.get('content-type')) || '').toLowerCase();
+        if (ct.includes('text/html')) return null;
+        const buf = await res.arrayBuffer();
+        if (!buf || buf.byteLength < 64) return null;
+        const head = new Uint8Array(buf, 0, 4);
+        // Reject SPA fallback HTML responses starting with '<' (0x3c) or whitespace before '<'
+        if (head[0] === 0x3c || (head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf && head[3] === 0x3c)) {
+          return null;
+        }
+        init();
+        if (!ctx || typeof ctx.decodeAudioData !== 'function') return null;
+        const audioBuf = await decodeBufferCompat(ctx, buf.slice(0));
+        if (audioBuf) {
+          voiceSpriteBuffers.set(spriteUrl, audioBuf);
+        }
+        return audioBuf || null;
+      })
+      .catch(() => null)
+      .finally(() => {
+        voiceSpritePromises.delete(spriteUrl);
+      });
+
+    voiceSpritePromises.set(spriteUrl, job);
+    return job;
+  }
+
+  async function preloadChapterVoice(chapterId, lang = 'zh-CN') {
+    const normLang = normalizeVoiceLang(lang);
+    const chKey = normalizeChapterKey(chapterId);
+    if (!chKey || !canUseNetworkVoice()) return false;
+    const manifest = await ensureVoiceManifest();
+    if (!manifest) return false;
+    const relFile = findChapterSpriteFile(manifest, chKey, normLang);
+    if (!relFile) return false;
+    const spriteUrl = resolveVoiceSpriteUrl(relFile, voiceManifestUrl);
+    if (!spriteUrl) return false;
+    const decoded = await fetchAndDecodeVoiceSprite(spriteUrl);
+    return Boolean(decoded);
+  }
+
+  function hashSeed(str) {
+    let h = 2166136261 >>> 0;
+    const s = String(str || 'tokencraft');
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h || 1;
+  }
+
+  function buildSpeechUnits(text, cueKey, archetype) {
+    const clean = String(text || '').replace(/\([a-zA-Z_-]+\)/g, ' ').trim();
+    const units = [];
+    if (clean) {
+      const tokens = clean.match(/[\u4e00-\u9fff]|[A-Za-z0-9]+|[，。！？；：,.!?;:]/g) || [];
+      for (const tok of tokens) {
+        if (/^[，。！？；：,.!?;:]$/.test(tok)) {
+          if (units.length > 0) {
+            units[units.length - 1].pauseAfter = /[。！？.!?]/.test(tok) ? 0.085 : 0.05;
+            if (/[？?]/.test(tok)) units[units.length - 1].questionEnd = true;
+            if (/[！!]/.test(tok)) units[units.length - 1].accent = 1.2;
+          }
+        } else if (/^[A-Za-z0-9]+$/.test(tok)) {
+          const sylCount = Math.max(1, Math.min(3, Math.ceil(tok.length / 3)));
+          for (let i = 0; i < sylCount; i++) {
+            units.push({
+              code: tok.charCodeAt(Math.min(tok.length - 1, i * 2)) + i * 17,
+              accent: i === 0 ? 1.12 : 0.92,
+              pauseAfter: i === sylCount - 1 ? 0.018 : 0.006,
+              questionEnd: false,
+            });
+          }
+        } else {
+          units.push({
+            code: tok.charCodeAt(0),
+            accent: 1.0,
+            pauseAfter: 0.012,
+            questionEnd: false,
+          });
+        }
+        if (units.length >= 22) break;
+      }
+    }
+    if (units.length === 0) {
+      let seed = hashSeed(cueKey + ':' + archetype);
+      const fallbackLen = 6;
+      for (let i = 0; i < fallbackLen; i++) {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        units.push({
+          code: 19968 + (seed % 2048),
+          accent: i === 0 || i === fallbackLen - 1 ? 1.1 : 0.95,
+          pauseAfter: i === 2 ? 0.045 : 0.014,
+          questionEnd: false,
+        });
+      }
+    }
+    const stepBase = {
+      boy: 0.072,
+      spirit: 0.068,
+      dwarf: 0.094,
+      elf: 0.078,
+      royal: 0.088,
+      animal: 0.066,
+      boss: 0.092,
+    }[archetype] || 0.076;
+
+    let cursor = 0.015;
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      const dur = stepBase * (0.88 + ((u.code % 7) / 28));
+      u.start = cursor;
+      u.dur = dur;
+      u.peak = clamp(0.54 + ((u.code % 9) / 20) * u.accent, 0.35, 1.0);
+      cursor += dur + (u.pauseAfter || 0.012);
+    }
+    return { units, totalDur: Math.max(0.36, cursor + 0.06) };
+  }
+
+  function trackVoiceSynthNode(handle) {
+    if (!handle || !handle.source) return handle;
+    activeVoiceSynthNodes.push(handle);
+    const prevEnded = handle.source.onended;
+    handle.source.onended = (ev) => {
+      if (typeof prevEnded === 'function') {
+        try { prevEnded(ev); } catch (_) {}
+      }
+      const idx = activeVoiceSynthNodes.indexOf(handle);
+      if (idx !== -1) activeVoiceSynthNodes.splice(idx, 1);
+    };
+    return handle;
+  }
+
+  function scheduleArchetypeSyllable(archetype, unit, index, totalCount, seedBase, targetBus = null) {
+    const outBus = targetBus || voiceBus;
+    if (!ctx || !outBus || muted) return;
+    const voiceTone = (opts) => trackVoiceSynthNode(tone({ ...opts, target: outBus }));
+    const voiceNoise = (opts) => trackVoiceSynthNode(noise({ ...opts, target: outBus }));
+    const h = (seedBase + Math.imul(unit.code + index * 31, 2654435761)) >>> 0;
+    const norm = (h % 1000) / 1000;
+    const w = unit.start;
+    const d = unit.dur;
+    const pan = ((index % 5) - 2) * 0.05;
+    const rise = unit.questionEnd ? 1.18 : (index === totalCount - 1 ? 0.93 : 1.0);
+
+    if (archetype === 'boy') {
+      // 清脆少年音：明亮五声木琴三角波 + 轻巧气息起音
+      const scale = [293.66, 329.63, 392.0, 440.0, 523.25, 587.33];
+      const f0 = scale[h % scale.length] * (0.97 + norm * 0.06);
+      const f1 = f0 * rise * (unit.accent > 1.05 ? 1.08 : 0.99);
+      voiceTone({
+        freq: f0, end: f1, dur: d * 1.08, type: 'triangle',
+        gain: 0.072 * unit.peak, when: w, attack: 0.006,
+        filterFreq: 2400, filterEnd: 1350, wet: 0.14, pan,
+      });
+      voiceTone({
+        freq: f0 * 2, end: f1 * 2, dur: d * 0.62, type: 'sine',
+        gain: 0.024 * unit.peak, when: w + 0.003, attack: 0.004,
+        wet: 0.18, pan,
+      });
+    } else if (archetype === 'spirit') {
+      // 咕嘟火苗啵啵音：灵动气泡上扬滑音 + 炉火微晶泛音
+      const scale = [392.0, 440.0, 523.25, 587.33, 659.25, 783.99];
+      const f0 = scale[h % scale.length];
+      const hop = (index % 2 === 0 ? 1.24 : 0.84) * rise;
+      voiceTone({
+        freq: f0 * 0.86, end: f0 * hop, dur: d * 1.05, type: 'sine',
+        gain: 0.076 * unit.peak, when: w, attack: 0.005,
+        wet: 0.2, pan,
+      });
+      voiceTone({
+        freq: f0 * 1.5, end: f0 * 1.5 * hop, dur: d * 0.55, type: 'triangle',
+        gain: 0.028 * unit.peak, when: w + 0.005, attack: 0.004,
+        filterFreq: 2800, wet: 0.24, pan: -pan,
+      });
+      if (index % 3 === 0) {
+        voiceNoise({
+          dur: 0.024, type: 'bandpass', freq: 1850 + (h % 600), q: 2.8,
+          gain: 0.018 * unit.peak, when: w, attack: 0.002, wet: 0.12,
+        });
+      }
+    } else if (archetype === 'dwarf') {
+      // 矮人浑厚低音：胸腔低频铜管共鸣 + 偶发铁砧金属泛音点缀
+      const scale = [110.0, 123.47, 130.81, 146.83, 164.81];
+      const f0 = scale[h % scale.length] * (0.96 + norm * 0.05);
+      const f1 = f0 * (unit.questionEnd ? 1.12 : 0.92);
+      voiceTone({
+        freq: f0, end: f1, dur: d * 1.15, type: 'sawtooth',
+        gain: 0.068 * unit.peak, when: w, attack: 0.009,
+        filterFreq: 580, filterEnd: 340, filterQ: 1.4,
+        wet: 0.16, pan,
+      });
+      voiceTone({
+        freq: f0 * 2, end: f1 * 1.98, dur: d * 0.9, type: 'triangle',
+        gain: 0.044 * unit.peak, when: w, attack: 0.007,
+        filterFreq: 860, wet: 0.12, pan,
+      });
+      if (index === 0 || unit.accent > 1.1) {
+        voiceTone({
+          freq: 1380 + (h % 220), dur: 0.045, type: 'sine',
+          gain: 0.015, when: w + 0.004, attack: 0.002, wet: 0.22,
+        });
+      }
+    } else if (archetype === 'elf') {
+      // 精灵清亮泛音：空灵高八度竖琴与钢片琴双泛音轻语
+      const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+      const f0 = scale[h % scale.length];
+      const f1 = f0 * rise * (1.0 + (norm - 0.5) * 0.05);
+      voiceTone({
+        freq: f0, end: f1, dur: d * 1.25, type: 'sine',
+        gain: 0.062 * unit.peak, when: w, attack: 0.008,
+        wet: 0.42, pan,
+      });
+      voiceTone({
+        freq: f0 * 2, end: f1 * 2, dur: d * 0.78, type: 'sine',
+        gain: 0.025 * unit.peak, when: w + 0.006, attack: 0.005,
+        wet: 0.48, pan: -pan,
+      });
+    } else if (archetype === 'royal') {
+      // 王室庄重弦音：温润双簧管/室内弦乐五度共鸣 + 古钢琴起音
+      const scale = [196.0, 220.0, 246.94, 261.63, 293.66, 329.63];
+      const f0 = scale[h % scale.length];
+      const f1 = f0 * rise;
+      voiceTone({
+        freq: f0, end: f1, dur: d * 1.16, type: 'triangle',
+        gain: 0.066 * unit.peak, when: w, attack: 0.008,
+        filterFreq: 1420, filterEnd: 960, wet: 0.24, pan,
+      });
+      voiceTone({
+        freq: f0 * 1.498, end: f1 * 1.498, dur: d * 0.85, type: 'sine',
+        gain: 0.03 * unit.peak, when: w + 0.004, attack: 0.006,
+        wet: 0.26, pan: -pan,
+      });
+    } else if (archetype === 'animal') {
+      // 小动物灵动啾鸣：跳跃木管滑音 + 轻脆齿轮/气泡微响
+      const scale = [440.0, 523.25, 587.33, 659.25, 783.99, 880.0];
+      const f0 = scale[h % scale.length];
+      const bend = (index % 2 === 0 ? 1.28 : 0.82) * rise;
+      voiceTone({
+        freq: f0, end: f0 * bend, dur: d * 0.96, type: 'sine',
+        gain: 0.068 * unit.peak, when: w, attack: 0.004,
+        wet: 0.16, pan,
+      });
+      voiceNoise({
+        dur: 0.02, type: 'bandpass', freq: 2150 + (h % 450), q: 4.5,
+        gain: 0.02 * unit.peak, when: w, attack: 0.002,
+        wet: 0.1, pan: -pan,
+      });
+    } else {
+      // 反派滑稽低吼（boss）：戏剧化双锯齿共振峰滤波扫频 + 半音跳动
+      const scale = [87.31, 98.0, 103.83, 116.54, 123.47, 138.59];
+      const f0 = scale[h % scale.length];
+      const f1 = f0 * (index % 2 === 0 ? 1.14 : 0.86) * rise;
+      voiceTone({
+        freq: f0, end: f1, dur: d * 1.18, type: 'sawtooth', detune: -9,
+        gain: 0.066 * unit.peak, when: w, attack: 0.008,
+        filterFreq: 820, filterEnd: 290, filterQ: 2.3,
+        wet: 0.28, pan,
+      });
+      voiceTone({
+        freq: f0 * 1.414, end: f1 * 1.38, dur: d * 0.76, type: 'triangle', detune: 8,
+        gain: 0.032 * unit.peak, when: w + 0.006, attack: 0.006,
+        filterFreq: 960, wet: 0.24, pan: -pan,
+      });
+    }
+  }
+
+  function sampleUnitsEnvelope(units, elapsedSec) {
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
+      if (elapsedSec >= u.start && elapsedSec <= u.start + u.dur) {
+        const phase = (elapsedSec - u.start) / Math.max(0.01, u.dur);
+        const shape = Math.sin(clamp(phase, 0, 1) * Math.PI);
+        return clamp(shape * u.peak, 0, 1);
+      }
+    }
+    return 0;
+  }
+
+  function sampleVoiceAnalyserMouth() {
+    if (!voiceAnalyser || !voiceData) return 0;
+    voiceAnalyser.getFloatTimeDomainData(voiceData);
+    let sumSq = 0;
+    for (let i = 0; i < voiceData.length; i++) {
+      sumSq += voiceData[i] * voiceData[i];
+    }
+    const r = Math.sqrt(sumSq / voiceData.length);
+    return clamp((r - 0.006) * 8.5, 0, 1);
+  }
+
+  function sampleManifestEnvelope(envArr, elapsedSec, fps = 12) {
+    if (!Array.isArray(envArr) || envArr.length === 0) return -1;
+    const pos = Math.max(0, elapsedSec * fps);
+    const i0 = Math.floor(pos);
+    if (i0 >= envArr.length) return 0;
+    const i1 = Math.min(envArr.length - 1, i0 + 1);
+    const frac = pos - i0;
+    const v0 = Number(envArr[i0]) || 0;
+    const v1 = Number(envArr[i1]) || 0;
+    return clamp(v0 + (v1 - v0) * frac, 0, 1);
+  }
+
+  function clearVoiceTracking() {
+    if (activeMouthTimer) {
+      clearInterval(activeMouthTimer);
+      activeMouthTimer = null;
+    }
+    if (activeVoiceTimers.length > 0) {
+      for (const t of activeVoiceTimers) clearTimeout(t);
+      activeVoiceTimers = [];
+    }
+    if (activeVoiceSynthNodes.length > 0) {
+      const nodes = activeVoiceSynthNodes;
+      activeVoiceSynthNodes = [];
+      const now = ctx ? Math.max(0, Number(ctx.currentTime) || 0) : 0;
+      for (let i = 0; i < nodes.length; i++) {
+        const item = nodes[i];
+        if (!item) continue;
+        const { source, gain, filter, routed } = item;
+        if (source) {
+          try { source.onended = null; } catch (_) {}
+        }
+        if (ctx && gain && gain.gain) {
+          try {
+            gain.gain.cancelScheduledValues(now);
+            gain.gain.setValueAtTime(0.00001, now);
+          } catch (_) {}
+        }
+        if (source) {
+          try { source.stop(now); } catch (_) {
+            try { source.stop(); } catch (__) {}
+          }
+          try { source.disconnect(); } catch (_) {}
+        }
+        if (filter) {
+          try { filter.disconnect(); } catch (_) {}
+        }
+        if (gain) {
+          try { gain.disconnect(); } catch (_) {}
+        }
+        if (routed && typeof routed === 'object') {
+          try { if (routed.tail) routed.tail.disconnect(); } catch (_) {}
+          try { if (routed.sendGain) routed.sendGain.disconnect(); } catch (_) {}
+        }
+      }
+    }
+    if (activeVoiceSynthBus) {
+      const sBus = activeVoiceSynthBus;
+      activeVoiceSynthBus = null;
+      if (ctx && sBus.gain) {
+        const now = Math.max(0, Number(ctx.currentTime) || 0);
+        try {
+          sBus.gain.cancelScheduledValues(now);
+          sBus.gain.setValueAtTime(0, now);
+        } catch (_) {}
+      }
+      try { sBus.disconnect(); } catch (_) {}
+      try { if (sBus._wetTarget) sBus._wetTarget.disconnect(); } catch (_) {}
+    }
+    if (activeVoiceSource) {
+      const src = activeVoiceSource;
+      const g = activeVoiceGain;
+      activeVoiceSource = null;
+      activeVoiceGain = null;
+      try {
+        src.onended = null;
+        if (ctx && g && g.gain) {
+          const now = Math.max(0, Number(ctx.currentTime) || 0);
+          g.gain.cancelScheduledValues(now);
+          g.gain.setTargetAtTime(0.0001, now, 0.008);
+          src.stop(now + 0.02);
+        } else {
+          src.stop();
+        }
+      } catch (_) {
+        try { src.disconnect(); } catch (__) {}
+        try { if (g) g.disconnect(); } catch (__) {}
+      }
+    }
+  }
+
+  function stopVoice() {
+    voiceEpoch += 1;
+    clearVoiceTracking();
+    voiceMouthOpen = 0;
+    if (typeof activeOnMouth === 'function') {
+      const cb = activeOnMouth;
+      activeOnMouth = null;
+      try { cb(0); } catch (_) {}
+    } else {
+      activeOnMouth = null;
+    }
+    activeVoice.playing = false;
+    setVoiceDuck(false, true);
+  }
+
+  function getVoiceMouthOpen() {
+    return clamp(voiceMouthOpen, 0, 1);
+  }
+
+  function getVoiceState() {
+    return {
+      playing: Boolean(activeVoice.playing),
+      cueKey: activeVoice.cueKey || '',
+      speakerId: activeVoice.speakerId || '',
+      mouthOpen: clamp(voiceMouthOpen, 0, 1),
+      externalReady: Boolean(voiceExternalAvailable && voiceManifest),
+      lastSourceKind: lastVoiceSourceKind,
+      activeSynthNodes: activeVoiceSynthNodes.length,
+    };
+  }
+
+  function finishVoiceSession(token, onEnd, immediateUnduck = false) {
+    if (token !== voiceEpoch) return;
+    clearVoiceTracking();
+    voiceMouthOpen = 0;
+    const mouthCb = activeOnMouth;
+    activeOnMouth = null;
+    activeVoice.playing = false;
+    if (typeof mouthCb === 'function') {
+      try { mouthCb(0); } catch (_) {}
+    }
+    setVoiceDuck(!immediateUnduck ? false : false, immediateUnduck);
+    if (typeof onEnd === 'function') {
+      try { onEnd(); } catch (_) {}
+    }
+  }
+
+  function playVoiceCue(cueKey, {
+    speakerId = '',
+    archetype = 'boy',
+    text = '',
+    lang = 'zh-CN',
+    onMouth,
+    onEnd,
+  } = {}) {
+    stopVoice();
+    const token = ++voiceEpoch;
+    const normLang = normalizeVoiceLang(lang);
+    const normArch = normalizeArchetype(archetype, speakerId);
+    const keyStr = String(cueKey || '').trim();
+
+    activeVoice = {
+      playing: true,
+      cueKey: keyStr,
+      speakerId: String(speakerId || ''),
+      archetype: normArch,
+    };
+    activeOnMouth = typeof onMouth === 'function' ? onMouth : null;
+
+    const { units, totalDur } = buildSpeechUnits(text, keyStr, normArch);
+
+    // 1. Muted mode: silent 12Hz+ lip-sync envelope driven by text length, then onEnd
+    if (muted) {
+      lastVoiceSourceKind = 'muted';
+      const startWallMs = nowMs();
+      if (typeof setInterval === 'function') {
+        activeMouthTimer = setInterval(() => {
+          if (token !== voiceEpoch) return;
+          const elapsed = (nowMs() - startWallMs) / 1000;
+          if (elapsed >= totalDur) {
+            finishVoiceSession(token, onEnd, true);
+            return;
+          }
+          const open01 = sampleUnitsEnvelope(units, elapsed);
+          voiceMouthOpen = open01;
+          if (activeOnMouth) {
+            try { activeOnMouth(open01); } catch (_) {}
+          }
+        }, 42);
+        if (typeof onEnd !== 'function' && activeMouthTimer && typeof activeMouthTimer.unref === 'function') activeMouthTimer.unref();
+      }
+      const endTimer = setTimeout(() => finishVoiceSession(token, onEnd, true), Math.ceil(totalDur * 1000) + 30);
+      if (typeof onEnd !== 'function' && endTimer && typeof endTimer.unref === 'function') endTimer.unref();
+      activeVoiceTimers.push(endTimer);
+      return getVoiceState();
+    }
+
+    init();
+    resumeCtx();
+
+    // Opportunistically warm manifest + chapter sprite for upcoming cues when online & non-English
+    const inferredCh = inferChapterFromCueKey(keyStr);
+    if (normLang !== 'en' && canUseNetworkVoice()) {
+      if (!voiceManifest) {
+        ensureVoiceManifest().then((m) => {
+          if (m && inferredCh) preloadChapterVoice(inferredCh, normLang);
+        });
+      } else if (inferredCh) {
+        preloadChapterVoice(inferredCh, normLang);
+      }
+    }
+
+    // 2. Check if real Audio Sprite cue & decoded AudioBuffer are ready
+    let cueRecord = null;
+    let spriteBuffer = null;
+    if (normLang !== 'en' && voiceManifest && keyStr && ctx && voiceBus) {
+      const table = voiceManifest.cues || voiceManifest.lines;
+      const cand = table && table[keyStr];
+      if (cand && typeof cand === 'object') {
+        const chForCue = normalizeChapterKey(cand.chapterId || cand.chapter || inferredCh);
+        const relFile = cand.file || findChapterSpriteFile(voiceManifest, chForCue, normLang);
+        const spriteUrl = resolveVoiceSpriteUrl(relFile, voiceManifestUrl);
+        if (spriteUrl && voiceSpriteBuffers.has(spriteUrl)) {
+          cueRecord = cand;
+          spriteBuffer = voiceSpriteBuffers.get(spriteUrl);
+        } else if (spriteUrl) {
+          fetchAndDecodeVoiceSprite(spriteUrl);
+        }
+      }
+    }
+
+    if (cueRecord && spriteBuffer && ctx && voiceBus) {
+      lastVoiceSourceKind = 'sprite';
+      const rawStart = cueRecord.startMs !== undefined
+        ? Number(cueRecord.startMs) / 1000
+        : Number(cueRecord.start || 0);
+      const rawDur = cueRecord.durationMs !== undefined
+        ? Number(cueRecord.durationMs) / 1000
+        : Number(cueRecord.dur || cueRecord.duration || 0);
+      const startSec = clamp(rawStart, 0, Math.max(0, spriteBuffer.duration - 0.03));
+      const maxAvail = Math.max(0.05, spriteBuffer.duration - startSec);
+      const durSec = clamp(rawDur > 0 ? rawDur : maxAvail, 0.05, maxAvail);
+
+      const now = Math.max(0, Number(ctx.currentTime) || 0);
+      const src = ctx.createBufferSource();
+      src.buffer = spriteBuffer;
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(1.0, now + Math.min(0.014, durSec * 0.25));
+      if (durSec > 0.08) {
+        g.gain.setValueAtTime(1.0, now + durSec - 0.036);
+        g.gain.linearRampToValueAtTime(0.0001, now + durSec);
+      }
+
+      src.connect(g);
+      g.connect(voiceBus);
+
+      // Fog phantom eerie echo boost when applicable
+      if (voiceWetSend) {
+        const isEcho = /phantom|siren/.test(String(speakerId || ''));
+        voiceWetSend.gain.setTargetAtTime(isEcho ? 0.46 : 0.08, now, 0.02);
+      }
+
+      activeVoiceSource = src;
+      activeVoiceGain = g;
+      setVoiceDuck(true);
+
+      const startedCtxTime = now;
+      const startedWallMs = nowMs();
+      const envArr = Array.isArray(cueRecord.env) ? cueRecord.env : null;
+      const rawEnvRate = Number(cueRecord.envFps || cueRecord.envHz || (voiceManifest && (voiceManifest.envFps || voiceManifest.envHz)));
+      const envFps = rawEnvRate > 0 ? rawEnvRate : 12;
+
+      src.onended = () => {
+        try { g.disconnect(); } catch (_) {}
+        finishVoiceSession(token, onEnd, false);
+      };
+
+      src.start(now, startSec, durSec);
+
+      const initialOpen = sampleManifestEnvelope(envArr, 0, envFps);
+      if (initialOpen >= 0) {
+        voiceMouthOpen = initialOpen;
+        if (activeOnMouth) {
+          try { activeOnMouth(initialOpen); } catch (_) {}
+        }
+      }
+
+      if (typeof setInterval === 'function') {
+        activeMouthTimer = setInterval(() => {
+          if (token !== voiceEpoch || !ctx) return;
+          const ctxDelta = Math.max(0, (Number(ctx.currentTime) || 0) - startedCtxTime);
+          const wallDelta = Math.max(0, (nowMs() - startedWallMs) / 1000);
+          const elapsed = (ctx.state === 'running' && ctxDelta > 0.01) ? ctxDelta : wallDelta;
+          if (elapsed >= durSec + 0.04) {
+            finishVoiceSession(token, onEnd, false);
+            return;
+          }
+          let open01 = sampleManifestEnvelope(envArr, elapsed, envFps);
+          if (open01 < 0) {
+            open01 = sampleVoiceAnalyserMouth();
+          }
+          voiceMouthOpen = open01;
+          if (activeOnMouth) {
+            try { activeOnMouth(open01); } catch (_) {}
+          }
+        }, 42);
+        if (typeof onEnd !== 'function' && activeMouthTimer && typeof activeMouthTimer.unref === 'function') activeMouthTimer.unref();
+      }
+
+      const guardTimer = setTimeout(() => finishVoiceSession(token, onEnd, false), Math.ceil(durSec * 1000) + 180);
+      if (typeof onEnd !== 'function' && guardTimer && typeof guardTimer.unref === 'function') guardTimer.unref();
+      activeVoiceTimers.push(guardTimer);
+      return getVoiceState();
+    }
+
+    // 3. Fallback: 7 expressive Web Audio voice-print synth archetypes (offline / English / uncached)
+    lastVoiceSourceKind = 'synth';
+    const seedBase = hashSeed(keyStr + ':' + speakerId + ':' + text);
+    if (ctx && voiceBus) {
+      if (voiceWetSend) {
+        const now = Math.max(0, Number(ctx.currentTime) || 0);
+        voiceWetSend.gain.setTargetAtTime(normArch === 'elf' ? 0.24 : 0.08, now, 0.02);
+      }
+      const synthBus = ctx.createGain();
+      synthBus.gain.value = 1.0;
+      synthBus.connect(voiceBus);
+      if (wetSend) {
+        const synthWet = ctx.createGain();
+        synthWet.gain.value = 1.0;
+        synthWet.connect(wetSend);
+        synthBus._wetTarget = synthWet;
+      }
+      activeVoiceSynthBus = synthBus;
+      setVoiceDuck(true);
+      for (let i = 0; i < units.length; i++) {
+        scheduleArchetypeSyllable(normArch, units[i], i, units.length, seedBase, synthBus);
+      }
+    }
+
+    const startWallMs = nowMs();
+    const startCtxSec = ctx ? (Number(ctx.currentTime) || 0) : null;
+    if (typeof setInterval === 'function') {
+      activeMouthTimer = setInterval(() => {
+        if (token !== voiceEpoch) return;
+        const ctxDelta = (ctx && startCtxSec !== null)
+          ? Math.max(0, (Number(ctx.currentTime) || 0) - startCtxSec)
+          : 0;
+        const wallDelta = Math.max(0, (nowMs() - startWallMs) / 1000);
+        const elapsed = (ctx && ctx.state === 'running' && ctxDelta > 0.01)
+          ? ctxDelta
+          : wallDelta;
+        if (elapsed >= totalDur) {
+          finishVoiceSession(token, onEnd, false);
+          return;
+        }
+        const unitOpen = sampleUnitsEnvelope(units, elapsed);
+        const liveOpen = (ctx && ctx.state === 'running') ? sampleVoiceAnalyserMouth() : 0;
+        const open01 = clamp(Math.max(unitOpen, liveOpen * 0.85), 0, 1);
+        voiceMouthOpen = open01;
+        if (activeOnMouth) {
+          try { activeOnMouth(open01); } catch (_) {}
+        }
+      }, 42);
+      if (typeof onEnd !== 'function' && activeMouthTimer && typeof activeMouthTimer.unref === 'function') activeMouthTimer.unref();
+    }
+
+    const doneTimer = setTimeout(() => finishVoiceSession(token, onEnd, false), Math.ceil(totalDur * 1000) + 60);
+    if (typeof onEnd !== 'function' && doneTimer && typeof doneTimer.unref === 'function') doneTimer.unref();
+    activeVoiceTimers.push(doneTimer);
+    return getVoiceState();
   }
 
   function bindAutoUnlock(targetWindow = typeof window !== 'undefined' ? window : null) {
@@ -2234,6 +3156,11 @@ export function createAudio() {
     setCinemaShot,
     setMood,
     rms,
+    preloadChapterVoice,
+    playVoiceCue,
+    stopVoice,
+    getVoiceMouthOpen,
+    getVoiceState,
     state() {
       return {
         state: ctx ? ctx.state : 'none',

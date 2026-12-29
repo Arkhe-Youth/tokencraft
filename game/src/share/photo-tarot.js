@@ -1,5 +1,5 @@
 // TokenCraft · Cinema Wallpaper Photo Mode & 1200x1600 Tarot Collector Card Studio
-// Pure offline Canvas 2D + same-frame WebGL capture, zero external requests, zero preserveDrawingBuffer overhead.
+// Offline Canvas 2D composition and on-demand WebGL capture.
 
 const ASPECT_OPTIONS = [
   { id: '16:9', ratio: 16 / 9, w: 1920, h: 1080, zh: '16:9 横屏', en: '16:9 Wide', badgeZh: '16:9 桌面/B站横屏', badgeEn: '16:9 Desktop Wide' },
@@ -1534,14 +1534,9 @@ export function createPhotoAndTarotStudio(options = {}) {
     return null;
   };
 
-  const forceSyncWebGLFrame = () => {
-    try {
-      if (typeof getRenderFrame === 'function') {
-        getRenderFrame();
-      } else if (typeof renderPipeline?.render === 'function') {
-        renderPipeline.render(0, { capture: true });
-      }
-    } catch (_) {}
+  const renderLiveFrame = () => {
+    if (typeof getRenderFrame === 'function') getRenderFrame();
+    else renderPipeline?.render?.(0);
   };
 
   const syncFilterToEngine = (filterId) => {
@@ -1563,6 +1558,37 @@ export function createPhotoAndTarotStudio(options = {}) {
       dioramaManager?.setLabelsVisible?.(visible);
     } catch (_) {}
   };
+
+  function captureSceneFrame() {
+    const capture = document.createElement('canvas');
+    const hideLabels = !photoOpen;
+    let redrawLive = false;
+    try {
+      if (hideLabels) syncLabelsVisible(false);
+      if (renderPipeline?.captureFrame?.(capture)) return capture;
+
+      const live = readSourceCanvas();
+      if (!live || live.width < 4 || live.height < 4) return null;
+      capture.width = live.width;
+      capture.height = live.height;
+      const ctx = capture.getContext('2d');
+      if (!ctx) return null;
+      // The direct renderer can copy and restore within the same browser task.
+      redrawLive = hideLabels;
+      renderLiveFrame();
+      ctx.drawImage(live, 0, 0);
+      return capture;
+    } catch (_) {
+      return null;
+    } finally {
+      if (hideLabels) syncLabelsVisible(true);
+      if (redrawLive) {
+        try {
+          renderLiveFrame();
+        } catch (_) {}
+      }
+    }
+  }
 
   const notifyVisibility = (isOpen) => {
     try {
@@ -1694,13 +1720,7 @@ export function createPhotoAndTarotStudio(options = {}) {
     outCanvas.height = aspect.h;
     const ctx = outCanvas.getContext('2d');
 
-    syncLabelsVisible(false);
-    try {
-      forceSyncWebGLFrame();
-      drawSourceCanvasCropped(ctx, readSourceCanvas(), 0, 0, aspect.w, aspect.h, filterId, false);
-    } finally {
-      syncLabelsVisible(!photoOpen);
-    }
+    drawSourceCanvasCropped(ctx, captureSceneFrame(), 0, 0, aspect.w, aspect.h, filterId, false);
     applyCanvasFilmGrading(ctx, aspect.w, aspect.h, filterId);
     drawWallpaperFrameAndSeal(ctx, aspect.w, aspect.h, {
       destKey: customOpts.destKey || snap.destKey || 'island-1',
@@ -1712,7 +1732,7 @@ export function createPhotoAndTarotStudio(options = {}) {
   }
 
   function triggerFlashEffect() {
-    if (!flashEl) return;
+    if (!flashEl || globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     flashEl.classList.add('is-flashing');
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
@@ -1759,14 +1779,7 @@ export function createPhotoAndTarotStudio(options = {}) {
     lastTarotSpec = resolved;
 
     const canvas = document.createElement('canvas');
-    syncLabelsVisible(false);
-    try {
-      forceSyncWebGLFrame();
-      const srcCanvas = readSourceCanvas();
-      paintTarotCard1200x1600(canvas, resolved, srcCanvas, lang);
-    } finally {
-      syncLabelsVisible(!photoOpen);
-    }
+    paintTarotCard1200x1600(canvas, resolved, captureSceneFrame(), lang);
     lastTarotDataUrl = canvas.toDataURL('image/png');
     return lastTarotDataUrl;
   }

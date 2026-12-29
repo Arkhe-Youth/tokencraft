@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,12 +7,15 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const cliArgs = process.argv.slice(2);
 let buildPages = false;
+let copyAssets = false;
 let customOutArg = null;
 let rootArg = null;
 for (let i = 0; i < cliArgs.length; i++) {
   const arg = cliArgs[i];
   if (arg === '--pages') {
     buildPages = true;
+  } else if (arg === '--copy-assets') {
+    copyAssets = true;
   } else if (arg === '--out' && cliArgs[i + 1]) {
     customOutArg = cliArgs[++i];
   } else if (arg.startsWith('--out=')) {
@@ -199,6 +202,15 @@ function runHygieneCheck(html, outFile, { allowPagesMeta = false } = {}) {
   }
 }
 
+function syncAssetsDirectory(srcDir, destDir) {
+  const resolvedSrc = path.resolve(srcDir);
+  const resolvedDest = path.resolve(destDir);
+  if (!existsSync(resolvedSrc) || resolvedSrc === resolvedDest) return false;
+  mkdirSync(resolvedDest, { recursive: true });
+  cpSync(resolvedSrc, resolvedDest, { recursive: true, force: true });
+  return true;
+}
+
 const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'tokencraft-build-'));
 try {
   const bundle = path.join(tmpDir, 'bundle.js');
@@ -207,13 +219,19 @@ try {
     ...prefixArgs,
     path.join(root, 'game/src/app.js'),
     '--bundle', '--format=iife', '--minify', '--target=es2020',
+    '--alias:three=' + path.join(root, 'game/vendor/three/three.module.js'),
     '--legal-comments=none', '--outfile=' + bundle,
   ], { stdio: 'inherit' });
   if (res.status !== 0) process.exit(res.status ?? 1);
 
   const js = readFileSync(bundle, 'utf8').replace(/<\/script/gi, '<\\/script');
   const cssParts = [readFileSync(path.join(root, 'game/src/styles.css'), 'utf8')];
-  for (const optCssRel of ['game/src/cards/card-styles.css', 'game/src/share/share-styles.css', 'game/src/npc/npc-styles.css']) {
+  for (const optCssRel of [
+    'game/src/cards/card-styles.css',
+    'game/src/share/share-styles.css',
+    'game/src/npc/npc-styles.css',
+    'game/src/campaign/campaign-styles.css',
+  ]) {
     const optCssPath = path.join(root, optCssRel);
     if (existsSync(optCssPath)) {
       cssParts.push(readFileSync(optCssPath, 'utf8'));
@@ -236,6 +254,17 @@ try {
     (Buffer.byteLength(js) / 1024).toFixed(1) + ' KiB) [hygiene PASS]'
   );
 
+  const srcAssetsDir = path.join(root, 'game/assets');
+  if (copyAssets) {
+    const customAssetsOut = path.join(path.dirname(out), 'assets');
+    if (syncAssetsDirectory(srcAssetsDir, customAssetsOut)) {
+      const displayAssets = customAssetsOut.startsWith(root + path.sep)
+        ? path.relative(root, customAssetsOut)
+        : customAssetsOut;
+      console.log('synced assets -> ' + displayAssets);
+    }
+  }
+
   if (buildPages) {
     const docsDir = path.join(root, 'docs');
     mkdirSync(docsDir, { recursive: true });
@@ -243,9 +272,12 @@ try {
     const pagesHtml = injectPagesMeta(html);
     runHygieneCheck(pagesHtml, pagesOut, { allowPagesMeta: true });
     writeFileSync(pagesOut, pagesHtml);
+    const docsAssetsDir = path.join(docsDir, 'assets');
+    const syncedPagesAssets = syncAssetsDirectory(srcAssetsDir, docsAssetsDir);
     console.log(
       'built ' + path.relative(root, pagesOut) + ': ' +
-      (Buffer.byteLength(pagesHtml) / 1024).toFixed(1) + ' KiB [pages SEO/GEO + hygiene PASS]'
+      (Buffer.byteLength(pagesHtml) / 1024).toFixed(1) + ' KiB [pages SEO/GEO + hygiene PASS' +
+      (syncedPagesAssets ? ' + docs/assets synced' : '') + ']'
     );
   }
 } finally {

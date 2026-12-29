@@ -277,7 +277,7 @@ export function createWorld(scene, renderer) {
   function updateVillageDetail(camera) {
     if (!groundRealmGroup.visible) return;
     camera.updateMatrixWorld();
-    let budget = 46200 - island1Glb.island1Stats.plazaKeeperNpc.tris;
+    let budget = 115000 - island1Glb.island1Stats.plazaKeeperNpc.tris;
     if (ringsGroup.visible) {
       for (const ring of ringObjs) {
         budget -= island1Glb.island1Stats.skyChoiceRing.tris;
@@ -294,7 +294,11 @@ export function createWorld(scene, renderer) {
       asset.target = 2;
       budget -= cost[2];
     }
-    village.sort((a, b) => a.score - b.score);
+    village.sort((a, b) => {
+      const rankA = a.score * (a.level === 0 ? 0.88 : a.level === 1 ? 0.93 : 1.0);
+      const rankB = b.score * (b.level === 0 ? 0.88 : b.level === 1 ? 0.93 : 1.0);
+      return rankA - rankB;
+    });
     for (const asset of village) {
       const { cost, score, level } = asset;
       const best = score < (level === 0 ? 20 : 18) ? 0 : score < (level <= 1 ? 55 : 51) ? 1 : 2;
@@ -628,7 +632,7 @@ export function createWorld(scene, renderer) {
   sunLight.shadow.camera.updateProjectionMatrix();
   sunLight.shadow.bias = -0.00015;
   sunLight.shadow.normalBias = 0.036;
-  sunLight.shadow.radius = 2.4;
+  sunLight.shadow.radius = 1.15;
   sunLight.shadow.intensity = 0.92;
   scene.add(sunLight, sunLight.target);
   const rimLight = new THREE.DirectionalLight(0xffcf7e, 1.22);
@@ -636,6 +640,7 @@ export function createWorld(scene, renderer) {
   scene.add(rimLight);
   const sunlight = sunLight.position.clone().normalize();
   const dappleStrength = { value: 0.52 };
+  if (renderer) scene.userData.tcRenderer = renderer;
   scene.userData.tcLighting = {
     sun: sunLight, rays: skyMat.uniforms.uRays, rayDirection: skySunDir,
   };
@@ -792,6 +797,7 @@ export function createWorld(scene, renderer) {
 
   const lakeMat = new THREE.ShaderMaterial({
     transparent: false, depthWrite: true, depthTest: true, toneMapped: true, fog: true,
+    extensions: { derivatives: true },
     uniforms: Object.assign(THREE.UniformsUtils.clone(THREE.UniformsLib.fog), {
       uLakeTime: lakeTime,
       uMirrorTex: mirrorTexUniform,
@@ -841,6 +847,7 @@ export function createWorld(scene, renderer) {
       }
 
       void main() {
+        if (vWaterDepth <= 0.003) discard;
         vec2 p = vWorldPos.xz;
         float t = uLakeTime;
         float e = 0.10;
@@ -872,7 +879,9 @@ export function createWorld(scene, renderer) {
         vec3 L = normalize(uSunDir);
         vec3 H = normalize(L + V);
         float spec = pow(max(dot(N, H), 0.0), 140.0) * (1.55 - 0.85 * uNight);
-        float sparkle = smoothstep(0.76, 0.98, sin(p.x * 8.5 + t * 2.7) * cos(p.y * 9.2 - t * 2.3));
+        vec2 fw = fwidth(p * vec2(8.5, 9.2));
+        float sparkleVis = 1.0 - smoothstep(0.45, 1.35, max(fw.x, fw.y));
+        float sparkle = smoothstep(0.76, 0.98, sin(p.x * 8.5 + t * 2.7) * cos(p.y * 9.2 - t * 2.3)) * sparkleVis;
         col += vec3(1.35, 1.18, 0.88) * (spec + sparkle * pow(max(dot(N, H), 0.0), 34.0) * 0.28) * (1.0 - 0.45 * uNight);
 
         float shoreFoam = (1.0 - smoothstep(0.02, 0.85, vWaterDepth)) * (0.55 + 0.45 * sin(vWaterDepth * 14.0 - t * 2.4));
@@ -1422,7 +1431,8 @@ export function createWorld(scene, renderer) {
     const g = new THREE.Group();
     g.name = 'word-castle-' + def.id;
     const baseYaw = Math.atan2(-def.pos[0], 10 - def.pos[1]) * 0.46;
-    g.position.set(def.pos[0], 0, def.pos[1]);
+    const baseGroundY = terrainH(def.pos[0], def.pos[1]);
+    g.position.set(def.pos[0], baseGroundY, def.pos[1]);
     g.rotation.y = baseYaw;
     const { root, bodyMat, roofMat } = buildIsland1AssetGroup(cottageModelKeys[idx % 3], { roofColor: def.roof });
     bodyMat.emissive.setHex(def.color);
@@ -1434,6 +1444,7 @@ export function createWorld(scene, renderer) {
     g.add(chimneySmoke);
     const flagX = 1.22, flagY = 4.35, flagZ = 0.82;
     const pennantMat = toonMaterial({ color: def.roof, emissive: def.accent, emissiveIntensity: 0.24, side: THREE.DoubleSide });
+    pennantMat.userData.tcSkipGeometry = true;
     pennantMat.onBeforeCompile = shader => {
       shader.uniforms.uClothTime = clothTime;
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uClothTime;')
@@ -1473,12 +1484,16 @@ export function createWorld(scene, renderer) {
     sign.material.fog = false;
     sign.material.depthTest = false;
     sign.renderOrder = 18;
+    sign.userData.baseOpacity = 1;
+    sign.userData.activeVisible = true;
     g.add(sign);
 
     // The numbered badge sits above the door, below the roof banner.
     const badge = makeBadgeSprite(String(def.num), { scale: 0.56 });
     badge.position.set(0, 2.52, 1.48);
     badge.renderOrder = 2;
+    badge.userData.baseOpacity = 1;
+    badge.userData.activeVisible = true;
     g.add(badge);
     // 香味光晕
     const halo = makeGlowSprite(def.accent, 5.4, 0);
@@ -1487,8 +1502,9 @@ export function createWorld(scene, renderer) {
     const clueGlow = new THREE.Mesh(clueGlowGeo, new THREE.MeshBasicMaterial({
       map: glowTexture(), color: def.accent, transparent: true, opacity: 0,
       blending: THREE.AdditiveBlending, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6,
     }));
-    clueGlow.position.y = 0.045;
+    clueGlow.position.y = 0.065;
     clueGlow.visible = false;
     g.add(clueGlow);
     // 香味火苗 3 枚（贴合前檐上方 y=4.96m，位于屋顶大字牌正下方不遮字）
@@ -1501,11 +1517,14 @@ export function createWorld(scene, renderer) {
       pips.push(pip);
     }
     const shadow = makeContactShadow(4.4, 0.54);
-    shadow.position.y = 0.035;
+    shadow.position.y = 0.045;
+    shadow.material.polygonOffset = true;
+    shadow.material.polygonOffsetFactor = -3;
+    shadow.material.polygonOffsetUnits = -6;
     g.add(shadow);
     island1Props.add(g);
     tokens.set(def.id, {
-      def, group: g, baseYaw, bodyMat, roofMat, accentMat, orbMat, orbGlow, sign, badge, halo, clueGlow, pips,
+      def, group: g, baseYaw, baseGroundY, bodyMat, roofMat, accentMat, orbMat, orbGlow, sign, badge, halo, clueGlow, pips,
       chimneySmoke, chimneyX, chimneyY, chimneyZ, eaten: false, deflate: 0, activePips: 0, basePips: 0, clueLevel: 0, clueTarget: 0,
       beamBoost: 0, focusScale: 1.0, phase: idx * 1.37, groundFade: 1,
     });
@@ -1665,6 +1684,8 @@ export function createWorld(scene, renderer) {
   boilerSign.material.fog = false;
   boilerSign.material.depthTest = false;
   boilerSign.renderOrder = 16;
+  boilerSign.userData.baseOpacity = 1;
+  boilerSign.userData.activeVisible = true;
   boiler.add(boilerSign);
   const boilerShadow = makeContactShadow(4.2, 0.38);
   boilerShadow.position.y = 0.06;
@@ -1814,7 +1835,12 @@ export function createWorld(scene, renderer) {
   });
   groundRealmGroup.add(pebbles);
 
-  const gravelMat = toonMaterial({ map: makeStuccoTex(0xc69d67, 0x967149) });
+  const gravelMat = toonMaterial({
+    map: makeStuccoTex(0xc69d67, 0x967149),
+    polygonOffset: true,
+    polygonOffsetFactor: -3,
+    polygonOffsetUnits: -6,
+  });
   pathDefs.forEach(({ tx, tz, idx, start, endPad, main }) => {
     const len = Math.hypot(tx, tz);
     const ux = tx / len, uz = tz / len, px = -uz, pz = ux;
@@ -2641,11 +2667,12 @@ export function createWorld(scene, renderer) {
     }
 
     // Ripples animate every frame. Reuse the last world-space projection for
-    // at most 1/30 s on a steady camera. Cuts and still captures always redraw.
+    // at most 1/30 s only when the camera pose is genuinely stationary; redraw
+    // every frame during any camera pan/orbit so reflections never stutter at 30Hz.
     mirrorAge += dt;
     if (mirrorActive.value && dt > 0 && mirrorAge < 1 / 30 - 0.0002
-        && mirrorEye.distanceToSquared(camera.position) < 0.01
-        && Math.abs(mirrorLook.dot(camera.quaternion)) > 0.99999
+        && mirrorEye.distanceToSquared(camera.position) < 1e-7
+        && Math.abs(mirrorLook.dot(camera.quaternion)) > 0.9999999
         && mirrorLens.equals(camera.projectionMatrix)) return;
     mirrorAge = 0;
     mirrorEye.copy(camera.position);
@@ -2864,8 +2891,9 @@ export function createWorld(scene, renderer) {
   const mixTmp = new THREE.Color();
   const targetSunDir = new THREE.Vector3(-0.38, 0.36, -0.85).normalize();
   const targetSunPos = new THREE.Vector3(-46, 62, 38);
+  const sunOffset = new THREE.Vector3();
   let themeAur = 0, themeId = 'ch1', lastChapterArg = { id: 'ch1' }, themeT;
-  let stormFlashTimer = 1.1, stormFlashValue = 0;
+  let stormFlashTimer = 2.4, stormFlashValue = 0, stormEventAge = 99, stormEventActive = false, stormPeakAmp = 0.22;
 
   function buildTargetFromPreset(pre, customTheme = null, keyTag = 'ch1') {
     const sky = pre.sky.map(v => srgbVec(v, new THREE.Vector3()));
@@ -2935,9 +2963,13 @@ export function createWorld(scene, renderer) {
         spawnShootingStar(0.32);
         meteorState.progress = 0.46;
       } else if (normalized === 'storm') {
-        stormFlashValue = 0.72;
-        stormFlashTimer = 1.8;
+        stormEventActive = true;
+        stormEventAge = 0;
+        stormPeakAmp = 0.24;
+        stormFlashValue = 0.22;
+        stormFlashTimer = 4.2;
       } else {
+        stormEventActive = false;
         stormFlashValue = 0;
         skyMat.uniforms.uStormFlash.value = 0;
       }
@@ -2959,11 +2991,20 @@ export function createWorld(scene, renderer) {
     skyMat.uniforms.uSunDisc.value += (themeT.sunDisc - skyMat.uniforms.uSunDisc.value) * k;
     skyMat.uniforms.uRays.value += (themeT.rays - skyMat.uniforms.uRays.value) * k;
     skyMat.uniforms.uNight.value += (themeT.stars - skyMat.uniforms.uNight.value) * k;
-    skySunDir.lerp(targetSunDir, k).normalize();
-    // The shadow camera follows the view. Interpolate the sun relative to its target.
-    sunLight.position.sub(sunLight.target.position).lerp(targetSunPos, k);
-    sunlight.copy(sunLight.position).normalize();
-    sunLight.position.add(sunLight.target.position);
+    if (skySunDir.distanceToSquared(targetSunDir) < 1e-6) {
+      skySunDir.copy(targetSunDir);
+    } else {
+      skySunDir.lerp(targetSunDir, k).normalize();
+    }
+    // The shadow camera follows the view. Interpolate the sun relative to its target, snapping once converged.
+    sunOffset.copy(sunLight.position).sub(sunLight.target.position);
+    if (sunOffset.distanceToSquared(targetSunPos) < 1e-6) {
+      sunOffset.copy(targetSunPos);
+    } else {
+      sunOffset.lerp(targetSunPos, k);
+    }
+    sunlight.copy(sunOffset).normalize();
+    sunLight.position.copy(sunOffset).add(sunLight.target.position);
     scene.fog?.color.lerp(mixTmp.set(themeT.fog), k);
     const fogDensity = themeT.density * (groundRealmGroup.visible ? 1 : 1.45);
     if (scene.fog?.isFogExp2) scene.fog.density += (fogDensity - scene.fog.density) * k;
@@ -2980,10 +3021,10 @@ export function createWorld(scene, renderer) {
     hemi.color.lerp(mixTmp.set(themeT.hemi), k);
     hemi.groundColor.lerp(mixTmp.set(themeT.bounce), k);
     sunLight.color.lerp(mixTmp.set(themeT.light), k);
-    sunLight.intensity += (themeT.sunIntensity + stormFlashValue * 2.1 - sunLight.intensity) * k;
-    hemi.intensity += (themeT.hemiIntensity + stormFlashValue * 0.55 - hemi.intensity) * k;
+    sunLight.intensity += (themeT.sunIntensity + stormFlashValue * 0.55 - sunLight.intensity) * k;
+    hemi.intensity += (themeT.hemiIntensity + stormFlashValue * 0.22 - hemi.intensity) * k;
     rimLight.color.lerp(mixTmp.set(themeT.rim), k);
-    rimLight.intensity += (themeT.rimIntensity + stormFlashValue * 1.4 - rimLight.intensity) * k;
+    rimLight.intensity += (themeT.rimIntensity + stormFlashValue * 0.42 - rimLight.intensity) * k;
     ridgeMats.forEach((m, i) => m.color.lerp(mixTmp.set(themeT.hills[i] ?? 0xffffff), k));
     const starAlpha = stars.material.uniforms.uOpacity;
     starAlpha.value += (themeT.stars - starAlpha.value) * k;
@@ -3244,6 +3285,8 @@ export function createWorld(scene, renderer) {
   maskBadge.renderOrder = 16;
   maskBadge.position.set(24.6, 7.35, -11.0);
   maskBadge.visible = false;
+  maskBadge.userData.baseOpacity = 0;
+  maskBadge.userData.activeVisible = false;
   island1Props.add(maskBadge);
   let causalMaskActive = false, maskRevealedByToggle = false, maskCur = 0;
   function setCausalMaskActive(active, labelText) {
@@ -3257,6 +3300,8 @@ export function createWorld(scene, renderer) {
       maskWall.visible = false;
       maskFrameGroup.visible = false;
       maskBadge.visible = false;
+      maskBadge.userData.activeVisible = false;
+      maskBadge.userData.baseOpacity = 0;
     }
   }
 
@@ -3267,6 +3312,8 @@ export function createWorld(scene, renderer) {
     q.position.copy(tk.badge.position);
     q.renderOrder = 1;
     q.visible = false;
+    q.userData.baseOpacity = 1;
+    q.userData.activeVisible = false;
     tk.group.add(q);
     const warn = makeGlowSprite(0xffa23a, 2.6, 0);
     warn.position.copy(tk.badge.position);
@@ -3327,6 +3374,7 @@ export function createWorld(scene, renderer) {
     const entityVisible = showMaskEntity && maskCur > 0.04;
     maskWall.visible = entityVisible;
     maskFrameGroup.visible = entityVisible;
+    maskBadge.userData.activeVisible = entityVisible;
     maskBadge.visible = Boolean(labelsVisible && entityVisible);
     if (entityVisible) {
       const e = maskCur * maskCur * (3 - 2 * maskCur);
@@ -3335,31 +3383,40 @@ export function createWorld(scene, renderer) {
       maskMat.uniforms.uOpacity.value = Math.min(0.95, e * 1.15);
       maskMat.uniforms.uTime.value = time;
       maskMat.uniforms.uTint.value.copy(themeAccent);
+      maskBadge.userData.baseOpacity = e;
       maskBadge.material.opacity = e;
       maskBadge.position.y = 4.6 + 2.75 * e + Math.sin(time * 1.6) * 0.08;
     } else {
+      maskBadge.userData.baseOpacity = 0;
       maskBadge.material.opacity = 0;
     }
     // 位置乱码：? 门牌旋转抖动 + 琥珀警戒光 + 两点小火星绕飞
     if (posScrambled) scrambleCur = Math.min(1, scrambleCur + dt * 2.5);
     tokens.forEach(tk => {
       const on = posScrambled;
-      const show = tk.badge.visible;
-      tk.badge.visible = show && !on;
-      tk.qBadge.visible = show && on;
-      tk.warnGlow.visible = show && on;
-      tk.embers.forEach(e => { e.visible = show && on; });
+      const show = Boolean(tk.badge.userData.activeVisible);
+      tk.badge.visible = labelsVisible && show && !on;
+      tk.qBadge.userData.activeVisible = show && on;
+      tk.qBadge.visible = labelsVisible && show && on;
+      tk.warnGlow.visible = labelsVisible && show && on;
+      tk.embers.forEach(e => { e.visible = labelsVisible && show && on; });
       if (!on) { tk.group.rotation.y = tk.baseYaw ?? 0; return; }
       const s = scrambleCur, ph = tk.phase;
-      tk.qBadge.material.opacity = tk.badge.material.opacity;
+      const badgeBaseOp = tk.badge.userData.baseOpacity ?? 1;
+      tk.qBadge.userData.baseOpacity = badgeBaseOp;
+      tk.qBadge.material.opacity = badgeBaseOp;
       tk.qBadge.material.rotation = Math.sin(time * 5.2 + ph) * 0.55 * s;
       const badge = tk.badge.position;
       tk.qBadge.position.set(badge.x + Math.sin(time * 7.3 + ph) * 0.12 * s, badge.y + Math.sin(time * 9.1 + ph * 2) * 0.1 * s, badge.z);
-      tk.warnGlow.material.opacity = (0.22 + 0.14 * Math.sin(time * 4.4 + ph)) * s * tk.badge.material.opacity;
+      const warnBaseOp = (0.22 + 0.14 * Math.sin(time * 4.4 + ph)) * s * badgeBaseOp;
+      tk.warnGlow.userData.baseOpacity = warnBaseOp;
+      tk.warnGlow.material.opacity = warnBaseOp;
       tk.embers.forEach((e, i) => {
         const a = time * 2.6 + ph + i * Math.PI;
         e.position.set(badge.x + Math.cos(a) * 0.95, badge.y + Math.sin(a * 1.3) * 0.55, badge.z + Math.sin(a) * 0.3);
-        e.material.opacity = (0.5 + 0.3 * Math.sin(time * 11 + i * 3)) * s * tk.badge.material.opacity;
+        const emberBaseOp = (0.5 + 0.3 * Math.sin(time * 11 + i * 3)) * s * badgeBaseOp;
+        e.userData.baseOpacity = emberBaseOp;
+        e.material.opacity = emberBaseOp;
       });
       tk.group.rotation.z += Math.sin(time * 3.1 + ph) * 0.03 * s;
       tk.group.rotation.y = (tk.baseYaw ?? 0) + Math.sin(time * 2.3 + ph * 1.7) * 0.06 * s;
@@ -3529,13 +3586,23 @@ export function createWorld(scene, renderer) {
     tokens.forEach(tk => {
       tk.deflate = 0;
       tk.group.scale.set(1, 1, 1);
-      tk.group.position.y = 0;
+      tk.group.position.y = tk.baseGroundY ?? 0;
+      tk.sign.userData.baseOpacity = 1;
+      tk.sign.userData.activeVisible = true;
+      tk.badge.userData.baseOpacity = 1;
+      tk.badge.userData.activeVisible = true;
+      tk.qBadge.userData.baseOpacity = 1;
+      tk.qBadge.userData.activeVisible = false;
       tk.sign.visible = tk.badge.visible = labelsVisible;
       tk.sign.material.opacity = tk.badge.material.opacity = 1;
       tk.chimneySmoke.material.opacity = 0;
     });
+    boilerSign.userData.baseOpacity = 1;
+    boilerSign.userData.activeVisible = true;
     boilerSign.visible = labelsVisible;
     boilerSign.material.opacity = 1;
+    maskBadge.userData.baseOpacity = 0;
+    maskBadge.userData.activeVisible = false;
     resetSpark();
     setBoilerSurge(0); boilerSurge = 0;
     setRingsVisible(false);
@@ -3578,10 +3645,21 @@ export function createWorld(scene, renderer) {
     if (labelsVisible) hiddenLabels = [];
   }
 
-  function limitGroundLabel(sprite, camera, focalPixels, maxWidth, guided = false, zoom = 1, minPixelHeight = 0) {
-    if (!sprite.visible) return 0;
+  function limitGroundLabel(sprite, camera, focalPixels, maxWidth, guided = false, zoom = 1, minPixelHeight = 0, focusFactor = 1) {
+    const activeVisible = sprite.userData.activeVisible ?? sprite.visible;
+    if (!labelsVisible || !activeVisible) {
+      sprite.visible = false;
+      return 0;
+    }
+    const baseOpacity = sprite.userData.baseOpacity ?? 1;
+    if (baseOpacity <= 0.001) {
+      sprite.material.opacity = 0;
+      sprite.visible = false;
+      return 0;
+    }
     const depth = -sprite.getWorldPosition(labelPosition).applyMatrix4(camera.matrixWorldInverse).z;
     if (depth <= camera.near) {
+      sprite.material.opacity = 0;
       sprite.visible = false;
       return 0;
     }
@@ -3604,7 +3682,7 @@ export function createWorld(scene, renderer) {
       ? smoothstep(camera.near, camera.near + 1.5, depth)
       : (minPixelHeight > 0 ? smoothstep(camera.near, camera.near + 1.4, depth) : smoothstep(0.20, 0.65, fit));
     sprite.scale.set(width * fit, height * fit, 1);
-    sprite.material.opacity *= fade;
+    sprite.material.opacity = baseOpacity * focusFactor * fade;
     sprite.visible = sprite.material.opacity > 0.001;
     return fade;
   }
@@ -3629,8 +3707,16 @@ export function createWorld(scene, renderer) {
     const boilerDist = Math.hypot(refPos.x, refPos.z);
     const boilerNear = Math.max(1 - smoothstep(4.8, 9.0, boilerDist), boilerGuided ? 1 : 0);
     boilerFocusScale += ((0.80 + 0.46 * boilerNear) - boilerFocusScale) * ease;
-    boilerSign.material.opacity *= (0.84 + 0.16 * boilerNear);
-    limitGroundLabel(boilerSign, camera, focalPixels, boilerGuided || boilerNear > 0.35 ? boilerTargetLimit : boilerLimit, boilerGuided || boilerNear > 0.2, boilerFocusScale);
+    limitGroundLabel(
+      boilerSign,
+      camera,
+      focalPixels,
+      boilerGuided || boilerNear > 0.35 ? boilerTargetLimit : boilerLimit,
+      boilerGuided || boilerNear > 0.2,
+      boilerFocusScale,
+      0,
+      0.84 + 0.16 * boilerNear
+    );
     if (boilerSign.scale.y > 0.8) {
       boilerSign.scale.x *= 0.8 / boilerSign.scale.y;
       boilerSign.scale.y = 0.8;
@@ -3644,7 +3730,6 @@ export function createWorld(scene, renderer) {
       const beamFocus = tk.beamBoost > 0.06 ? Math.min(1, 0.34 + tk.beamBoost * 0.70) : 0;
       const focus = Math.max(near, guided ? 1 : 0, beamFocus);
       tk.focusScale += ((1.0 + 0.18 * focus) - tk.focusScale) * ease;
-      tk.sign.material.opacity *= (0.94 + 0.06 * focus);
       limitGroundLabel(
         tk.sign,
         camera,
@@ -3652,13 +3737,22 @@ export function createWorld(scene, renderer) {
         focus > 0.35 ? tokenTargetLimit : tokenSignLimit,
         true,
         tk.focusScale,
-        tokenMinPixelH
+        tokenMinPixelH,
+        0.94 + 0.06 * focus
       );
-      const badge = tk.qBadge.visible ? tk.qBadge : tk.badge;
-      const fade = limitGroundLabel(badge, camera, focalPixels, badgeLimit, true);
-      if (badge === tk.qBadge) {
-        tk.warnGlow.material.opacity *= fade;
-        tk.embers.forEach(e => { e.material.opacity *= fade; });
+      const useQBadge = Boolean(posScrambled && tk.qBadge.userData.activeVisible);
+      if (useQBadge) {
+        tk.badge.visible = false;
+        const fade = limitGroundLabel(tk.qBadge, camera, focalPixels, badgeLimit, true);
+        tk.warnGlow.material.opacity = (tk.warnGlow.userData.baseOpacity ?? 0) * fade;
+        tk.warnGlow.visible = tk.qBadge.visible && tk.warnGlow.material.opacity > 0.001;
+        tk.embers.forEach(e => {
+          e.material.opacity = (e.userData.baseOpacity ?? 0) * fade;
+          e.visible = tk.qBadge.visible && e.material.opacity > 0.001;
+        });
+      } else {
+        tk.qBadge.visible = false;
+        limitGroundLabel(tk.badge, camera, focalPixels, badgeLimit, true);
       }
     });
   }
@@ -3830,15 +3924,28 @@ export function createWorld(scene, renderer) {
     if (themeT.storm) {
       stormFlashTimer -= dt;
       if (stormFlashTimer <= 0) {
-        stormFlashValue = 0.88 + rand() * 0.32;
-        stormFlashTimer = 3.2 + rand() * 2.6;
-      } else if (stormFlashValue > 0.35 && stormFlashValue < 0.48 && rand() < 0.28) {
-        // 双脉冲片状闪电回闪
-        stormFlashValue = 0.74;
+        stormEventActive = true;
+        stormEventAge = 0;
+        // Deterministic amplitude seeded once per event on simulated clock, capped <= 0.25
+        const cycleWave = 0.5 + 0.5 * Math.sin(time * 1.37 + 0.8);
+        stormPeakAmp = 0.18 + 0.07 * cycleWave;
+        stormFlashTimer = 4.4 + 2.2 * (0.5 + 0.5 * Math.cos(time * 0.73));
       }
-      stormFlashValue = Math.max(0, stormFlashValue - dt * 2.4);
+      if (stormEventActive) {
+        stormEventAge += dt;
+        const p1 = Math.exp(-Math.pow((stormEventAge - 0.07) / 0.058, 2));
+        const p2 = 0.66 * Math.exp(-Math.pow((stormEventAge - 0.25) / 0.082, 2));
+        stormFlashValue = Math.min(0.25, stormPeakAmp * Math.max(p1, p2));
+        if (stormEventAge > 0.78) {
+          stormEventActive = false;
+          stormFlashValue = 0;
+        }
+      } else {
+        stormFlashValue = 0;
+      }
       skyMat.uniforms.uStormFlash.value = stormFlashValue;
     } else {
+      stormEventActive = false;
       stormFlashValue = Math.max(0, stormFlashValue - dt * 3.5);
       skyMat.uniforms.uStormFlash.value = stormFlashValue;
     }
@@ -3867,6 +3974,8 @@ export function createWorld(scene, renderer) {
     setCloudSea(smoothstep(19.5, 25.0, groundViewHeight), !groundRealmGroup.visible);
     // 相机升到 24 以上时地面招牌平滑淡出
     const groundVis = 1 - smoothstep(24.0, 28.0, groundViewHeight);
+    boilerSign.userData.baseOpacity = groundVis;
+    boilerSign.userData.activeVisible = groundVis > 0.001;
     boilerSign.visible = labelsVisible && groundVis > 0.001;
     boilerSign.material.opacity = groundVis;
     pebbleMat.emissiveIntensity = 0.05 + 0.025 * Math.sin(time * 1.7);
@@ -3903,9 +4012,14 @@ export function createWorld(scene, renderer) {
       tk.deflate += (target - tk.deflate) * Math.min(1, dt * 4.5);
       const d = tk.deflate;
       tk.group.scale.set(1 - 0.16 * d, 1 - 0.42 * d, 1 - 0.16 * d);
-      tk.group.position.y = -0.18 * d;
+      tk.group.position.y = (tk.baseGroundY ?? 0) - 0.18 * d;
       tk.group.rotation.z = Math.sin(tk.phase) * 0.025 * d;
-      tk.sign.material.opacity = (1 - 0.5 * d) * groundVis;
+      const signBaseOp = (1 - 0.5 * d) * groundVis;
+      tk.sign.userData.baseOpacity = signBaseOp;
+      tk.sign.userData.activeVisible = groundVis > 0.001;
+      tk.sign.material.opacity = signBaseOp;
+      tk.badge.userData.baseOpacity = groundVis;
+      tk.badge.userData.activeVisible = groundVis > 0.001;
       tk.sign.visible = tk.badge.visible = labelsVisible && groundVis > 0.001;
       tk.badge.material.opacity = groundVis;
       const clueTarget = clueOverride ? tk.clueTarget : tk.basePips;

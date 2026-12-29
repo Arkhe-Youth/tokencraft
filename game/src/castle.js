@@ -68,17 +68,35 @@ function getFallbackEquirect() {
   return fallbackEquirect;
 }
 
-function getFallbackPMREM(renderer) {
-  if (!renderer) return null;
+export function prebakeCastlePMREM(renderer) {
+  if (!renderer || typeof THREE.PMREMGenerator !== 'function') return null;
   let envTex = fallbackEnvByRenderer.get(renderer);
   if (!envTex) {
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    pmrem.compileEquirectangularShader();
-    envTex = pmrem.fromEquirectangular(getFallbackEquirect()).texture;
-    pmrem.dispose();
-    fallbackEnvByRenderer.set(renderer, envTex);
+    const prevTarget = renderer.getRenderTarget?.() ?? null;
+    const prevTone = renderer.toneMapping;
+    try {
+      renderer.toneMapping = THREE.NoToneMapping;
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      pmrem.compileEquirectangularShader();
+      envTex = pmrem.fromEquirectangular(getFallbackEquirect()).texture;
+      pmrem.dispose();
+      fallbackEnvByRenderer.set(renderer, envTex);
+    } catch {
+      envTex = getFallbackEquirect();
+      fallbackEnvByRenderer.set(renderer, envTex);
+    } finally {
+      renderer.toneMapping = prevTone;
+      renderer.setRenderTarget?.(prevTarget);
+    }
   }
   return envTex;
+}
+
+function getFallbackPMREM(renderer) {
+  if (renderer && fallbackEnvByRenderer.has(renderer)) {
+    return fallbackEnvByRenderer.get(renderer);
+  }
+  return getFallbackEquirect();
 }
 
 function bindMetallicIBL(mesh, material) {
@@ -232,7 +250,10 @@ function configureCastleDetail(control, castle, torso, organs) {
     while (owner !== castle && owner !== torso && !CABINS.includes(owner.name) && owner.name !== 'gudu-hearth' && owner.name !== 'starnavigator') {
       owner = owner.parent;
     }
-    entries.push({ mesh, full, compact, owner });
+    if (!full.boundingSphere) full.computeBoundingSphere();
+    const baseCenter = full.boundingSphere ? full.boundingSphere.center.clone() : new THREE.Vector3();
+    const baseRadius = full.boundingSphere ? full.boundingSphere.radius : 0.85;
+    entries.push({ mesh, full, compact, owner, baseCenter, baseRadius, instCenter: null, instRadius: 0 });
   });
 
   // Three updates each LOD during scene projection, before it queues meshes or renders shadows.
@@ -241,31 +262,45 @@ function configureCastleDetail(control, castle, torso, organs) {
   control.update = camera => {
     const focus = organs.focusedGroup;
     const fov = Math.abs(camera.projectionMatrix.elements[5]);
-    for (const { mesh, full, compact, owner } of entries) {
-      // Pick one projected size for each articulated character, including its smallest parts.
+    for (const entry of entries) {
+      const { mesh, full, compact, owner, baseCenter, baseRadius } = entry;
       const navigator = owner.name === 'starnavigator';
+      if (navigator && owner.userData?.externalRigMounted) continue;
       const spirit = owner.name === 'gudu-hearth' && !full.name.startsWith('hearth');
+      const isFull = mesh.geometry === full;
       if (navigator || spirit) {
         center.set(0, navigator ? 0.79 : 0.28, 0).applyMatrix4(owner.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
         const dist = center.length();
         const depth = camera.isPerspectiveCamera ? Math.max(camera.near, -center.z) : 1;
         const coverage = (navigator ? 0.79 : 0.58) * owner.matrixWorld.getMaxScaleOnAxis() * fov / depth;
         const focused = navigator ? focus?.name === 'compass' : focus === torso;
-        const nearFull = navigator ? dist <= 42 : dist <= 22;
-        mesh.geometry = focused || nearFull || coverage >= (mesh.geometry === full ? 0.10 : 0.13) ? full : compact;
+        const nearFull = navigator
+          ? dist <= (isFull ? 44.5 : 41.5)
+          : dist <= (isFull ? 23.5 : 21.0);
+        mesh.geometry = focused || nearFull || coverage >= (isFull ? 0.10 : 0.13) ? full : compact;
         continue;
       }
-      const bounds = mesh.isInstancedMesh ? mesh.boundingSphere : full.boundingSphere;
-      if (!bounds) continue;
-      center.copy(bounds.center).applyMatrix4(mesh.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+      let localCenter = baseCenter;
+      let localRadius = baseRadius;
+      if (mesh.isInstancedMesh) {
+        if (!entry.instCenter && mesh.boundingSphere) {
+          entry.instCenter = mesh.boundingSphere.center.clone();
+          entry.instRadius = mesh.boundingSphere.radius;
+        }
+        if (entry.instCenter) {
+          localCenter = entry.instCenter;
+          localRadius = entry.instRadius;
+        }
+      }
+      center.copy(localCenter).applyMatrix4(mesh.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
       const scale = mesh.matrixWorld.getMaxScaleOnAxis();
-      const radius = (mesh.isInstancedMesh ? 0.76 : bounds.radius) * scale;
+      const radius = (mesh.isInstancedMesh ? 0.76 : localRadius) * scale;
       // Instanced feet share one draw per moving joint. Bias toward the nearest side of the rig.
-      const nearSide = mesh.isInstancedMesh ? Math.max(0, bounds.radius * scale - radius) : 0;
+      const nearSide = mesh.isInstancedMesh ? Math.max(0, localRadius * scale - radius) : 0;
       const depth = camera.isPerspectiveCamera ? Math.max(camera.near, -center.z - nearSide) : 1;
-      const coverage = center.z - bounds.radius * scale < 0 ? radius * fov / depth : 0;
+      const coverage = center.z - localRadius * scale < 0 ? radius * fov / depth : 0;
       const focused = focus && (focus === torso ? owner.name === 'gudu-hearth' : owner === focus);
-      const geometry = focused || coverage >= (mesh.geometry === full ? 0.145 : 0.175) ? full : compact;
+      const geometry = focused || coverage >= (isFull ? 0.145 : 0.175) ? full : compact;
       if (mesh.geometry === geometry) continue;
       mesh.geometry = geometry;
       if (mesh.isInstancedMesh) mesh.computeBoundingSphere();
@@ -380,44 +415,129 @@ export function makeStorybookCharacterMaterial(options = {}, wind = 0) {
 function buildNavigator(terrace) {
   const root = new THREE.Group();
   root.name = 'starnavigator';
-  root.position.set(1.02, 0.112, 0.52);
+  root.position.set(0.56, 0.55, 0.88);
   terrace.add(root);
+
+  const proceduralGroup = new THREE.Group();
+  proceduralGroup.name = 'starnavigator-procedural';
+  root.add(proceduralGroup);
+
+  const externalSlot = new THREE.Group();
+  externalSlot.name = 'starnavigator-external-slot';
+  externalSlot.visible = false;
+  root.add(externalSlot);
+
   const cloth = makeStorybookCharacterMaterial();
-  bakedPart(root, 'navigatorBody', cloth);
-  const head = bakedPart(root, 'navigatorHead', cloth);
+  bakedPart(proceduralGroup, 'navigatorBody', cloth);
+  const head = bakedPart(proceduralGroup, 'navigatorHead', cloth);
   head.position.y = 1.15;
-  const arm = bakedPart(root, 'navigatorWave', cloth);
+  const arm = bakedPart(proceduralGroup, 'navigatorWave', cloth);
   arm.position.set(-0.178, 1.026, 0.003);
   const fore = bakedPart(arm, 'navigatorWaveFore', cloth);
   fore.position.set(-0.096, -0.202, 0.042);
-  const right = bakedPart(root, 'navigatorArm', cloth);
+  const right = bakedPart(proceduralGroup, 'navigatorArm', cloth);
   right.position.set(0.178, 1.026, 0.003);
   const grip = bakedPart(right, 'navigatorGrip', cloth);
   grip.position.set(0.092, -0.207, 0.033);
   bakedPart(grip, 'navigatorScope');
   const scarfMat = makeStorybookCharacterMaterial({ side: THREE.DoubleSide }, 0.07);
-  const scarf = bakedPart(root, 'navigatorScarf', scarfMat);
+  const scarf = bakedPart(proceduralGroup, 'navigatorScarf', scarfMat);
   scarf.position.set(0.065, 1.12, -0.073);
+
   let waveAge = Infinity;
+  let currentPose = 'idle';
+  let navVoiceOpen = 0;
+  let externalRig = null;
+
+  function setPose(poseName = 'idle') {
+    currentPose = typeof poseName === 'string' && poseName ? poseName : 'idle';
+    if (currentPose === 'wave' || currentPose === 'cheer' || currentPose === 'greet') {
+      waveAge = 0;
+    }
+    if (externalRig && typeof externalRig.setPose === 'function') {
+      externalRig.setPose(currentPose);
+    } else if (externalRig && typeof externalRig.playClip === 'function') {
+      externalRig.playClip(currentPose);
+    }
+  }
+
+  function setVoiceOpen(open01 = 0) {
+    navVoiceOpen = clamp(Number(open01) || 0, 0, 1);
+    if (externalRig && typeof externalRig.setVoiceOpen === 'function') {
+      externalRig.setVoiceOpen(navVoiceOpen);
+    }
+  }
+
+  function mountExternalHeroRig(xingSuoRig) {
+    while (externalSlot.children.length > 0) {
+      externalSlot.remove(externalSlot.children[0]);
+    }
+    externalRig = null;
+    if (!xingSuoRig) {
+      root.userData.externalRigMounted = false;
+      externalSlot.visible = false;
+      proceduralGroup.visible = true;
+      return false;
+    }
+    const node = xingSuoRig.isObject3D ? xingSuoRig : (xingSuoRig.root || xingSuoRig.scene || xingSuoRig.group || null);
+    if (!node || !node.isObject3D) return false;
+    externalRig = xingSuoRig.isObject3D ? { root: node, ...(node.userData?.heroController || {}) } : xingSuoRig;
+    node.traverse(child => {
+      if (child.isMesh) {
+        child.layers.enable(1);
+      }
+    });
+    externalSlot.add(node);
+    externalSlot.visible = true;
+    proceduralGroup.visible = false;
+    root.userData.externalRigMounted = true;
+    if (currentPose !== 'idle') setPose(currentPose);
+    return true;
+  }
 
   function update(dt, time, lift) {
     waveAge += dt;
     const breath = Math.sin(time * 2.45);
-    root.scale.y = 1 + breath * 0.014;
-    root.rotation.z = breath * 0.021;
-    root.rotation.y = -0.24 + Math.sin(time * 1.38) * 0.046;
+    if (root.userData.externalRigMounted && externalRig) {
+      externalSlot.rotation.y = -0.14 + Math.sin(time * 1.15) * 0.032;
+      if (typeof externalRig.update === 'function') {
+        externalRig.update(dt, time, lift, navVoiceOpen);
+      }
+      return;
+    }
+    proceduralGroup.scale.y = 1 + breath * 0.014;
+    proceduralGroup.rotation.z = breath * 0.021;
+    proceduralGroup.rotation.y = -0.24 + Math.sin(time * 1.38) * 0.046;
     const wave = smoothstep(waveAge, 0, 0.32) * (1 - smoothstep(waveAge, 1.75, 2.19));
-    head.rotation.set(0.025 * breath - 0.08 * wave, 0.13 * Math.sin(time * 0.76), 0.085 * wave);
+    const pointBoost = currentPose === 'point' || currentPose === 'interact' ? 1 : 0;
+    const talkNod = navVoiceOpen * 0.075 * Math.sin(time * 13.5);
+    head.rotation.set(0.025 * breath - 0.08 * wave + talkNod, 0.13 * Math.sin(time * 0.76), 0.085 * wave);
     arm.rotation.z = lerp(-0.21 + 0.02 * breath, -1.52, wave);
     arm.rotation.x = 0.08 + 0.32 * wave;
     fore.rotation.z = wave ? wave * (-0.70 + 0.38 * Math.sin(waveAge * 16)) : 0;
-    right.rotation.x = 0.038 * breath;
-    grip.rotation.x = 0.045 * Math.cos(time * 1.83);
+    right.rotation.x = 0.038 * breath - 0.42 * pointBoost;
+    grip.rotation.x = 0.045 * Math.cos(time * 1.83) - 0.25 * pointBoost;
     scarfMat.userData.windTime.value = time;
     scarfMat.userData.windAmplitude.value = 0.057 + 0.052 * lift;
   }
 
-  return { update, celebrate() { waveAge = 0; }, reset() { waveAge = Infinity; } };
+  return {
+    root,
+    update,
+    setPose,
+    getPose: () => currentPose,
+    setVoiceOpen,
+    mountExternalHeroRig,
+    celebrate() {
+      waveAge = 0;
+      setPose('cheer');
+    },
+    reset() {
+      waveAge = Infinity;
+      navVoiceOpen = 0;
+      setPose('idle');
+    },
+  };
 }
 
 function buildMachinedGears(torso, matBrass, matCopper, matIron) {
@@ -1325,7 +1445,7 @@ function makeGuduVolumetricFlameMaterial({ alpha, speed, amp, outer, mid, hot, p
 
 function guduInk(center, edge = center, opacity = 1) {
   const mat = new THREE.ShaderMaterial({
-    transparent: opacity < 1, depthWrite: opacity === 1, toneMapped: true,
+    transparent: true, depthWrite: opacity === 1, toneMapped: true,
     uniforms: {
       center: { value: new THREE.Color(center) }, edge: { value: new THREE.Color(edge) }, strength: { value: opacity },
     },
@@ -1350,6 +1470,7 @@ function guduInk(center, edge = center, opacity = 1) {
     `,
   });
   mat.userData.tcAtmosphere = true;
+  mat.userData.tcSkipGeometry = true;
   return mat;
 }
 
@@ -1376,25 +1497,27 @@ function buildGudu(torso, stepFx, steamPlume) {
   hearthBedMesh.layers.enable(1);
   root.add(hearthBedMesh);
 
-  // The lower pole rests atop the logs. The three surfaces are composited inside out.
+  // The lower pole rests cozily above the crossed oak logs. The three surfaces are composited inside out.
   const bodyAnchor = new THREE.Group();
-  bodyAnchor.position.set(0, 0.06, -0.10);
+  bodyAnchor.position.set(0, 0.10, -0.09);
   root.add(bodyAnchor);
   const mantleSpec = makeGuduVolumetricFlameMaterial({
-    alpha: 0.76, speed: 2.5, amp: 0.041, outer: 0xe8340e, mid: 0xff7418, hot: 0xffbd43,
+    alpha: 0.76, speed: 2.5, amp: 0.035, outer: 0xe8340e, mid: 0xff7418, hot: 0xffbd43,
   });
   const coreSpec = makeGuduVolumetricFlameMaterial({
-    alpha: 0.84, speed: 3.2, amp: 0.023, phase: 2.6, outer: 0xff7418, mid: 0xffaa29, hot: 0xffe68a,
+    alpha: 0.85, speed: 3.1, amp: 0.021, phase: 2.6, outer: 0xff7418, mid: 0xffaa29, hot: 0xffe68a,
   });
   const heartSpec = makeGuduVolumetricFlameMaterial({
-    alpha: 0.95, speed: 3.5, amp: 0.015, phase: 4.1, outer: 0xffb544, mid: 0xffce60, hot: 0xfff5be,
+    alpha: 0.95, speed: 3.4, amp: 0.014, phase: 4.1, outer: 0xffb544, mid: 0xffce60, hot: 0xfff5be,
   });
   const handSpec = makeGuduVolumetricFlameMaterial({
     alpha: 0.88, speed: 2.1, amp: 0.008, outer: 0xf05216, mid: 0xff962b, hot: 0xffd876,
   });
   const wispSpec = makeGuduVolumetricFlameMaterial({
-    alpha: 0.77, speed: 3.6, amp: 0.014, outer: 0xf13f11, mid: 0xff941e, hot: 0xffcf54,
+    alpha: 0.68, speed: 3.4, amp: 0.013, outer: 0xf13f11, mid: 0xff941e, hot: 0xffcf54,
   });
+  wispSpec.mat.blending = THREE.AdditiveBlending;
+  wispSpec.mat.depthWrite = false;
   const flame = (key, spec, order, parent = bodyAnchor) => {
     const mesh = new THREE.Mesh(guduAssets[key], spec.mat);
     mesh.name = key;
@@ -1406,15 +1529,23 @@ function buildGudu(torso, stepFx, steamPlume) {
   const innerHeart = flame('flameHeart', heartSpec, 1);
   const coreFlame = flame('flameCore', coreSpec, 2);
   const mantleFlame = flame('flameMantle', mantleSpec, 3);
-  innerHeart.position.z = 0.082;
-  coreFlame.position.z = 0.048;
+  mantleFlame.position.z = -0.014;
+  innerHeart.position.z = 0.072;
+  coreFlame.position.z = 0.038;
   const wisps = new THREE.InstancedMesh(guduAssets.flameWisp, wispSpec.mat, 20);
   wisps.name = 'flameWisp';
-  wisps.renderOrder = 3;
+  wisps.renderOrder = 1;
   wisps.frustumCulled = false;
   wisps.layers.enable(1);
   wisps.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   bodyAnchor.add(wisps);
+
+  const externalGuduSlot = new THREE.Group();
+  externalGuduSlot.name = 'gudu-external-teardrop-slot';
+  externalGuduSlot.position.set(0, -0.24, -0.15);
+  externalGuduSlot.visible = false;
+  bodyAnchor.add(externalGuduSlot);
+  let externalGuduCtrl = null;
 
   // A curved ribbon of flame between each shoulder and palm, in unit-length wrist space.
   const path = new THREE.QuadraticBezierCurve3(
@@ -1448,6 +1579,7 @@ function buildGudu(torso, stepFx, steamPlume) {
 
   const face = new THREE.Group();
   face.name = 'gudu-face';
+  face.position.set(0, 0, 0.068);
   bodyAnchor.add(face);
 
   const cream = guduInk(0xfffdf4, 0xffd9a0);
@@ -1458,10 +1590,10 @@ function buildGudu(torso, stepFx, steamPlume) {
   const browMat = guduInk(0xff9827, 0xd93810);
   const mouthRed = guduInk(0x581012, 0x391014);
   const tongueMat = guduInk(0xff9264, 0xff5351);
-  const blushMat = guduInk(0xff5647, 0xff4d38, 0.38);
+  const blushMat = guduInk(0xff5647, 0xff4d38, 0.44);
   const bead = new THREE.SphereGeometry(1, 18, 10);
   const dome = new THREE.SphereGeometry(1, 16, 10, 0, Math.PI); // Positive Z hemisphere.
-  const part = (name, geo, mat, parent, x, y, z, sx = 1, sy = 1, sz = 1, order = 6) => {
+  const part = (name, geo, mat, parent, x, y, z, sx = 1, sy = 1, sz = 1, order = 8) => {
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = name;
     mesh.position.set(x, y, z);
@@ -1501,7 +1633,7 @@ function buildGudu(torso, stepFx, steamPlume) {
     lash.visible = false;
 
     const brow = part('flameBrows', guduAssets.happyEyeArc, browMat, socket, 0.016 * side, 0.181, -0.026, 0.80, 0.74, 0.65);
-    const cheek = part('cheekBlushes', dome, blushMat, socket, 0.072 * side, -0.204, -0.008, 0.084, 0.044, 0.030, 5);
+    const cheek = part('cheekBlushes', dome, blushMat, socket, 0.072 * side, -0.204, -0.008, 0.092, 0.048, 0.032, 7);
     return { side, socket, eye, iris, brow, lid, happy, lash, cheek };
   });
 
@@ -1577,6 +1709,52 @@ function buildGudu(torso, stepFx, steamPlume) {
   let lastTime = 0;
   let temperature = 0.70;
   let hiccupSparkFired = false;
+  let voiceOpenTarget = 0;
+  let voiceOpenCur = 0;
+
+  function setGuduVoiceOpen(open01 = 0) {
+    voiceOpenTarget = clamp(Number(open01) || 0, 0, 1);
+  }
+
+  function mountExternalGuduMesh(guduInput) {
+    while (externalGuduSlot.children.length > 0) {
+      externalGuduSlot.remove(externalGuduSlot.children[0]);
+    }
+    externalGuduCtrl = null;
+    const meshNode = guduInput?.isObject3D
+      ? guduInput
+      : (guduInput?.root || guduInput?.scene || null);
+    if (!meshNode || !meshNode.isObject3D) {
+      externalGuduSlot.visible = false;
+      return false;
+    }
+    externalGuduCtrl = guduInput && !guduInput.isObject3D
+      ? guduInput
+      : (meshNode.userData?.guduController || null);
+    meshNode.traverse(c => {
+      if (c.isMesh) {
+        c.renderOrder = 1;
+        c.castShadow = false;
+        c.receiveShadow = false;
+        c.layers.enable(1);
+        if (c.material) {
+          const cloned = c.material.clone();
+          cloned.transparent = true;
+          cloned.depthWrite = false;
+          cloned.opacity = Math.min(cloned.opacity ?? 0.34, 0.34);
+          if (cloned.emissive) {
+            cloned.emissive.setHex(0xff8a24);
+            cloned.emissiveIntensity = Math.max(cloned.emissiveIntensity ?? 0, 0.42);
+          }
+          cloned.userData = { ...(c.material.userData || {}), tcSkipGeometry: true };
+          c.material = cloned;
+        }
+      }
+    });
+    externalGuduSlot.add(meshNode);
+    externalGuduSlot.visible = true;
+    return true;
+  }
 
   // Smoothed tutor hand & body pose channels
   const handCur = {
@@ -1764,12 +1942,18 @@ function buildGudu(torso, stepFx, steamPlume) {
       handCur[k] += delta * blend;
     }
 
-    const squashX = shy * (1 + 0.10 * gulp);
-    const stretchY = shy * breath * (0.94 + 0.06 * power) * (1 - asleep * 0.16) * (1 - 0.08 * gulp);
-    mantleFlame.scale.set(squashX, stretchY, squashX);
-    coreFlame.scale.set(squashX, stretchY * (1 - asleep * 0.15), squashX);
-    innerHeart.scale.set(squashX, stretchY * (1 - asleep * 0.20), squashX);
-    bodyAnchor.position.y = 0.06 + handCur.hopY + 0.36 * (stretchY - 1);
+    const stretchY = shy * breath * (0.95 + 0.06 * power) * (1 - asleep * 0.16) * (1 - 0.08 * gulp);
+    const squashX = shy * (1 + 0.10 * gulp) / Math.sqrt(Math.max(0.75, stretchY / Math.max(0.5, shy)));
+    mantleFlame.scale.set(squashX, stretchY, squashX * 0.96);
+    coreFlame.scale.set(squashX, stretchY * (1 - asleep * 0.15), squashX * 0.96);
+    innerHeart.scale.set(squashX, stretchY * (1 - asleep * 0.20), squashX * 0.96);
+    if (externalGuduSlot.visible) {
+      externalGuduSlot.scale.set(squashX * 0.64, stretchY * 0.64, squashX * 0.60);
+      if (externalGuduCtrl && typeof externalGuduCtrl.update === 'function') {
+        externalGuduCtrl.update(dt, time, heat, voiceOpenCur);
+      }
+    }
+    bodyAnchor.position.y = 0.10 + handCur.hopY + 0.34 * (stretchY - 1);
     bodyAnchor.rotation.x = handCur.leanX;
     bodyAnchor.rotation.z = handCur.leanZ
       + (name === 'curious' ? -0.08 : name === 'proud' ? 0.05 : 0)
@@ -1798,7 +1982,10 @@ function buildGudu(torso, stepFx, steamPlume) {
     }
 
     face.scale.setScalar(shy);
-    face.position.y = -0.035 * asleep - 0.028 * gulp;
+    face.position.set(0, -0.035 * asleep - 0.028 * gulp, 0.068);
+    const voiceBlend = (dt > 0 && dt < 0.25) ? (1 - Math.exp(-dt * 22)) : 1.0;
+    voiceOpenCur += (voiceOpenTarget - voiceOpenCur) * voiceBlend;
+    const activeVoice = voiceOpenCur > 0.025;
     const delight = name === 'happy' || tutorPose === 'cheer';
     const closeAmount = clamp(Math.max(1 - blink, asleep, gulp, (0.92 - eyeH) * 0.64), 0, 1);
     for (const { side, socket, eye, iris, brow, lid, happy, lash, cheek } of eyes) {
@@ -1808,26 +1995,28 @@ function buildGudu(torso, stepFx, steamPlume) {
       happy.visible = delight;
       lid.visible = !delight && closeAmount > 0.001;
       lash.visible = !delight && closeAmount > 0.84;
-      cheek.scale.x = 0.084 * cheekSize;
+      cheek.scale.x = 0.092 * cheekSize * (1 + 0.14 * voiceOpenCur);
       // The entire hemisphere turns over the fixed sclera and both lenses.
       lid.rotation.x = Math.PI * (closeAmount - 1);
       iris.position.x = tutorPose === 'point' ? 0.025 : tutorPose === 'think' ? 0.028
         : name === 'curious' ? -0.021 : name === 'nervous' ? 0.019 * Math.sin(time * 9) : -side * 0.012;
       iris.position.y = (tutorPose === 'think' ? 0.027 : name === 'curious' ? -0.005 : -0.019)
         + 0.005 * Math.sin(time * 3.5);
-      brow.position.y = 0.177 + 0.011 * eyeH + 0.007 * Math.sin(time * 5.2 + side);
+      brow.position.y = 0.177 + 0.011 * eyeH + 0.014 * voiceOpenCur + 0.007 * Math.sin(time * 5.2 + side);
       brow.rotation.z = side * (-0.54 * tilt + 0.05 * Math.sin(time * 4.1));
     }
 
-    const speaking = tutorPose === 'explain' || tutorPose === 'greet' || tutorPose === 'cheer';
-    const talkPulse = speaking ? (0.5 + 0.5 * Math.sin(time * 11.2)) : 0;
-    open.visible = anticipation > 0.12 || speaking || delight || name === 'curious' || name === 'hiccup' || name === 'nervous';
+    const speaking = activeVoice || tutorPose === 'explain' || tutorPose === 'greet' || tutorPose === 'cheer';
+    const talkPulse = activeVoice
+      ? voiceOpenCur
+      : (speaking ? (0.5 + 0.5 * Math.sin(time * 11.2)) * 0.65 : 0);
+    open.visible = activeVoice || anticipation > 0.12 || speaking || delight || name === 'curious' || name === 'hiccup' || name === 'nervous';
     innerTongue.visible = open.visible;
     smile.visible = !open.visible;
-    innerTongue.position.y = -0.32 + 0.07 * Math.sin(time * 12.0);
-    mouth.scale.set(0.135 * mouthW + 0.026 * anticipation + 0.018 * talkPulse,
-      0.097 * mouthH + 0.041 * anticipation + 0.041 * talkPulse, 1);
-    mouth.position.y = -0.147 - 0.035 * anticipation;
+    innerTongue.position.y = -0.32 + 0.08 * (activeVoice ? voiceOpenCur : (0.5 + 0.5 * Math.sin(time * 12.0)));
+    mouth.scale.set(0.135 * mouthW + 0.026 * anticipation + 0.032 * talkPulse,
+      0.097 * mouthH + 0.041 * anticipation + 0.068 * talkPulse, 1);
+    mouth.position.y = -0.147 - 0.035 * anticipation - 0.016 * talkPulse;
 
     for (let i = 0; i < wisps.count; i++) {
       const seed = i * 0.6180339887 % 1;
@@ -1867,23 +2056,16 @@ function buildGudu(torso, stepFx, steamPlume) {
     embers.instanceMatrix.needsUpdate = true;
     if (embers.instanceColor) embers.instanceColor.needsUpdate = true;
 
-    // Multi-frequency real-time flickering warm-orange furnace PointLight
+    // Steady warm-orange furnace PointLight with gentle +/-5% intensity breath (zero high-frequency position jitter!)
     if (!furnaceLight.color.equals(appliedColor)) litColor.copy(furnaceLight.color);
     if (name === 'idle') appliedColor.copy(litColor);
     else appliedColor.copy(litColor).lerp(emotionLight.setHex(name === 'hiccup' ? 0x9861aa : midHex), name === 'hiccup' ? 0.88 : 0.38);
     furnaceLight.color.copy(appliedColor);
 
-    const flicker = 1.0
-      + 0.075 * Math.sin(time * 13.7)
-      + 0.048 * Math.sin(time * 23.3 + 1.1)
-      + 0.028 * Math.cos(time * 37.1);
-    const brightness = clamp(activePower, 0.45, 1.24) * (1 - 0.50 * asleep) * flicker;
+    const gentleBreath = 1.0 + 0.046 * Math.sin(time * 2.35);
+    const brightness = clamp(activePower, 0.45, 1.24) * (1 - 0.50 * asleep) * gentleBreath;
     furnaceLight.intensity = (8.2 + 10.2 * heat) * brightness;
-    furnaceLight.position.set(
-      0.038 * Math.sin(time * 11.3) + handCur.leanZ * 0.12,
-      0.08 + 0.028 * Math.cos(time * 15.7) + handCur.hopY * 0.35,
-      0.78 + 0.024 * Math.sin(time * 19.1)
-    );
+    furnaceLight.position.set(0, 0.08, 0.78);
     glow.material.color.copy(appliedColor);
     glow.material.opacity = 0.048 * brightness;
 
@@ -1907,6 +2089,8 @@ function buildGudu(torso, stepFx, steamPlume) {
     setGuduMood,
     setGuduTutorPose,
     getGuduTutorPose,
+    setGuduVoiceOpen,
+    mountExternalGuduMesh,
     sag,
     update,
     isHiccup(beat) { return expression(beat) === 'hiccup' ? 1 : 0; },
@@ -1916,6 +2100,7 @@ function buildGudu(torso, stepFx, steamPlume) {
       tutorPose = 'idle';
       start = lastTime = 0;
       hiccupSparkFired = false;
+      voiceOpenTarget = voiceOpenCur = 0;
       setTemperatureMood();
       update(0, 0, 0, null);
     },
@@ -2124,7 +2309,7 @@ function buildGait(group, torso, shadow, stepFx) {
   const spills = [0, 1].map(() => {
     const mat = new THREE.MeshBasicMaterial({
       color: 0xffc46b, map: getSpillTexture(), transparent: true, depthWrite: false,
-      blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3, toneMapped: false,
+      blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6, toneMapped: false,
     });
     const mesh = new THREE.Mesh(spillGeometry, mat);
     mesh.name = 'window-ground-spill';
@@ -2145,6 +2330,15 @@ function buildGait(group, torso, shadow, stepFx) {
 
   let phase = 0, stanceY = 0, pitch = 0, roll = 0, lastGround = 0, lastYaw = 0, initialized = false;
   let sampler = null;
+  let decalsAllowed = true;
+
+  function setGroundDecalsVisible(visible) {
+    decalsAllowed = Boolean(visible);
+    if (!decalsAllowed) {
+      shadow.visible = false;
+      spills.forEach((p) => { p.visible = false; });
+    }
+  }
 
   function reset() {
     initialized = false;
@@ -2180,7 +2374,7 @@ function buildGait(group, torso, shadow, stepFx) {
     group.localToWorld(worldPoint.set(x, 0, z));
     const y = height(worldPoint.x, worldPoint.z);
     normalAt(worldPoint.x, worldPoint.z, y, 0.22);
-    worldPoint.y = y + 0.031;
+    worldPoint.y = y + 0.048;
     group.worldToLocal(patch.position.copy(worldPoint));
     group.getWorldQuaternion(inverseRotation).invert();
     patchRotation.setFromUnitVectors(UP, planeNormal);
@@ -2189,6 +2383,10 @@ function buildGait(group, torso, shadow, stepFx) {
   }
 
   function updateSpill(grounded, windows, heat) {
+    if (!decalsAllowed) {
+      spills.forEach((patch) => { patch.visible = false; });
+      return;
+    }
     const offsets = [[-1.35, 2.15, 2.31, 3.04], [1.62, 2.14, 2.66, 3.41]];
     spills.forEach((patch, i) => {
       patch.visible = grounded && (i === 0 || windows > 0.01);
@@ -2385,8 +2583,8 @@ function buildGait(group, torso, shadow, stepFx) {
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingSphere();
     }
-    shadow.visible = grounded;
-    if (grounded) {
+    shadow.visible = grounded && decalsAllowed;
+    if (grounded && decalsAllowed) {
       alignPatch(shadow, 0, 0, 1, 1);
       shadow.position.y += 0.011;
       shadow.quaternion.multiply(patchRotation.setFromAxisAngle(a.set(1, 0, 0), -Math.PI / 2));
@@ -2394,7 +2592,7 @@ function buildGait(group, torso, shadow, stepFx) {
     return result;
   }
 
-  return { update, updateSpill, reset, setSurfaceSampler };
+  return { update, updateSpill, reset, setSurfaceSampler, setGroundDecalsVisible };
 }
 
 function buildScreenProjection(torso, points) {
@@ -2458,12 +2656,13 @@ function buildScreenProjection(torso, points) {
   };
 }
 
-export function createCastle({ cinematic = false } = {}) {
+export function createCastle({ cinematic = false, renderer = null } = {}) {
+  if (renderer) prebakeCastlePMREM(renderer);
   const group = new THREE.Group();
   group.name = 'moving-castle';
   const detail = new THREE.LOD();
   detail.name = 'castle-detail';
-  detail.layers.enableAll();
+  detail.layers.set(0);
   group.add(detail);
   const stepFx = createFx(group, 112, { worldSpace: true, blending: THREE.NormalBlending });
   const torso = new THREE.Group();
@@ -2529,7 +2728,10 @@ export function createCastle({ cinematic = false } = {}) {
   const gudu = buildGudu(torso, stepFx, steamPlume);
   steamPlume.mesh.layers.enable(1);
   gudu.furnaceLight.layers.enable(1);
-  const { furnaceLight, setTemperatureMood, setGuduMood, setGuduTutorPose, getGuduTutorPose, getGuduAnchor } = gudu;
+  const {
+    furnaceLight, setTemperatureMood, setGuduMood, setGuduTutorPose, getGuduTutorPose,
+    setGuduVoiceOpen, mountExternalGuduMesh, getGuduAnchor,
+  } = gudu;
 
   // 6. Fit the glass behind the baked oak casings and their four-light mullions.
   const windows = castleMounts.panes.map(([x, y, z, width, height, roll, yaw], i) => {
@@ -2545,7 +2747,7 @@ export function createCastle({ cinematic = false } = {}) {
     });
     const pane = new THREE.Mesh(new THREE.PlaneGeometry(width + 0.012, height + 0.012), paneMat);
     pane.name = 'bay-pane-' + i;
-    pane.position.z = -0.055;
+    pane.position.z = -0.018;
     bay.add(pane);
 
     const glow = makeGlowSprite(0xffb05e, Math.max(width, height) * 0.88, 0);
@@ -2563,8 +2765,15 @@ export function createCastle({ cinematic = false } = {}) {
 
   // ---------- 蒸汽翅膀 ----------
   const wingMat = toonMaterial({
-    map: makeStuccoTex(0xffefd3, 0xd0a780), side: THREE.DoubleSide, emissive: 0x3a1e0c, emissiveIntensity: 0.22,
+    map: makeStuccoTex(0xffefd3, 0xd0a780),
+    side: THREE.DoubleSide,
+    emissive: 0x3a1e0c,
+    emissiveIntensity: 0.22,
+    polygonOffset: true,
+    polygonOffsetFactor: 2,
+    polygonOffsetUnits: 4,
   });
+  wingMat.userData.tcSkipGeometry = true;
   const wingEdgeMat = new THREE.LineBasicMaterial({ color: 0x765138 });
   function buildWingChild(side) {
     const child = new THREE.Group();
@@ -2591,12 +2800,14 @@ export function createCastle({ cinematic = false } = {}) {
     const mem = new THREE.Mesh(memGeo, wingMat);
     child.add(mem);
     mem.layers.enable(1);
-    const edgePts = shape.getPoints(12).map(({ x, y }) => new THREE.Vector3(x, camber(x, -y) + 0.016, -y));
+    const edgePts = shape.getPoints(12).map(({ x, y }) => new THREE.Vector3(x, camber(x, -y) + 0.022, -y));
     child.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(edgePts), wingEdgeMat));
     function rib(x1, z1, x2, z2, thick = 0.11) {
       const dx = x2 - x1, dz = z2 - z1;
       const len = Math.hypot(dx, dz);
-      const m = bindMetallicIBL(box(len, 0.1, thick, matBrass, (x1 + x2) / 2, 0.055, (z1 + z2) / 2), matBrass);
+      const mx = (x1 + x2) / 2, mz = (z1 + z2) / 2;
+      const my = camber(mx, mz) + 0.062;
+      const m = bindMetallicIBL(box(len, 0.1, thick, matBrass, mx, my, mz), matBrass);
       m.rotation.y = -Math.atan2(dz, dx);
       child.add(m);
     }
@@ -2774,16 +2985,22 @@ export function createCastle({ cinematic = false } = {}) {
   terrace.add(bindMetallicIBL(box(5.30, 0.052, 1.42, matBrass, 0, 0.085, 0.30), matBrass));
   terrace.add(bindMetallicIBL(box(5.24, 0.040, 1.36, matBrass, 0, -0.085, 0.30), matBrass));
 
-  // Four corner cast-iron & brass ball-finial newel posts + 2 central bay newel posts on the Observation Terrace!
-  for (const [nx, nz] of [[-2.56, 0.94], [-0.86, 0.94], [0.86, 0.94], [2.56, 0.94], [-2.56, -0.32], [2.56, -0.32]]) {
+  // Four corner cast-iron & brass ball-finial newel posts + prow lookout gap framing posts on the Observation Terrace!
+  for (const [nx, nz] of [[-2.56, 0.94], [-0.86, 0.94], [0.02, 0.94], [1.10, 0.94], [2.56, 0.94], [-2.56, -0.32], [2.56, -0.32]]) {
     addNewelPost(terrace, nx, 0.10, nz, 0.56);
   }
-  // Turned-brass balusters & wrought-iron filigree scroll rings across the front & side wings of the Terrace!
+  // Turned-brass balusters & wrought-iron filigree scroll rings with open prow lookout gap (x = 0.02..1.10) for Xing Suo!
   addBalustradeRun(terrace, -2.48, 0.94, -0.94, 0.94, 0.10, 0.25);
-  addBalustradeRun(terrace, -0.78, 0.94, 0.78, 0.94, 0.10, 0.25);
-  addBalustradeRun(terrace, 0.94, 0.94, 2.48, 0.94, 0.10, 0.25);
+  addBalustradeRun(terrace, -0.78, 0.94, -0.06, 0.94, 0.10, 0.25);
+  addBalustradeRun(terrace, 1.18, 0.94, 2.48, 0.94, 0.10, 0.25);
   addBalustradeRun(terrace, -2.56, -0.24, -2.56, 0.86, 0.10, 0.25);
   addBalustradeRun(terrace, 2.56, -0.24, 2.56, 0.86, 0.10, 0.25);
+  // Elevated Oak & Brass Navigator Helm Lookout Platform projecting cleanly at the prow gap so Xing Suo is 95%+ unobstructed!
+  terrace.add(box(0.94, 0.40, 0.82, matWoodDark, 0.56, 0.30, 0.84));
+  terrace.add(box(1.00, 0.08, 0.88, matWood, 0.56, 0.51, 0.84));
+  terrace.add(bindMetallicIBL(box(1.04, 0.09, 0.92, matIron, 0.56, 0.44, 0.84), matIron));
+  terrace.add(bindMetallicIBL(box(1.08, 0.042, 0.96, matBrass, 0.56, 0.53, 0.84), matBrass));
+  addCorbel(terrace, 0.56, 0.04, 1.00, 0, 0.72);
   // Four curved forged-iron corbel brackets beneath the Observation Terrace!
   [-2.36, -0.86, 0.86, 2.36].forEach(x => addCorbel(terrace, x, -0.38, 0.12, 0, 0.88));
 
@@ -3043,7 +3260,7 @@ export function createCastle({ cinematic = false } = {}) {
     if (windows[3].lit && !gudu.isHiccup()) navigator.celebrate();
     const topY = FLOOR_BASE_Y + builtFloors * FLOOR_H + 0.35;
     const g = new THREE.Group();
-    g.position.set(0.95, topY, 0.3);
+    g.position.set(1.52, topY, 0.24);
     const goldMat = std(0xffd36a, { metalness: 0.4, roughness: 0.3, emissive: 0xff9a2e, emissiveIntensity: 0.7 });
     const roofMat = std(0xff8a2a, { metalness: 0.3, roughness: 0.4, emissive: 0xff6a1e, emissiveIntensity: 0.45 });
     g.add(box(0.86, 1.0, 0.86, goldMat, 0, 0.55, 0));
@@ -3146,6 +3363,10 @@ export function createCastle({ cinematic = false } = {}) {
   poseWings(0, 0);
 
   function update(dt, p = {}) {
+    const hostRenderer = group.parent?.userData?.tcRenderer;
+    if (hostRenderer && !fallbackEnvByRenderer.has(hostRenderer)) {
+      prebakeCastlePMREM(hostRenderer);
+    }
     const opts = typeof p === 'number'
       ? { time: p, grounded: true, stride: 0, heat: 0.72 }
       : (p || {});
@@ -3354,7 +3575,11 @@ export function createCastle({ cinematic = false } = {}) {
     group, torso, chimneyTip, bowlAnchor, bowlGroup, furnaceLight, windows, floors,
     update, reset, addFloor, attachStarToken, setWindowLit, setBowlVisual, setHeads, updateBeams,
     setFlightVisualMode, applyLabels, setLabelsVisible, setTemperatureMood, setSurfaceSampler,
-    setGuduMood, setExpression: setGuduMood, setGuduTutorPose, getGuduTutorPose, getGuduAnchor, setCinemaBeat,
+    setGroundDecalsVisible: gait.setGroundDecalsVisible,
+    setGuduMood, setExpression: setGuduMood, setGuduTutorPose, getGuduTutorPose, setGuduVoiceOpen,
+    mountExternalGuduMesh, getGuduAnchor, setCinemaBeat,
+    setNavigatorPose: navigator.setPose, getNavigatorPose: navigator.getPose,
+    setNavigatorVoiceOpen: navigator.setVoiceOpen, mountExternalHeroRig: navigator.mountExternalHeroRig,
     getCabinScreenAnchors: buildScreenProjection(torso, organs.screenPoints),
     setInstalledOrgans: organs.setInstalledOrgans, focusOrgan: organs.focusOrgan, setOrganTelemetry: organs.setOrganTelemetry,
     poseCinema, getCinemaAnchor, setCombatShield, getOrganAnchor: organs.organWorld,

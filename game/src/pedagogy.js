@@ -1,9 +1,9 @@
-// 管理航行笔记、线索反馈和第 1 岛的切词卡。
+// 随船实验笔记、线索诊断反馈与第 1 岛切词卡片控制。
 
 import { SLOT_IDS } from './data.js';
 import { getPack, getChapterPack, tokenChar } from './i18n.js';
 
-// 说明选中的词块会怎样影响预测和算力预算，保留原来的诊断码。
+// 根据当前点亮的词块返回直观反馈，保留原有诊断码供界面和校验使用。
 export function diagnoseBurntBowl(chapter, layer, eatenIds, wrongId, lang = 'zh-CN') {
   const p = getPack(lang);
   const D = p.diagnostics;
@@ -55,7 +55,7 @@ export function createPedagogy({ els, getLang, getProMode, getTier, onTierChange
     notes.open = pro;
     notes.style.marginBottom = '10px';
     const summary = document.createElement('summary');
-    summary.textContent = lang === 'en' ? 'Voyage notes' : '航行笔记';
+    summary.textContent = lang === 'en' ? 'Shipboard field notes' : '随船实验笔记';
     const list = document.createElement('ol');
     list.style.cssText = 'margin:0;padding-left:1.6em;line-height:1.55;overflow-wrap:anywhere';
     for (const item of getPack(lang).lessons) {
@@ -181,7 +181,7 @@ export function createPedagogy({ els, getLang, getProMode, getTier, onTierChange
   }
 
   function refreshLanguage() {
-    // 语言和档位共用刷新入口。切档时只更新咕嘟的观察提示，保留导学进度。
+    // 切换语言或学习档位时统一刷新文字，保留已读导学进度。
     const tier = getTier?.();
     if (tier !== lastTier) {
       lastTier = tier;

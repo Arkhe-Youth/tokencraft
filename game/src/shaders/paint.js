@@ -96,7 +96,8 @@ export const paintedEdges = `
   vec4 quadrant(vec3 c, float y, vec3 a, vec3 b, vec3 diagonal) {
     vec3 avg = (c + a + b + diagonal) * 0.25;
     vec3 delta = vec3(luma(a), luma(b), luma(diagonal)) - y;
-    return vec4(avg, dot(delta, delta));
+    float mean = dot(delta, vec3(0.25));
+    return vec4(avg, max(0.0, dot(delta, delta) * 0.25 - mean * mean));
   }
   void main() {
     vec4 base = texture2D(tColor, vUv);
@@ -121,7 +122,8 @@ export const paintedEdges = `
         edge = max(edge, max(smoothstep(0.16, 0.50, crease) * 0.68,
                              smoothstep(0.18 + 0.018 * distance, 0.92 + 0.035 * distance, dz)));
       }
-      if (brushStrength > 0.0 && edge < 0.24 && taper > 0.0) {
+      float edgeBlend = smoothstep(0.18, 0.30, edge);
+      if (brushStrength > 0.0 && edgeBlend < 1.0 && taper > 0.0) {
         vec2 p = normalize(vec2(0.82, 0.55) + n.xy * 0.32);
         vec2 a = p * texel * 1.45, b = vec2(-p.y, p.x) * texel * 0.88;
         vec3 ap = colorAt(vUv + a), am = colorAt(vUv - a);
@@ -131,15 +133,17 @@ export const paintedEdges = `
         vec4 r = quadrant(base.rgb, y, am, bp, colorAt(vUv - a + b));
         vec4 s = quadrant(base.rgb, y, ap, bm, colorAt(vUv + a - b));
         vec4 t = quadrant(base.rgb, y, am, bm, colorAt(vUv - a - b));
-        if (r.a < q.a) q = r;
-        if (s.a < q.a) q = s;
-        if (t.a < q.a) q = t;
-        base.rgb = mix(base.rgb, q.rgb, brushStrength * 0.72 * taper * (1.0 - smoothstep(0.018, 0.13, q.a)));
+        vec4 variance = vec4(q.a, r.a, s.a, t.a);
+        vec4 weight = 1.0 / (variance * variance + 0.0004);
+        weight /= dot(weight, vec4(1.0));
+        vec3 wash = q.rgb * weight.x + r.rgb * weight.y + s.rgb * weight.z + t.rgb * weight.w;
+        float brush = brushStrength * 0.72 * taper * (1.0 - edgeBlend);
+        base.rgb = mix(base.rgb, wash, brush * (1.0 - smoothstep(0.018, 0.13, dot(variance, weight))));
       }
       float fiber = grain(floor(pixel * vec2(0.45, 0.81)));
-      float broken = mix(0.28, 0.94, smoothstep(0.22, 0.72, fiber));
+      float broken = mix(0.78, 0.96, smoothstep(0.22, 0.72, fiber));
       vec3 softInk = mix(ink, base.rgb * 0.44 + ink * 0.56, 0.38);
-      base.rgb = mix(base.rgb, softInk, edge * taper * broken * 0.22);
+      base.rgb = mix(base.rgb, softInk, edge * edgeBlend * taper * broken * 0.22);
       base.rgb *= 1.0 + (paper - 0.5) * 0.032;
     } else {
       vec2 p = gl_FragCoord.xy;
@@ -214,6 +218,44 @@ export const filmFinish = `
     return sum / weight;
   }
 
+  vec3 fxaa(vec3 center) {
+    vec2 x = vec2(texel.x, 0.0), y = vec2(0.0, texel.y);
+    vec3 lum = vec3(0.2126, 0.7152, 0.0722);
+    float c = dot(center, lum);
+    float w = dot(texture2D(tColor, vUv - x).rgb, lum);
+    float e = dot(texture2D(tColor, vUv + x).rgb, lum);
+    float s = dot(texture2D(tColor, vUv - y).rgb, lum);
+    float n = dot(texture2D(tColor, vUv + y).rgb, lum);
+    float lumaMin = min(c, min(min(w, e), min(s, n)));
+    float lumaMax = max(c, max(max(w, e), max(s, n)));
+    float lumaRange = lumaMax - lumaMin;
+    float threshold = max(0.025, lumaMax * 0.10);
+    if (lumaRange <= threshold) return center;
+
+    vec2 gradient = vec2(e - w, n - s);
+    vec2 tangent;
+    if (dot(gradient, gradient) > lumaRange * lumaRange * 0.01) {
+      tangent = normalize(vec2(-gradient.y, gradient.x));
+    } else {
+      // Opposite neighbors can match on a one-pixel line. Use its curvature.
+      tangent = abs(n + s - 2.0 * c) >= abs(w + e - 2.0 * c) ? vec2(1.0, 0.0) : vec2(0.0, 1.0);
+    }
+    float subpixel = smoothstep(0.0, 1.0, abs((w + e + s + n) * 0.25 - c) / lumaRange);
+    vec2 stepAlong = tangent * texel;
+    vec2 stepAcross = vec2(-tangent.y, tangent.x) * texel * (0.65 * subpixel);
+    // Stagger four bilinear taps around the tangent so a centered thin line
+    // can blend with its background even when its tangent samples have equal luma.
+    vec2 nearTap = 0.5 * stepAlong + stepAcross;
+    vec2 farTap = 1.5 * stepAlong - stepAcross;
+    vec3 filtered = (texture2D(tColor, vUv - nearTap).rgb + texture2D(tColor, vUv + nearTap).rgb) * 0.34
+                  + (texture2D(tColor, vUv - farTap).rgb + texture2D(tColor, vUv + farTap).rgb) * 0.16;
+    float filteredLuma = dot(filtered, lum);
+    float overshoot = max(lumaMin - filteredLuma, filteredLuma - lumaMax);
+    float inRange = 1.0 - smoothstep(0.0, lumaRange, overshoot);
+    float strength = smoothstep(threshold, threshold * 2.0, lumaRange) * (0.38 + 0.35 * subpixel);
+    return mix(center, filtered, strength * inRange);
+  }
+
   void main() {
     vec4 base = texture2D(tColor, vUv);
     float rawDepth = depthAt(vUv);
@@ -230,14 +272,7 @@ export const filmFinish = `
     if (blur > 0.4) {
       base.rgb = defocus(base.rgb, blur, dist);
     } else {
-      vec2 x = vec2(texel.x, 0.0), y = vec2(0.0, texel.y);
-      vec3 left = texture2D(tColor, vUv - x).rgb, right = texture2D(tColor, vUv + x).rgb;
-      vec3 down = texture2D(tColor, vUv - y).rgb, up = texture2D(tColor, vUv + y).rgb;
-      vec3 lum = vec3(0.21, 0.72, 0.07);
-      float dx = abs(dot(lum, left - right)), dy = abs(dot(lum, down - up));
-      float contrast = max(dx, dy);
-      vec3 crossEdge = dx > dy ? (left + right) * 0.5 : (down + up) * 0.5;
-      base.rgb = mix(base.rgb, crossEdge, 0.18 * smoothstep(0.05, 0.32, contrast));
+      base.rgb = fxaa(base.rgb);
     }
     if (hasSurface && dist > 68.0) {
       // Luminous cerulean-sky aerial perspective veil separating far alpine ridges from midground architecture
@@ -263,7 +298,7 @@ export const filmFinish = `
         for (int i = 1; i <= 12; ++i) {
           float stepK = clamp((float(i) + jitter) / 12.0, 0.01, 1.0);
           vec2 p = clamp(vUv + span * stepK, vec2(0.002), vec2(0.998));
-          float occ = depthAt(p) >= 0.9993 ? 1.0 : 0.22;
+          float occ = mix(0.22, 1.0, smoothstep(0.9988, 0.9996, depthAt(p)));
           float lumSample = dot(texture2D(tBloom, p).rgb, vec3(0.36, 0.52, 0.12)) + occ * 0.31;
           shafts += lumSample * (1.16 - 0.48 * stepK);
         }

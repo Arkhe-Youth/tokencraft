@@ -488,12 +488,392 @@ export const STATION_REWARD_PROFILES = {
       nextLabel: 'Claim & Browse Gilded Frames',
     },
   },
+  ch01: {
+    key: 'ch01',
+    badgeId: 'badge_attention',
+    nextStation: 'ch02',
+    baseCoins: 45,
+    starCoins: 0,
+    firstClearBonus: 0,
+    repeatClearCoins: 11,
+    repeatStarCoins: 0,
+    baseXp: 45,
+    partIcon: 'lens',
+    unlockedCards: ['clue_spotlight'],
+    zh: {
+      stationTitle: '第一章 · 碎词铁匠铺通关',
+      partName: 'BPE 碎词激光压印台',
+      partDesc: '高频相邻片段合并省下槽位，子词切分显露内部字符。',
+      cards: ['BPE 合并铜印'],
+      takeaway: '模型读取带编号的词块砖。高频合并节省窗口长度，子词切分消除整词字符盲区。',
+      concept: '分词、词表编号与 BPE 子词合并',
+      nextLabel: '领奖并启航第二章',
+    },
+    en: {
+      stationTitle: 'Ch.1 · Token Smithy Cleared',
+      partName: 'BPE Subword Stamp Press',
+      partDesc: 'Frequent pairs merge to save slots while subword splits expose inner letters.',
+      cards: ['BPE Merge Stamp'],
+      takeaway: 'Models read numbered token bricks. BPE merges save context slots while subword splits expose inner characters.',
+      concept: 'Tokenization, Vocab IDs & BPE Subwords',
+      nextLabel: 'Claim & Sail to Ch.2',
+    },
+  },
+  ch02: {
+    key: 'ch02',
+    badgeId: 'badge_attention',
+    nextStation: 'ch03',
+    baseCoins: 50,
+    starCoins: 0,
+    firstClearBonus: 0,
+    repeatClearCoins: 13,
+    repeatStarCoins: 0,
+    baseXp: 50,
+    partIcon: 'compass',
+    unlockedCards: ['clue_spotlight'],
+    zh: {
+      stationTitle: '第二章 · 精灵观星林通关',
+      partName: '高维词向量星盘弹弓',
+      partDesc: '余弦夹角度量语义亲疏，语义磁环让词球沿关系方向偏转。',
+      cards: ['词向量星轨弹弓'],
+      takeaway: '词表编号大小不代表语义远近。高维向量方向决定余弦相似度，并支持语义方向加减。',
+      concept: '词向量空间、余弦相似度与语义加减',
+      nextLabel: '领奖并启航第三章',
+    },
+    en: {
+      stationTitle: 'Ch.2 · Star-Vector Woods Cleared',
+      partName: 'Embedding Astrolabe Slingshot',
+      partDesc: 'Cosine angles measure semantic closeness and vector rings steer relational offsets.',
+      cards: ['Embedding Vector Sling'],
+      takeaway: 'Token ID proximity means nothing. High-dimensional vector angles encode meaning and relational arithmetic.',
+      concept: 'Embeddings, Cosine Similarity & Vector Arithmetic',
+      nextLabel: 'Claim & Sail to Ch.3',
+    },
+  },
+  ch03: {
+    key: 'ch03',
+    badgeId: 'badge_attention',
+    nextStation: 'ch04',
+    baseCoins: 55,
+    starCoins: 0,
+    firstClearBonus: 0,
+    repeatClearCoins: 14,
+    repeatStarCoins: 0,
+    baseXp: 55,
+    partIcon: 'gears',
+    unlockedCards: ['clue_spotlight'],
+    zh: {
+      stationTitle: '第三章 · 双王礼仪宫通关',
+      partName: 'RoPE 相位发条与因果铁闸',
+      partDesc: '旋转相位锁定相对词距，上三角负无穷铁闸阻断未来偷看。',
+      cards: ['RoPE 旋转相位发条'],
+      takeaway: 'RoPE 用相对旋转角编码先后词序，下三角因果遮罩将未来位置设为负无穷防止训练期偷看答案。',
+      concept: 'RoPE 旋转位置编码与下三角因果遮罩',
+      nextLabel: '领奖并启航第四章',
+    },
+    en: {
+      stationTitle: 'Ch.3 · Royal Protocol Hall Cleared',
+      partName: 'RoPE Phase Gear & Causal Gate',
+      partDesc: 'Rotary phase angles lock relative distance while -inf gates block future peeking.',
+      cards: ['RoPE Phase Clockwork'],
+      takeaway: 'RoPE encodes relative token distance via rotation, and causal masking sets future positions to -Infinity.',
+      concept: 'RoPE Rotary Position & Causal Triangle Mask',
+      nextLabel: 'Claim & Sail to Ch.4',
+    },
+  },
+  ch04: {
+    key: 'ch04',
+    badgeId: 'badge_attention',
+    nextStation: 'ch05',
+    baseCoins: 55,
+    starCoins: 0,
+    firstClearBonus: 0,
+    repeatClearCoins: 14,
+    repeatStarCoins: 0,
+    baseXp: 55,
+    partIcon: 'prism',
+    unlockedCards: ['clue_spotlight'],
+    zh: {
+      stationTitle: '第四章 · 森语三塔湾通关',
+      partName: '三头注意力匀光棱镜塔',
+      partDesc: '根号缩放防止高维点积过热，多座探照塔分管指代、动作与归纳。',
+      cards: ['多头匀光棱镜'],
+      takeaway: 'Q 检索匹配的 K 并按权重汇聚 V。除以根号 d_k 保持方差平稳，多头子空间并行追踪多重句法关系。',
+      concept: 'Q/K/V 自注意力、根号缩放与多头分工',
+      nextLabel: '领奖并启航第五章',
+    },
+    en: {
+      stationTitle: 'Ch.4 · Three-Tower Prism Bay Cleared',
+      partName: 'Multi-Head Scaled Prism Array',
+      partDesc: '1/sqrt(d_k) prevents dot-product saturation while multiple heads split tracking duties.',
+      cards: ['Multi-Head Prism'],
+      takeaway: 'Queries match Keys to blend Values. Scaling by 1/sqrt(d_k) prevents Softmax saturation across specialized heads.',
+      concept: 'Q/K/V Self-Attention, sqrt(d_k) Scaling & Multi-Head',
+      nextLabel: 'Claim & Sail to Ch.5',
+    },
+  },
+  ch05: {
+    key: 'ch05',
+    badgeId: 'badge_clinic',
+    nextStation: 'ch06',
+    baseCoins: 60,
+    starCoins: 0,
+    firstClearBonus: 0,
+    repeatClearCoins: 15,
+    repeatStarCoins: 0,
+    baseXp: 60,
+    partIcon: 'wrench',
+    unlockedCards: ['think_gears'],
+    zh: {
+      stationTitle: '第五章 · 深岩叠层炉通关',
+      partName: '残差直通管与稳压记忆塔',
+      partDesc: '+x 旁路护送主信号直达顶层，RMSNorm 稳住幅值并唤醒 FFN 记忆抽屉。',
+      cards: ['残差叠层高塔'],
+      takeaway: '残差主干道避免深层信号衰减，RMSNorm 稳定激活尺度，注意力汇聚语境而 FFN 提取参数化知识。',
+      concept: '叠层深化、残差主干道、RMSNorm 与 FFN',
+      nextLabel: '领奖并启航第六章',
+    },
+    en: {
+      stationTitle: 'Ch.5 · Deep-Rock Layer Furnace Cleared',
+      partName: 'Residual Highway & FFN Tower',
+      partDesc: '+x bypass preserves core flow while RMSNorm stabilizes scale for FFN recall.',
+      cards: ['Residual Layer Tower'],
+      takeaway: 'Residual connections prevent deep signal fade, RMSNorm stabilizes activations, and FFN layers recall stored facts.',
+      concept: 'Stacking, Residual Stream +x, RMSNorm & FFN Memory',
+      nextLabel: 'Claim & Sail to Ch.6',
+    },
+  },
+  ch06: {
+    key: 'ch06',
+    badgeId: 'badge_forge',
+    nextStation: 'ch07',
+    baseCoins: 65,
+    starCoins: 0,
+    firstClearBonus: 0,
+    repeatClearCoins: 16,
+    repeatStarCoins: 0,
+    baseXp: 65,
+    partIcon: 'helm',
+    unlockedCards: ['poetry_clean', 'appliance_clean'],
+    zh: {
+      stationTitle: '第六章 · 炼丹矿脉谷通关',
+      partName: '余弦退火洗矿算力车',
+      partDesc: '剔除污染毒矿防止验证损失反翘，按 Chinchilla 定律均衡分配参数与数据。',
+      cards: ['黄金配比洗矿车'],
+      takeaway: '去重与洗矿消除训练和验证损失分叉，余弦退火平稳落入谷底，算力固定时参数 N 与语料 D 应同步扩展。',
+      concept: '自监督预训练、数据清洗、梯度下降与算力配比',
+      nextLabel: '领奖并启航第七章',
+    },
+    en: {
+      stationTitle: 'Ch.6 · Pretraining Ore Valley Cleared',
+      partName: 'Chinchilla Clean-Ore Minecart',
+      partDesc: 'Scrubs contaminated shards and balances N:D under cosine LR decay.',
+      cards: ['Chinchilla Scaling Cart'],
+      takeaway: 'Clean deduplicated data stops validation divergence, cosine decay settles cleanly, and N scales proportionally with D.',
+      concept: 'Pretraining, Data Cleaning, Gradient Valley & Chinchilla',
+      nextLabel: 'Claim & Sail to Ch.7',
+    },
+  },
+  ch07: {
+    key: 'ch07',
+    badgeId: 'badge_attention',
+    nextStation: 'ch08',
+    baseCoins: 65,
+    starCoins: 0,
+    firstClearBonus: 0,
+    repeatClearCoins: 16,
+    repeatStarCoins: 0,
+    baseXp: 65,
+    partIcon: 'lens',
+    unlockedCards: ['cool_topp'],
+    zh: {
+      stationTitle: '第七章 · 云海调酒馆通关',
+      partName: '核采样铜光圈与调温阀',
+      partDesc: '温度缩放候选概率差距，Top-P 动态截去低概率长尾荒诞词。',
+      cards: ['稳健核采样炮'],
+      takeaway: '纯零温贪心易陷复读漩涡，过高温度易抽中长尾胡话并雪球式带偏后续自回归生成；核采样实现自适应截尾。',
+      concept: 'Logits 转概率、温度 T、Top-P 核采样与自回归',
+      nextLabel: '领奖并启航第八章',
+    },
+    en: {
+      stationTitle: 'Ch.7 · Cloud-Sea Brew Tavern Cleared',
+      partName: 'Nucleus Iris & Temp Valve',
+      partDesc: 'Temperature reshapes probability spread while Top-P trims wild tail tokens.',
+      cards: ['Nucleus Sampling Cannon'],
+      takeaway: 'Zero-T greedy decoding risks repetition loops while extreme T snowballs tail noise; Top-P trims tails adaptively.',
+      concept: 'Logits/Softmax, Temperature, Top-P Nucleus & Autoregression',
+      nextLabel: 'Claim & Sail to Ch.8',
+    },
+  },
+  ch08: {
+    key: 'ch08',
+    badgeId: 'badge_rag_cache',
+    nextStation: 'ch09',
+    baseCoins: 70,
+    starCoins: 0,
+    firstClearBonus: 0,
+    repeatClearCoins: 18,
+    repeatStarCoins: 0,
+    baseXp: 70,
+    partIcon: 'airship',
+    unlockedCards: ['rag_airship', 'kv_tank'],
+    zh: {
+      stationTitle: '第八章 · 海獭飞艇港通关',
+      partName: '双钩检索飞艇与 KV 冷凝舱',
+      partDesc: '语义重叠切片保护否定条件，Top-2 检索破除中间遗忘并配无据拒答闸。',
+      cards: ['双钩检索飞艇', '键值缓存冷凝舱'],
+      takeaway: '按句界带重叠切片保留完整语义，Top-K 检索将关键依据移至核心视野；KV 缓存用显存换解码速度，缺证时诚实拒答。',
+      concept: '上下文窗口、KV 缓存、中间遗忘与 RAG 检索',
+      nextLabel: '领奖并启航第九章',
+    },
+    en: {
+      stationTitle: 'Ch.8 · Otter Airship Harbor Cleared',
+      partName: 'Twin-Hook RAG Airship & KV Condenser',
+      partDesc: 'Clause-aware chunking and Top-2 RAG cure middle fog alongside KV speedups.',
+      cards: ['RAG Twin-Hook Airship', 'KV Cache Condenser'],
+      takeaway: 'Overlap chunking preserves negations, Top-K RAG rescues middle facts, KV Cache speeds decoding, and missing specs trigger abstention.',
+      concept: 'Context Window, KV Cache, Lost-in-Middle & RAG',
+      nextLabel: 'Claim & Sail to Ch.9',
+    },
+  },
+  ch09: {
+    key: 'ch09',
+    badgeId: 'badge_alignment',
+    nextStation: 'ch10',
+    baseCoins: 70,
+    starCoins: 0,
+    firstClearBonus: 0,
+    repeatClearCoins: 18,
+    repeatStarCoins: 0,
+    baseXp: 70,
+    partIcon: 'compass',
+    unlockedCards: ['clean_pairs', 'dpo_compass'],
+    zh: {
+      stationTitle: '第九章 · 铁面谏议庭通关',
+      partName: 'SFT 指令模具与 DPO 诚实天平',
+      partDesc: '指令微调建立对话规范，干净偏好对与 KL 牵引索根治顺杆讨好。',
+      cards: ['偏好对齐诚实天平'],
+      takeaway: 'SFT 教会基座按助手格式应答，清洗后的 DPO 偏好奖励实证纠错而非迎合错误前提，beta-KL 约束防止语言退化。',
+      concept: '基座续写、SFT 指令微调与 DPO 偏好对齐',
+      nextLabel: '领奖并启航第十章',
+    },
+    en: {
+      stationTitle: 'Ch.9 · Iron Counsel Court Cleared',
+      partName: 'SFT Mold & Honest DPO Scale',
+      partDesc: 'Instruction tuning shapes assistant format while beta-KL DPO cures sycophancy.',
+      cards: ['Honest DPO Balance'],
+      takeaway: 'SFT teaches dialogue structure, clean DPO pairs reward factual pushback over flattery, and beta-KL prevents policy collapse.',
+      concept: 'Base vs SFT Mold, RLHF/DPO Preference & KL Leash',
+      nextLabel: 'Claim & Sail to Ch.10',
+    },
+  },
+  ch10: {
+    key: 'ch10',
+    badgeId: 'badge_reasoning',
+    nextStation: 'ch11',
+    baseCoins: 75,
+    starCoins: 0,
+    firstClearBonus: 0,
+    repeatClearCoins: 19,
+    repeatStarCoins: 0,
+    baseXp: 75,
+    partIcon: 'gears',
+    unlockedCards: ['think_gears', 'step_verifier'],
+    zh: {
+      stationTitle: '第十章 · 哥特钟塔巅通关',
+      partName: '思维链齿轮桥与 RLVR 验算锤',
+      partDesc: '中间步骤展开串行计算深度，回溯剪除死路并砸碎凑答案假捷径。',
+      cards: ['RLVR 逐行验算锤'],
+      takeaway: '思维链把多跳难题拆成可验证中间步，搜索回溯绕开冲突分支，RLVR 逐步一致性检验杜绝只撞对尾数的蒙题黑客。',
+      concept: 'CoT 思维链搭桥、搜索回溯与 RLVR 逐行验算',
+      nextLabel: '领奖并启航第十一章',
+    },
+    en: {
+      stationTitle: 'Ch.10 · Gothic Clocktower Peak Cleared',
+      partName: 'CoT Gear Bridge & RLVR Step Hammer',
+      partDesc: 'Stepping-stone gears unfold serial compute while RLVR smashes lucky shortcuts.',
+      cards: ['RLVR Step-Verifier Hammer'],
+      takeaway: 'Chain-of-Thought adds serial reasoning depth, backtracking prunes dead branches, and RLVR enforces step-by-step validity.',
+      concept: 'Chain-of-Thought, Tree Backtracking & RLVR Verification',
+      nextLabel: 'Claim & Sail to Ch.11',
+    },
+  },
+  ch11: {
+    key: 'ch11',
+    badgeId: 'badge_guard',
+    nextStation: 'ch12',
+    baseCoins: 80,
+    starCoins: 0,
+    firstClearBonus: 0,
+    repeatClearCoins: 20,
+    repeatStarCoins: 0,
+    baseXp: 80,
+    partIcon: 'shield',
+    unlockedCards: ['hex_verifier', 'ask_first'],
+    zh: {
+      stationTitle: '第十一章 · 黑曜海关闸通关',
+      partName: '紫光防注入安检闸与最小权限锁',
+      partDesc: '严格校验 JSON Schema 类型，隔离不可信外部文本并坚持缺证追问。',
+      cards: ['MCP 最小权限气闸'],
+      takeaway: '工具调用须过强类型 Schema 校验；外部数据绝不能越权变指令，按最小权限授钥匙并在缺少诊断证据时先行追问。',
+      concept: '工具调用 Schema、MCP 最小权限与抗提示注入',
+      nextLabel: '领奖并启航终章',
+    },
+    en: {
+      stationTitle: 'Ch.11 · Obsidian Customs Airlock Cleared',
+      partName: 'UV Injection Scanner & Scoped Airlock',
+      partDesc: 'Enforces typed JSON schemas, isolates untrusted text, and gates write actions.',
+      cards: ['MCP Least-Privilege Airlock'],
+      takeaway: 'Validate JSON Schema types strictly, isolate untrusted data from instructions, enforce least privilege, and ask when evidence is missing.',
+      concept: 'Function Calling Schema, MCP Least Privilege & Injection Defense',
+      nextLabel: 'Claim & Sail to Final Chapter',
+    },
+  },
+  ch12: {
+    key: 'ch12',
+    badgeId: 'badge_moe',
+    nextStation: null,
+    baseCoins: 120,
+    starCoins: 0,
+    firstClearBonus: 0,
+    repeatClearCoins: 30,
+    repeatStarCoins: 0,
+    baseXp: 120,
+    partIcon: 'prism',
+    unlockedCards: ['expert_router', 'distill_beam'],
+    zh: {
+      stationTitle: '第十二章 · 破晓天工港通关',
+      partName: '稀疏八塔分流器与离群护环金舵',
+      partDesc: 'Top-2 均衡激活专家塔，融合图像块并经软蒸馏与离群保护铸造小词灵。',
+      cards: ['破晓毕业词灵徽印'],
+      takeaway: '稀疏 MoE 兼顾大容量与低激活开销，图像块投影打通多模态词轨，软标签蒸馏与离群通道保护让端侧 INT4 模型轻巧精准。',
+      concept: '稀疏 MoE、软标签蒸馏、离群保护量化与多模态汇流',
+      nextLabel: '收下毕业星火币去挑烫金卡框',
+    },
+    en: {
+      stationTitle: 'Ch.12 · Dawn Horizon Forge Cleared',
+      partName: 'Sparse MoE Router & Outlier-Shielded Helm',
+      partDesc: 'Top-2 routing, 3x3 vision patches, soft distillation, and shielded INT4 minting.',
+      cards: ['Dawn Spirit Graduation Seal'],
+      takeaway: 'Sparse Top-2 MoE scales capacity efficiently, vision patches share the token rail, and outlier-aware INT4 distillation powers compact agents.',
+      concept: 'Sparse Top-2 MoE, Distillation, INT4 Outlier Shield & Vision Patches',
+      nextLabel: 'Claim Graduation Coins & Browse Frames',
+    },
+  },
 };
 
 // 奖励页和手牌共用卡名，包含同一关解锁的全部卡牌。
 for (const profile of Object.values(STATION_REWARD_PROFILES)) {
-  profile.zh.cards = profile.unlockedCards.map(id => CARD_BY_ID[id].nameZh);
-  profile.en.cards = profile.unlockedCards.map(id => CARD_BY_ID[id].nameEn);
+  if (!Array.isArray(profile.zh.cards) || profile.zh.cards.length === 0) {
+    profile.zh.cards = (profile.unlockedCards || [])
+      .map(id => CARD_BY_ID[id] && CARD_BY_ID[id].nameZh)
+      .filter(Boolean);
+  }
+  if (!Array.isArray(profile.en.cards) || profile.en.cards.length === 0) {
+    profile.en.cards = (profile.unlockedCards || [])
+      .map(id => CARD_BY_ID[id] && CARD_BY_ID[id].nameEn)
+      .filter(Boolean);
+  }
 }
 
 const REWARD_COPY = {
@@ -585,20 +965,27 @@ function escapeHtml(str) {
     .replace(/"/g, '&quot;');
 }
 
-function normalizeRewardStationKey(input, actIdx = 0) {
+export function normalizeRewardStationKey(input, actIdx = 0) {
   if (input && typeof input === 'object') {
-    const raw = input.stationKey || input.destKey || input.key || 'island-1-0';
+    const raw = input.stationKey || input.chapterId || input.destKey || input.key || 'island-1-0';
     const act = Number.isFinite(Number(input.actIdx)) ? Number(input.actIdx) : (Number(input.chapterIdx) || 0);
     return normalizeRewardStationKey(raw, act);
   }
   const s = String(input || 'island-1-0').trim();
   if (STATION_REWARD_PROFILES[s]) return s;
-  if (s === 'island-1' || s === 'ch1') {
+  const lower = s.toLowerCase();
+  if (STATION_REWARD_PROFILES[lower]) return lower;
+  if (lower === 'island-1' || lower === 'ch1') {
     const a = Math.max(0, Math.min(2, Math.floor(Number(actIdx) || 0)));
     return 'island-1-' + a;
   }
-  if (s === 'ch2') return 'island-1-1';
-  if (s === 'ch3') return 'island-1-2';
+  if (lower === 'ch2') return 'island-1-1';
+  if (lower === 'ch3') return 'island-1-2';
+  const chMatch = lower.match(/^chapter[-_\s]*(\d{1,2})$/);
+  if (chMatch) {
+    const padded = 'ch' + String(Number(chMatch[1])).padStart(2, '0');
+    if (STATION_REWARD_PROFILES[padded]) return padded;
+  }
   return 'island-1-0';
 }
 
@@ -1473,7 +1860,7 @@ export function createRewardSystem(opts = {}) {
   }
 
   function awardStageClear(payload = {}) {
-    const key = normalizeRewardStationKey(payload.stationKey || payload.destKey || payload, payload.actIdx);
+    const key = normalizeRewardStationKey(payload.stationKey || payload.chapterId || payload.destKey || payload, payload.actIdx);
     const profile = STATION_REWARD_PROFILES[key] || STATION_REWARD_PROFILES['island-1-0'];
     const lk = langKey();
     const profText = profile[lk] || profile.zh;
@@ -1492,18 +1879,25 @@ export function createRewardSystem(opts = {}) {
     const breakdown = [];
 
     if (isFirstClear) {
-      coinsEarned = baseCoins + starBonus + firstBonus;
+      coinsEarned = Number.isFinite(Number(payload.coinsEarned))
+        ? Math.max(0, Math.floor(Number(payload.coinsEarned)))
+        : (baseCoins + starBonus + firstBonus);
       xpEarned = profile.baseXp + stars * 15;
       breakdown.push({ label: c.ledgerBase, coins: baseCoins });
-      breakdown.push({ label: c.ledgerStar(stars), coins: starBonus });
+      if (starBonus > 0) breakdown.push({ label: c.ledgerStar(stars), coins: starBonus });
       if (firstBonus > 0) breakdown.push({ label: c.ledgerFirst, coins: firstBonus });
     } else {
       const improvedStars = Math.max(0, stars - (prevRecord.stars || 0));
-      const practiceCoins = 25 + improvedStars * 25;
+      const practiceBase = Number.isFinite(Number(profile.repeatClearCoins)) ? Number(profile.repeatClearCoins) : 25;
+      const practiceStarUnit = Number.isFinite(Number(profile.repeatStarCoins)) ? Number(profile.repeatStarCoins) : 25;
+      const practiceStarGain = improvedStars * practiceStarUnit;
+      const practiceCoins = Number.isFinite(Number(payload.coinsEarned))
+        ? Math.max(0, Math.floor(Number(payload.coinsEarned)))
+        : (practiceBase + practiceStarGain);
       coinsEarned = practiceCoins;
       xpEarned = 25 + improvedStars * 20;
-      breakdown.push({ label: c.ledgerPractice, coins: 25 });
-      if (improvedStars > 0) breakdown.push({ label: c.ledgerStar(stars), coins: improvedStars * 25 });
+      breakdown.push({ label: c.ledgerPractice, coins: practiceBase });
+      if (practiceStarGain > 0) breakdown.push({ label: c.ledgerStar(stars), coins: practiceStarGain });
     }
 
     const coinsBefore = state.coins;

@@ -14,7 +14,6 @@ const aoUniforms = `
   uniform float tcAoActive;
 `;
 const applyAo = `
-  float tcOcclusion = 0.0;
   if (tcAoActive > 0.5) {
     vec2 tcUv = gl_FragCoord.xy * tcAoInvResolution;
     float tcDepthDelta = abs(texture2D(tcAoDepth, tcUv).r - gl_FragCoord.z);
@@ -24,6 +23,8 @@ const applyAo = `
     reflectedLight.directDiffuse *= 1.0 - tcOcclusion * vec3(0.45, 0.41, 0.29);
     reflectedLight.indirectSpecular *= 1.0 - 0.56 * tcOcclusion;
   }
+`;
+const stylizedLighting = `
   {
     float tcDirLum = dot(reflectedLight.directDiffuse, vec3(0.2126, 0.7152, 0.0722));
     float tcIndLum = dot(reflectedLight.indirectDiffuse, vec3(0.2126, 0.7152, 0.0722));
@@ -90,7 +91,7 @@ export function createRenderPipeline({ renderer, scene, camera }) {
     depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false,
   });
 
-  const normal = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide, toneMapped: false });
+  const normal = new THREE.MeshNormalMaterial({ side: THREE.FrontSide, toneMapped: false });
   const inverseProjection = camera.projectionMatrixInverse;
   const geom = { tNormal: null, tDepth: null, inverseProjection };
   const ao = makePass(ambientOcclusion, { ...geom, projection: camera.projectionMatrix, taps: 10 });
@@ -110,7 +111,7 @@ export function createRenderPipeline({ renderer, scene, camera }) {
     tcAoInvResolution: { value: new THREE.Vector2() },
   };
   const patchedMaterials = new Map();
-  const opaque = new Set(), late = new Set(), skipNormals = new Set();
+  const opaque = [], late = [], skipNormals = [];
   const hidden = [];
   const oldClear = new THREE.Color();
   const shadowCenter = new THREE.Vector3(), lightOffset = new THREE.Vector3();
@@ -124,16 +125,19 @@ export function createRenderPipeline({ renderer, scene, camera }) {
     if (patchedMaterials.has(material) || !(material.isMeshStandardMaterial || material.isMeshToonMaterial
       || material.isMeshPhongMaterial || material.isMeshLambertMaterial)) return;
     const priorCompile = material.onBeforeCompile, priorKey = material.customProgramCacheKey;
-    const key = material.customProgramCacheKey();
+    const key = priorKey.call(material);
+    const useAo = material.userData.tcSkipGeometry !== true;
     const compile = function (shader, owner) {
       priorCompile.call(this, shader, owner);
-      Object.assign(shader.uniforms, aoBindings);
-      shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\n' + aoUniforms)
-        .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + applyAo);
+      if (useAo) {
+        Object.assign(shader.uniforms, aoBindings);
+        shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\n' + aoUniforms);
+      }
+      shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>',
+        '#include <aomap_fragment>\nfloat tcOcclusion = 0.0;\n' + (useAo ? applyAo : '') + stylizedLighting);
     };
     material.onBeforeCompile = compile;
-    material.customProgramCacheKey = () => key + ':tc-v7-ao';
+    material.customProgramCacheKey = () => key + (useAo ? ':tc-light-ao' : ':tc-light');
     material.needsUpdate = true;
     patchedMaterials.set(material, { priorCompile, priorKey, compile });
   }
@@ -153,7 +157,8 @@ export function createRenderPipeline({ renderer, scene, camera }) {
         if (object.isLight) lighting.add(object.clone(false));
         const mat = object.material;
         if (!mat) return;
-        const variant = [object.type, !!object.isInstancedMesh, !!object.instanceColor].join('/');
+        const variant = [object.type, !!object.isInstancedMesh, !!object.instanceColor,
+          Boolean(object.isBatchedMesh), object.morphTargetInfluences?.length || 0].join('/');
         const id = object.isSprite ? 'sprite:' + !!mat.map + ':' + mat.fog
           : (Array.isArray(mat) ? mat[0] : mat).id + ':' + variant;
         if (!queue.has(id)) queue.set(id, { object, mat });
@@ -188,23 +193,20 @@ export function createRenderPipeline({ renderer, scene, camera }) {
   }
 
   function collectPasses() {
-    opaque.clear();
-    late.clear();
-    skipNormals.clear();
+    opaque.length = late.length = skipNormals.length = 0;
     scene.traverseVisible(object => {
       if (!object.material) return;
       const list = Array.isArray(object.material) ? object.material : [object.material];
       for (const mat of list) {
         if (!mat?.visible) continue;
-        // Hide leaves before Three does bounding-sphere tests or uploads instance
-        // buffers. Mixed-material meshes and parents still need their children.
-        const entry = object.children.length || list.length > 1 ? mat : object;
+        const entry = [object, mat];
         if (mat.transparent || mat.transmission > 0 || mat.userData.tcAtmosphere) {
-          late.add(entry);
+          late.push(entry);
         } else {
-          opaque.add(entry);
+          opaque.push(entry);
           if (!object.isMesh || !mat.depthWrite || !mat.depthTest || mat.alphaTest > 0
-            || mat.alphaHash || mat.side === THREE.BackSide || mat.userData.tcSkipGeometry) skipNormals.add(entry);
+            || mat.alphaHash || mat.side === THREE.BackSide || mat.allowOverride === false
+            || mat.userData.tcSkipGeometry === true) skipNormals.push(entry);
           patchLighting(mat);
         }
       }
@@ -222,15 +224,27 @@ export function createRenderPipeline({ renderer, scene, camera }) {
   }
 
   function hide(entries) {
-    for (const entry of entries) {
-      if (!entry.visible) continue;
-      entry.visible = false;
-      hidden.push(entry);
+    for (const [object, material] of entries) {
+      const original = object.material;
+      // Filter before Three builds its render list. Child layers and shared
+      // materials remain usable by other objects and material groups.
+      if (Array.isArray(original)) {
+        if (!original.includes(material)) continue;
+        hidden.push([object, original]);
+        object.material = original.map(group => group === material ? undefined : group);
+      } else if (object.layers.mask) {
+        hidden.push([object, object.layers.mask]);
+        object.layers.mask = 0;
+      }
     }
   }
 
   function reveal(keep = 0) {
-    while (hidden.length > keep) hidden.pop().visible = true;
+    while (hidden.length > keep) {
+      const [object, original] = hidden.pop();
+      if (typeof original === 'number') object.layers.mask = original;
+      else object.material = original;
+    }
   }
 
   function releaseBuffers() {
@@ -272,8 +286,9 @@ export function createRenderPipeline({ renderer, scene, camera }) {
     if (!light?.castShadow) return;
     const map = light.shadow;
     originalLight ??= { light, position: light.position.clone(), target: light.target.position.clone(),
-      size: map.mapSize.clone(), map: map.map };
+      size: map.mapSize.clone(), map: map.map, normalBias: map.normalBias };
     const mapSize = mobile ? Math.min(tier.shadow, 1024) : tier.shadow;
+    map.normalBias = 0.036 * (2048 / mapSize);
     if (map.mapSize.x !== mapSize) {
       map.mapSize.setScalar(mapSize);
       map.map?.dispose();
@@ -287,17 +302,20 @@ export function createRenderPipeline({ renderer, scene, camera }) {
       shadowCenter.copy(anchor);
     } else {
       camera.getWorldDirection(viewDirection);
-      const reach = viewDirection.y < -0.1 ? (cameraWorld.y - 3) / -viewDirection.y : 18;
-      shadowCenter.copy(cameraWorld).addScaledVector(viewDirection, THREE.MathUtils.clamp(reach, 7, 31));
+      const down = -viewDirection.y;
+      const groundReach = THREE.MathUtils.clamp((cameraWorld.y - 3) / Math.max(down, 0.1), 7, 31);
+      const reach = THREE.MathUtils.lerp(18, groundReach, THREE.MathUtils.smoothstep(down, 0, 0.2));
+      shadowCenter.copy(cameraWorld).addScaledVector(viewDirection, reach);
     }
 
     lightOffset.subVectors(light.position, light.target.position);
     basis.lookAt(lightOffset, zero, up);
     const texel = (map.camera.right - map.camera.left) / mapSize;
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 3; i++) {
       axis.setFromMatrixColumn(basis, i);
       const distance = shadowCenter.dot(axis);
-      shadowCenter.addScaledVector(axis, Math.round(distance / texel) * texel - distance);
+      const step = i === 2 ? texel * 4 : texel;
+      shadowCenter.addScaledVector(axis, Math.round(distance / step) * step - distance);
     }
     if (light.target.position.distanceToSquared(shadowCenter) > 1e-8) {
       light.target.position.copy(shadowCenter);
@@ -371,25 +389,32 @@ export function createRenderPipeline({ renderer, scene, camera }) {
     pass(finish, destination, face, level);
   }
 
-  function render(dt, { shadowAnchor, bypassPost = false } = {}) {
-    if (disposed || gl.isContextLost()) return;
-    scene.userData.tcSyncIsland1Camera?.(camera, dt);
+  function render(dt, options) {
+    renderFrame(dt, options);
+  }
+
+  function renderFrame(dt, { shadowAnchor, bypassPost = false } = {}, capture = false) {
+    if (disposed || gl.isContextLost()) return false;
     const tier = tiers[quality];
     scene.userData.tcQualityTier = quality;
-    updateShadow(tier, shadowAnchor);
+    if (!capture) {
+      scene.userData.tcSyncIsland1Camera?.(camera, dt);
+      updateShadow(tier, shadowAnchor);
+    }
     // All passes sample the same pose, including the lake and the shadow map.
     const auto = scene.matrixWorldAutoUpdate;
     if (auto) scene.updateMatrixWorld();
     scene.matrixWorldAutoUpdate = false;
     try {
-      renderPasses(tier, dt, bypassPost);
+      return renderPasses(tier, dt, bypassPost, capture);
     } finally {
       scene.matrixWorldAutoUpdate = auto;
     }
   }
 
-  function renderPasses(tier, dt, bypassPost) {
+  function renderPasses(tier, dt, bypassPost, capture) {
     const post = canPost && !failed && !bypassPost && !renderer.xr.isPresenting && !scene.overrideMaterial;
+    if (!post && capture) return false;
     // Patch before the mirror so the same material can reuse its lit program.
     if (post && tier.ao) collectPasses();
     scene.userData.tcUpdatePlanarReflection?.(camera, quality, dt);
@@ -401,11 +426,11 @@ export function createRenderPipeline({ renderer, scene, camera }) {
       } finally {
         renderer.toneMapping = toneMapping;
       }
-      return;
+      return false;
     }
 
     const destination = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), level = renderer.getActiveMipmapLevel();
-    const background = scene.background, autoClear = renderer.autoClear;
+    const background = scene.background, overrideMaterial = scene.overrideMaterial, autoClear = renderer.autoClear;
     const clearColor = renderer.getClearColor(oldClear), clearAlpha = renderer.getClearAlpha();
     const shadowEnabled = shadow.enabled, shadowAuto = shadow.autoUpdate;
     const previousError = renderer.debug.onShaderError;
@@ -433,7 +458,7 @@ export function createRenderPipeline({ renderer, scene, camera }) {
         renderer.render(scene, camera);
         renderer.setClearColor(clearColor, clearAlpha);
         scene.background = background;
-        scene.overrideMaterial = null;
+        scene.overrideMaterial = overrideMaterial;
         shadow.enabled = shadowEnabled;
         reveal(lateCount);
         prepareAo(tier);
@@ -452,7 +477,7 @@ export function createRenderPipeline({ renderer, scene, camera }) {
         paint.uniforms.brushStrength.value = tier.brush;
         source = buffers.paint;
         pass(paint, source);
-        if (late.size) {
+        if (late.length) {
           reveal();
           hide(opaque);
           scene.background = null;
@@ -476,7 +501,7 @@ export function createRenderPipeline({ renderer, scene, camera }) {
       reveal();
       aoBindings.tcAoActive.value = 0;
       scene.background = background;
-      scene.overrideMaterial = null;
+      scene.overrideMaterial = overrideMaterial;
       renderer.setClearColor(clearColor, clearAlpha);
       renderer.autoClear = autoClear;
       renderer.toneMapping = toneMapping;
@@ -489,7 +514,7 @@ export function createRenderPipeline({ renderer, scene, camera }) {
       releaseBuffers();
       releaseMaterials();
       console.warn('Cinematic rendering fell back to the scene pass.', shaderError || error.message);
-      if (!gl.isContextLost()) {
+      if (!capture && !gl.isContextLost()) {
         renderer.toneMapping = THREE.NeutralToneMapping;
         try {
           renderer.render(scene, camera);
@@ -498,10 +523,53 @@ export function createRenderPipeline({ renderer, scene, camera }) {
         }
       }
     }
+    return !error;
+  }
+
+  function captureFrame(canvas) {
+    if (!canPost || failed || disposed || gl.isContextLost() || renderer.xr.isPresenting || scene.overrideMaterial) return false;
+    const { x: width, y: height } = renderer.getDrawingBufferSize(size);
+    if (Math.min(width, height) < 4 || Math.max(width, height) > renderer.capabilities.maxTextureSize) return false;
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return false;
+
+    // The finish shader writes linear color into offscreen targets. The sRGB
+    // attachment encodes it on write for the 2D canvas readback.
+    const output = new THREE.WebGLRenderTarget(width, height, { depthBuffer: false, colorSpace: THREE.SRGBColorSpace });
+    const previous = renderer.getRenderTarget(), face = renderer.getActiveCubeFace(), level = renderer.getActiveMipmapLevel();
+    try {
+      renderer.setRenderTarget(output);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE || !renderFrame(0, {}, true)) return false;
+      const image = ctx.createImageData(width, height);
+      const pixels = new Uint8Array(image.data.buffer, image.data.byteOffset, image.data.byteLength);
+      renderer.readRenderTargetPixels(output, 0, 0, width, height, pixels);
+      if (gl.isContextLost()) return false;
+      const stride = width * 4;
+      const row = new Uint8Array(stride);
+      for (let y = 0; y < Math.floor(height / 2); y++) {
+        const top = y * stride, bottom = (height - 1 - y) * stride;
+        row.set(pixels.subarray(top, top + stride));
+        pixels.copyWithin(top, bottom, bottom + stride);
+        pixels.set(row, bottom);
+      }
+      ctx.putImageData(image, 0, 0);
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      try {
+        renderer.setRenderTarget(previous, face, level);
+      } finally {
+        output.dispose();
+      }
+    }
   }
 
   return {
     render,
+    captureFrame,
     setQualityTier(tier) {
       if (Object.hasOwn(tiers, tier)) {
         quality = tier;
@@ -527,10 +595,11 @@ export function createRenderPipeline({ renderer, scene, camera }) {
       for (const material of [depthPass, normal, ao, bilateral, paint, bright, finish]) material.dispose();
       quadGeometry.dispose();
       if (originalLight) {
-        const { light, position, target, size, map } = originalLight;
+        const { light, position, target, size, map, normalBias } = originalLight;
         light.position.copy(position);
         light.target.position.copy(target);
         light.shadow.mapSize.copy(size);
+        light.shadow.normalBias = normalBias;
         if (light.shadow.map !== map) {
           light.shadow.map?.dispose();
           light.shadow.map = null;

@@ -187,6 +187,13 @@ function getFallbackEquirect(THREE) {
   return tex;
 }
 
+function getPrebakedFallbackEnv(THREE, renderer) {
+  if (renderer && fallbackEnvByRenderer.has(renderer)) {
+    return fallbackEnvByRenderer.get(renderer);
+  }
+  return getFallbackEquirect(THREE);
+}
+
 function bindMetallicReflection(THREE, mesh, material) {
   mesh.onBeforeRender = (renderer, scn) => {
     if (scn && scn.environment) {
@@ -194,15 +201,8 @@ function bindMetallicReflection(THREE, mesh, material) {
         material.envMap = null;
         material.needsUpdate = true;
       }
-    } else if (renderer && typeof THREE.PMREMGenerator === 'function') {
-      let envTex = fallbackEnvByRenderer.get(renderer);
-      if (!envTex) {
-        const pmrem = new THREE.PMREMGenerator(renderer);
-        pmrem.compileEquirectangularShader();
-        envTex = pmrem.fromEquirectangular(getFallbackEquirect(THREE)).texture;
-        pmrem.dispose();
-        fallbackEnvByRenderer.set(renderer, envTex);
-      }
+    } else {
+      const envTex = getPrebakedFallbackEnv(THREE, renderer);
       if (envTex && material.envMap !== envTex) {
         material.envMap = envTex;
         material.needsUpdate = true;
@@ -411,22 +411,46 @@ function getBossStudioEquirect(THREE) {
   return tex;
 }
 
-function bindBossStudioReflection(THREE, mesh, material) {
-  mesh.onBeforeRender = renderer => {
-    if (!renderer || typeof THREE.PMREMGenerator !== 'function') return;
-    let envTex = bossEnvByRenderer.get(renderer);
-    if (!envTex) {
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      pmrem.compileEquirectangularShader();
-      envTex = pmrem.fromEquirectangular(getBossStudioEquirect(THREE)).texture;
-      pmrem.dispose();
-      bossEnvByRenderer.set(renderer, envTex);
+export function prebakeDioramaReflections(THREE, renderer) {
+  if (!renderer || !THREE || typeof THREE.PMREMGenerator !== 'function') return;
+  const needFallback = !fallbackEnvByRenderer.has(renderer);
+  const needBoss = !bossEnvByRenderer.has(renderer);
+  if (!needFallback && !needBoss) return;
+  const prevTarget = renderer.getRenderTarget?.() ?? null;
+  const prevTone = renderer.toneMapping;
+  try {
+    renderer.toneMapping = THREE.NoToneMapping;
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    pmrem.compileEquirectangularShader();
+    if (needFallback) {
+      fallbackEnvByRenderer.set(renderer, pmrem.fromEquirectangular(getFallbackEquirect(THREE)).texture);
     }
-    if (envTex && material.envMap !== envTex) {
-      material.envMap = envTex;
-      material.needsUpdate = true;
+    if (needBoss) {
+      bossEnvByRenderer.set(renderer, pmrem.fromEquirectangular(getBossStudioEquirect(THREE)).texture);
     }
-  };
+    pmrem.dispose();
+  } catch {
+    if (needFallback) fallbackEnvByRenderer.set(renderer, getFallbackEquirect(THREE));
+    if (needBoss) bossEnvByRenderer.set(renderer, getBossStudioEquirect(THREE));
+  } finally {
+    renderer.toneMapping = prevTone;
+    renderer.setRenderTarget?.(prevTarget);
+  }
+}
+
+function getPrebakedBossEnv(THREE, renderer) {
+  if (renderer && bossEnvByRenderer.has(renderer)) {
+    return bossEnvByRenderer.get(renderer);
+  }
+  return getBossStudioEquirect(THREE);
+}
+
+function bindBossStudioReflection(THREE, mesh, material, renderer = null) {
+  const envTex = getPrebakedBossEnv(THREE, renderer);
+  if (envTex && material.envMap !== envTex) {
+    material.envMap = envTex;
+    material.needsUpdate = true;
+  }
   return mesh;
 }
 
@@ -543,6 +567,9 @@ export function createBlenderBossGroup(bossIdx = 0, opts = {}) {
   rig.name = key + '-rig';
   root.add(rig);
 
+  const hostRenderer = opts.renderer || null;
+  if (hostRenderer) prebakeDioramaReflections(THREE, hostRenderer);
+
   for (const [bName, geo] of Object.entries(geoSet)) {
     const materialKey = batchMaterialKey(bName);
     const mat = mats[materialKey] || mats.stone;
@@ -551,7 +578,7 @@ export function createBlenderBossGroup(bossIdx = 0, opts = {}) {
     mesh.castShadow = materialKey !== 'ember';
     mesh.receiveShadow = materialKey !== 'ember';
     if (materialKey !== 'ember') {
-      bindBossStudioReflection(THREE, mesh, mat);
+      bindBossStudioReflection(THREE, mesh, mat, hostRenderer);
     }
     rig.add(mesh);
   }
@@ -597,8 +624,10 @@ export function createBlenderBossGroup(bossIdx = 0, opts = {}) {
 // ============================================================================
 // 信风群岛浮空箱庭总管理器
 // ============================================================================
-export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {}) {
+export function createDioramaManager({ THREE: ThreeIn, scene, renderer = null, helpers = {} } = {}) {
   const THREE = ThreeIn || DefaultTHREE;
+  const initRenderer = renderer || scene?.userData?.tcRenderer || null;
+  if (initRenderer) prebakeDioramaReflections(THREE, initRenderer);
   const rootGroup = new THREE.Group();
   rootGroup.name = 'letter-wind-dioramas';
   if (scene && typeof scene.add === 'function') {
@@ -729,8 +758,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
 
   function createRippleWaterSurface({
     radiusTop = 10.5,
-    radiusBottom = 10.0,
-    height = 0.36,
     segments = 32,
     color = 0x46a8bd,
     emissive = 0x1d687d,
@@ -750,9 +777,15 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
         envMapIntensity: 1.25,
         transparent: true,
         opacity,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -4,
       })
     );
-    const geo = trackGeo(new THREE.CylinderGeometry(radiusTop, radiusBottom, height, segments));
+    mat.userData.tcSkipGeometry = true;
+    const geo = trackGeo(new THREE.CircleGeometry(radiusTop, segments));
+    geo.rotateX(-Math.PI / 2);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = true;
     bindMetallicReflection(THREE, mesh, mat);
@@ -762,7 +795,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       animate(time, pulse = 0) {
         tex.offset.x = (time * 0.035) % 1;
         tex.offset.y = (Math.sin(time * 0.42) * 0.08) % 1;
-        mesh.rotation.y = Math.sin(time * 0.25) * 0.04;
         mat.emissiveIntensity = emissiveIntensity + pulse * 0.36 + 0.06 * Math.sin(time * 2.4);
       },
     };
@@ -795,6 +827,53 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
   }
 
   // 通用 Blender 岛屿资产解码器: 解码 staticBatches / batches 与全部带 pivot 的 animParts
+  function deconflictCoplanarLandingPier(geo, shipPose) {
+    if (!geo || !shipPose || !Number.isFinite(shipPose.x) || !Number.isFinite(shipPose.y) || !Number.isFinite(shipPose.z)) {
+      return;
+    }
+    const pos = geo.getAttribute('position');
+    const norm = geo.getAttribute('normal');
+    const idx = geo.getIndex();
+    if (!pos || !norm || !idx) return;
+    const pArr = pos.array;
+    const nArr = norm.array;
+    const iArr = idx.array;
+    const sx = shipPose.x;
+    const sy = shipPose.y;
+    const sz = shipPose.z;
+    const maxPierR2 = 5.95 * 5.95;
+    const liftVerts = new Uint8Array(pos.count);
+    const triCount = Math.floor(idx.count / 3);
+    for (let t = 0; t < triCount; t++) {
+      const a = iArr[t * 3];
+      const b = iArr[t * 3 + 1];
+      const c = iArr[t * 3 + 2];
+      if (nArr[a * 3 + 1] < 112 || nArr[b * 3 + 1] < 112 || nArr[c * 3 + 1] < 112) continue;
+      const ya = pArr[a * 3 + 1];
+      const yb = pArr[b * 3 + 1];
+      const yc = pArr[c * 3 + 1];
+      if (Math.abs(ya - sy) > 0.008 || Math.abs(yb - sy) > 0.008 || Math.abs(yc - sy) > 0.008) continue;
+      const da2 = (pArr[a * 3] - sx) ** 2 + (pArr[a * 3 + 2] - sz) ** 2;
+      const db2 = (pArr[b * 3] - sx) ** 2 + (pArr[b * 3 + 2] - sz) ** 2;
+      const dc2 = (pArr[c * 3] - sx) ** 2 + (pArr[c * 3 + 2] - sz) ** 2;
+      if (da2 <= maxPierR2 && db2 <= maxPierR2 && dc2 <= maxPierR2) {
+        liftVerts[a] = 1;
+        liftVerts[b] = 1;
+        liftVerts[c] = 1;
+      }
+    }
+    let lifted = 0;
+    for (let v = 0; v < pos.count; v++) {
+      if (liftVerts[v]) {
+        pArr[v * 3 + 1] += 0.008;
+        lifted++;
+      }
+    }
+    if (lifted > 0) {
+      pos.needsUpdate = true;
+    }
+  }
+
   function decodeIslandAsset(asset, scale = 1024, { cloneDynamicMats = false } = {}) {
     const container = new THREE.Group();
     container.name = 'blender-island-asset';
@@ -804,12 +883,16 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
 
     const staticBatches = asset?.staticBatches || asset?.batches || {};
     const staticMeshes = {};
+    const activeShipPose = buildingStationKey ? stageSpecs[buildingStationKey]?.shipPose : null;
 
     for (const [bName, packed] of Object.entries(staticBatches)) {
       if (!Array.isArray(packed)) continue;
       const geo = trackGeo(decodePackedBatchGeometry(THREE, packed, scale));
       if (!geo) continue;
       const materialKey = batchMaterialKey(bName);
+      if (materialKey === 'stone' && activeShipPose) {
+        deconflictCoplanarLandingPier(geo, activeShipPose);
+      }
       const mat = sharedBatchMats[materialKey] || sharedBatchMats.stone;
       const mesh = new THREE.Mesh(geo, mat);
       mesh.name = 'batch-' + bName;
@@ -1195,13 +1278,13 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
           opacity,
           depthWrite: false,
           polygonOffset: true,
-          polygonOffsetFactor: -2,
-          polygonOffsetUnits: -2,
+          polygonOffsetFactor: -4,
+          polygonOffsetUnits: -8,
         })
       );
       mat.userData.tcSkipGeometry = true;
       const disc = new THREE.Mesh(sharedContactGeo, mat);
-      disc.position.set(x, y + 0.018, z);
+      disc.position.set(x, y + 0.042, z);
       disc.scale.set(rx * 2, 1, rz * 2);
       disc.renderOrder = 1;
       parentGroup.add(disc);
@@ -1583,12 +1666,9 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       if (!Number.isFinite(labelNdcA.x) || !Number.isFinite(labelNdcA.y) || labelNdcA.z >= 1.0) {
         continue;
       }
-      let maxY = 0.68;
-      if (labelNdcA.x < -0.34) {
-        maxY = 0.56;
-      } else if (activeKey === 'clinic' && labelNdcA.x > 0.30) {
-        maxY = 0.58;
-      }
+      const leftHudBlend = 1 - smoothstep(-0.46, -0.22, labelNdcA.x);
+      const rightHudBlend = activeKey === 'clinic' ? smoothstep(0.18, 0.42, labelNdcA.x) : 0;
+      const maxY = 0.68 - 0.12 * leftHudBlend - 0.10 * rightHudBlend;
       const nx = clamp(labelNdcA.x, -0.78, 0.78);
       const ny = clamp(labelNdcA.y, -0.50, maxY);
       projRecords.push({ sp, nx, ny, nz: labelNdcA.z, origX: labelNdcA.x, origY: labelNdcA.y, maxY });
@@ -1599,8 +1679,11 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       const b = projRecords[1];
       const dx = b.nx - a.nx;
       const dy = b.ny - a.ny;
-      if (Math.abs(dx) < 0.28 && Math.abs(dy) < 0.17) {
-        const pushX = (0.29 - Math.abs(dx)) * 0.5 * (dx >= 0 ? 1 : -1);
+      const overlapX = 1 - smoothstep(0.14, 0.30, Math.abs(dx));
+      const overlapY = 1 - smoothstep(0.09, 0.21, Math.abs(dy));
+      if (overlapX > 0 && overlapY > 0) {
+        const smoothDir = dx / Math.hypot(dx, 0.085);
+        const pushX = 0.135 * overlapX * overlapY * smoothDir;
         a.nx = clamp(a.nx - pushX, -0.78, 0.78);
         b.nx = clamp(b.nx + pushX, -0.78, 0.78);
       }
@@ -1642,38 +1725,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       if (introEl && !introEl.classList.contains('hidden')) return;
       const finaleEl = document.getElementById('finale');
       if (finaleEl && !finaleEl.classList.contains('hidden')) return;
-    }
-
-    const spec = stageSpecs[activeKey];
-    const preset = spec?.camPreset;
-    const sp = spec?.shipPose;
-    if (preset && sp && Number.isFinite(preset.lookX) && Number.isFinite(preset.lookZ)) {
-      let isFollowView = camera.fov > 47.0 && camera.fov < 53.0;
-      if (hasDom) {
-        const camBtn = document.getElementById('camBtn');
-        if (camBtn) {
-          const txt = camBtn.textContent || '';
-          if (txt.includes('俯瞰') || txt.includes('Overview') || txt.includes('近景') || txt.includes('Cinema')) {
-            isFollowView = false;
-          }
-        }
-      }
-      if (isFollowView) {
-        camera.getWorldDirection(camCheckDir);
-        const dirH = Math.hypot(camCheckDir.x, camCheckDir.z);
-        if (dirH > 1e-4) {
-          const perpShip = Math.abs((sp.x - camera.position.x) * camCheckDir.z - (sp.z - camera.position.z) * camCheckDir.x) / dirH;
-          const perpLook = Math.abs((preset.lookX - camera.position.x) * camCheckDir.z - (preset.lookZ - camera.position.z) * camCheckDir.x) / dirH;
-          if (perpLook > perpShip * 0.5 + 0.08) {
-            const shiftX = preset.lookX - sp.x;
-            const shiftZ = preset.lookZ - sp.z;
-            camera.position.x += shiftX;
-            camera.position.z += shiftZ;
-            camera.lookAt(preset.lookX, preset.lookY - 0.15, preset.lookZ);
-            camera.updateMatrixWorld();
-          }
-        }
-      }
     }
 
     clampActiveLabelsToSafeScreen(camera);
@@ -1975,7 +2026,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     stage.dropTargets[1].worldPos.set(rightPt[0], rightPt[1], rightPt[2]);
 
     addContactShadows(group, [
-      [stage.shipPose.x, stage.shipPose.y, stage.shipPose.z, 4.4, 4.4, 0.36],
       [-8.4, 2.08, -5.8, 3.6, 3.6, 0.34],
       [5.6, 2.08, -5.8, 3.6, 3.6, 0.34],
       [-1.4, 0.28, 0.6, 5.4, 5.4, 0.24],
@@ -2072,7 +2122,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     stage.dropTargets[1].worldPos.set(qryPt[0], qryPt[1], qryPt[2]);
 
     addContactShadows(group, [
-      [stage.shipPose.x, stage.shipPose.y, stage.shipPose.z, 4.4, 4.4, 0.34],
       [8.8, 0.42, -6.4, 2.5, 2.5, 0.30],
       [-8.6, 0.42, -0.8, 2.4, 2.4, 0.28],
       [5.6, 0.42, -1.2, 2.4, 2.4, 0.28],
@@ -2146,12 +2195,12 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       const flooded = kvFill > 0.82;
       const ragActive = telemetry.ragActive === true;
 
-      const targetTide = flooded ? 1.85 : 0.32 + kvFill * 0.45;
+      const targetTide = Math.min(0.51, flooded ? 0.51 : 0.30 + kvFill * 0.19);
       tideCur += (targetTide - tideCur) * Math.min(1, dt * 4.2);
       ragBlend += ((ragActive ? 1 : 0) - ragBlend) * Math.min(1, dt * 6.0);
 
       decoded.poseArtisan(time);
-      water.mesh.position.y = tideCur + Math.sin(time * 1.9) * 0.045;
+      water.mesh.position.y = Math.min(0.54, tideCur + Math.sin(time * 1.9) * 0.025);
       water.animate(time, flooded ? 0.65 : ragBlend * 0.35);
 
       if (airship) {
@@ -2206,7 +2255,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     stage.dropTargets[1].worldPos.set(bellPt[0], bellPt[1], bellPt[2]);
 
     addContactShadows(group, [
-      [stage.shipPose.x, stage.shipPose.y, stage.shipPose.z, 4.4, 4.4, 0.36],
       [-6.6, 2.58, -6.6, 5.2, 5.2, 0.38],
       [5.2, 1.58, -2.4, 4.8, 4.8, 0.34],
     ]);
@@ -2414,7 +2462,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     stage.dropTargets[1].worldPos.set(cranePt[0], cranePt[1], cranePt[2]);
 
     addContactShadows(group, [
-      [stage.shipPose.x, stage.shipPose.y, stage.shipPose.z, 4.4, 4.4, 0.36],
       [-8.6, 0.96, -3.4, 4.8, 3.4, 0.34],
       [6.4, 0.96, -4.4, 3.8, 3.4, 0.32],
     ]);
@@ -2560,7 +2607,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     ];
 
     const shadowSpecs = [
-      [stage.shipPose.x, stage.shipPose.y, stage.shipPose.z, 4.4, 4.4, 0.36],
       [-1.2, 0.34, -4.4, 3.8, 3.8, 0.32],
       [dockPt[0], 0.28, dockPt[2], 2.8, 2.8, 0.30],
       ...shrines.map(([sx, , sz]) => [sx, 0.56, sz, 2.4, 2.4, 0.30]),
@@ -2607,7 +2653,7 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       emissiveIntensity: 0.42,
       opacity: 0.72,
     });
-    mirrorPool.mesh.position.set(-1.2, 0.32, -1.6);
+    mirrorPool.mesh.position.set(-1.2, 0.385, -1.6);
     group.add(mirrorPool.mesh);
 
     // 徒弟小蒸汽艇周圈蒸馏共鸣金环
@@ -2788,7 +2834,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     stage.dropTargets[1].worldPos.set(-11.8, 7.6, 5.8);
 
     addContactShadows(group, [
-      [stage.shipPose.x, stage.shipPose.y, stage.shipPose.z, 4.4, 4.4, 0.38],
       [altarPt[0], 0.28, altarPt[2], 2.4, 2.4, 0.34],
       ...brokenPillars.map(([px, , pz]) => [px, 0.24, pz, 2.6, 2.6, 0.34]),
     ]);
@@ -2812,7 +2857,7 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
       emissiveIntensity: 0.44,
       opacity: 0.54,
     });
-    stormWater.mesh.position.set(-0.6, 0.20, -1.2);
+    stormWater.mesh.position.set(-0.6, 0.238, -1.2);
     group.add(stormWater.mesh);
 
     // 5 根凹槽断柱顶端悬浮警报晶核
@@ -2918,6 +2963,28 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     const decoded = decodeIslandAsset(asset, SCALE_6TO8, { cloneDynamicMats: true });
     group.add(decoded.container);
 
+    // The courtyard and right rim trees share baked batches with other props.
+    const treeBounds = [[9.2, 8.2, 0.7, 4.25], [16.5, 7.79, 0.29, 2.1]];
+    for (const [name, { geometry }] of Object.entries(decoded.staticMeshes)) {
+      const key = batchMaterialKey(name);
+      if (key !== 'timber' && key !== 'foliage') continue;
+      const { color, position } = geometry.attributes;
+      // Lift the baked walnut under the wood-grain map and warm the leaf shadows.
+      const lift = key === 'timber' ? [0.38, 0.54, 0.27] : [0.065, 0.045, 0.012];
+      const gain = key === 'timber' ? [2.2, 3.2, 4] : [1.16, 1, 1];
+      for (let i = 0; i < position.count; i++) {
+        const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+        if (!treeBounds.some(([cx, cz, low, high]) =>
+          Math.abs(x - cx) < 1.6 && Math.abs(z - cz) < 1.6 && y >= low && y <= high
+        )) continue;
+        color.setXYZ(i,
+          Math.min(1, lift[0] + gain[0] * color.getX(i)),
+          Math.min(1, lift[1] + gain[1] * color.getY(i)),
+          Math.min(1, lift[2] + gain[2] * color.getZ(i))
+        );
+      }
+    }
+
     const forgeRingA = decoded.animGroups.forgeRingA || null;
     const forgeRingB = decoded.animGroups.forgeRingB || null;
     const anvilPt = decoded.mounts.anvil || [1.8, 3.05, 1.8];
@@ -2949,7 +3016,6 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
     stage.dropTargets[1].worldPos.set(ringPivot[0], ringPivot[1] + 4.4, ringPivot[2]);
 
     addContactShadows(group, [
-      [stage.shipPose.x, stage.shipPose.y, stage.shipPose.z, 4.5, 4.5, 0.34],
       [anvilPt[0], 0.76, anvilPt[2], 3.1, 3.1, 0.34],
       [0.0, 0.76, -5.8, 4.8, 4.8, 0.36],
       [7.2, 0.76, -1.2, 2.6, 2.6, 0.28],
@@ -3157,6 +3223,10 @@ export function createDioramaManager({ THREE: ThreeIn, scene, helpers = {} } = {
   }
 
   function update(dt, time, telemetry = {}) {
+    const hostRenderer = scene?.userData?.tcRenderer;
+    if (hostRenderer && (!fallbackEnvByRenderer.has(hostRenderer) || !bossEnvByRenderer.has(hostRenderer))) {
+      prebakeDioramaReflections(THREE, hostRenderer);
+    }
     if (!activeKey) return;
     const entry = mounted.get(activeKey);
     if (!entry) return;

@@ -474,8 +474,9 @@ function createWorldEffects(scene) {
 
   function drawArc(arc, progress) {
     const { age, seed, distance, from, to, acrossX, acrossY } = arc;
-    const flicker = 0.90 + 0.10 * Math.cos(seed + age * (arc.beam ? 29 : 93));
-    arc.uniforms.fade.value = (1 - progress) ** (arc.beam ? 1.35 : 1.8) * flicker;
+    const attack = THREE.MathUtils.smoothstep(age, 0, Math.min(0.05, arc.duration * 0.20));
+    const release = 1 - THREE.MathUtils.smoothstep(progress, arc.beam ? 0.20 : 0.12, 1);
+    arc.uniforms.fade.value = attack * release;
     if (arc.beam) {
       if (age === 0) {
         const width = Math.min(1.45, 0.24 + distance * 0.031);
@@ -693,8 +694,10 @@ function createWorldEffects(scene) {
       const arc = arcs[i];
       if (!arc.mesh.visible) continue;
       arc.age += dt;
-      if (arc.age >= arc.duration) arc.mesh.visible = false;
-      else drawArc(arc, arc.age / arc.duration);
+      if (arc.age >= arc.duration) {
+        arc.uniforms.fade.value = 0;
+        arc.mesh.visible = false;
+      } else drawArc(arc, arc.age / arc.duration);
     }
     updatePetals(dt);
   }

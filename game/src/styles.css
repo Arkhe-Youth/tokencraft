@@ -1413,8 +1413,8 @@ button.tc-boss-pip{min-height:44px}
 #topbtns{gap:2px;min-width:0;margin-left:0}
 #topbtns .btn,.tc-dock-toggle,.tc-detail-trigger,.tc-chip,.tc-subtab,.tc-modal-close{
   border-radius:var(--button-radius);font-weight:var(--weight);transition:transform .18s var(--spring),background-color .18s,border-color .18s}
-#topbtns .btn{min-height:32px;padding:4px 6.5px;font-size:12px;letter-spacing:0;color:var(--ink)}
-#topbtns #langBtn{min-width:34px;padding-inline:6px}
+#topbtns .btn{min-height:32px;padding:4px 5px;font-size:11.5px;letter-spacing:0;color:var(--ink)}
+#topbtns #langBtn{min-width:32px;padding-inline:5px}
 #topbtns .btn:is(:hover,:focus-visible){background-color:#ffd48c20;border-color:var(--brass)}
 #topbtns .btn:active,.tc-chip:active,.tc-detail-trigger:active{transform:scale(.97)}
 #hud #wishCard,#hud #cabinDock,.tc-modal-sheet{
@@ -1569,6 +1569,20 @@ body:has(.tc-card-ui-root:not(.is-hidden):not(.tc-tray-hidden) .tc-hand-tray:not
   #topbar .tc-hud-badge-cnt,#topbar .tc-hud-xp-bar{display:none}
   body:has(.tc-card-ui-root:not(.is-hidden):not(.tc-tray-hidden) .tc-hand-tray:not(.is-collapsed)) .tc-npc-fab{
     bottom:calc(var(--tc-card-h,116px) + 46px + var(--safe-bottom,0px))
+  }
+}
+#topbar .tc-ship-status-pill{padding:5px 12px;font-size:13px}
+@media (max-width:680px){
+  body.tc-campaign-active #hud #topbar{min-width:0;max-width:100%;gap:3px}
+  body.tc-campaign-active #topbar #sentenceBar:has(.tc-ship-status-pill){
+    flex:1 1 0;min-width:0;max-width:100%;padding:2px;overflow:hidden;touch-action:auto
+  }
+  body.tc-campaign-active #topbar .tc-ship-status-pill{
+    flex:0 1 auto;min-width:0;max-width:100%;padding:2px 7px;overflow:hidden
+  }
+  body.tc-campaign-active #topbar .tc-hud-rank-pill{max-width:30vw}
+  body.tc-campaign-active #topbar :is(.tc-ship-status-text,.tc-hud-rank-top strong){
+    min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.2
   }
 }
 @media(prefers-reduced-motion:reduce){

@@ -35,6 +35,9 @@ const MIME_TYPES = {
   '.mjs': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
+  '.bin': 'application/octet-stream',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
@@ -43,6 +46,7 @@ const MIME_TYPES = {
   '.wasm': 'application/wasm',
   '.woff2': 'font/woff2',
   '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
   '.wav': 'audio/wav',
 };
 
@@ -82,30 +86,92 @@ function printHelp() {
   ].join('\n'));
 }
 
+function resolveStaticCandidate(relPath, searchRoots) {
+  const safeRel = path.normalize(relPath).replace(/^(\.\.(\/|\\|$))+/, '').replace(/^[/\\]+/, '');
+  for (const rootDir of searchRoots) {
+    const resolvedRoot = path.resolve(rootDir);
+    const candidate = path.resolve(resolvedRoot, safeRel);
+    if (
+      (candidate === resolvedRoot || candidate.startsWith(resolvedRoot + path.sep)) &&
+      fs.existsSync(candidate) &&
+      fs.statSync(candidate).isFile()
+    ) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
 function startStaticServer(htmlFilePath, fallbackRoot) {
   const resolvedHtml = path.resolve(htmlFilePath);
+  const htmlDir = path.dirname(resolvedHtml);
+  const gameDir = path.join(path.resolve(fallbackRoot), 'game');
+  const searchRoots = [...new Set([htmlDir, gameDir, path.resolve(fallbackRoot)])];
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
+      const method = (req.method || 'GET').toUpperCase();
       const pathname = decodeURIComponent((req.url || '/').split('?')[0]);
-      if (pathname === '/' || pathname === '/index.html' || pathname === '/game/index.html') {
+      if (pathname === '/favicon.ico') {
+        const fav = resolveStaticCandidate('favicon.ico', searchRoots);
+        if (!fav) {
+          res.writeHead(204);
+          res.end();
+          return;
+        }
+      }
+      if (pathname === '/' || pathname === '/index.html' || pathname === '/game/index.html' || pathname === '/docs/index.html') {
         if (!fs.existsSync(resolvedHtml)) {
           res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
           res.end('Entry HTML not found');
           return;
         }
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+        const stat = fs.statSync(resolvedHtml);
+        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': stat.size });
+        if (method === 'HEAD') {
+          res.end();
+          return;
+        }
         fs.createReadStream(resolvedHtml).pipe(res);
         return;
       }
-      const safeRel = path.normalize(pathname).replace(/^(\.\.(\/|\\|$))+/, '');
-      const candidate = path.join(fallbackRoot, safeRel);
-      if (!candidate.startsWith(fallbackRoot) || !fs.existsSync(candidate) || fs.statSync(candidate).isDirectory()) {
+      const candidate = resolveStaticCandidate(pathname, searchRoots);
+      if (!candidate) {
         res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
         res.end('Not found');
         return;
       }
       const ext = path.extname(candidate).toLowerCase();
-      res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+      const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+      const stat = fs.statSync(candidate);
+      const rangeHeader = req.headers.range;
+      if (rangeHeader && /^bytes=\d*-\d*$/.test(rangeHeader)) {
+        const [startStr, endStr] = rangeHeader.slice('bytes='.length).split('-');
+        const start = startStr ? Number.parseInt(startStr, 10) : 0;
+        const end = endStr ? Math.min(stat.size - 1, Number.parseInt(endStr, 10)) : stat.size - 1;
+        if (Number.isFinite(start) && Number.isFinite(end) && start >= 0 && start <= end && start < stat.size) {
+          res.writeHead(206, {
+            'Content-Type': contentType,
+            'Content-Range': `bytes ${start}-${end}/${stat.size}`,
+            'Accept-Ranges': 'bytes',
+            'Content-Length': end - start + 1,
+          });
+          if (method === 'HEAD') {
+            res.end();
+            return;
+          }
+          fs.createReadStream(candidate, { start, end }).pipe(res);
+          return;
+        }
+      }
+      res.writeHead(200, {
+        'Content-Type': contentType,
+        'Accept-Ranges': 'bytes',
+        'Content-Length': stat.size,
+      });
+      if (method === 'HEAD') {
+        res.end();
+        return;
+      }
       fs.createReadStream(candidate).pipe(res);
     });
     server.on('error', reject);

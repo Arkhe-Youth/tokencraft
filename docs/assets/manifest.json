@@ -1,0 +1,2491 @@
+{
+  "schema": "tokencraft-assets-v2",
+  "version": "1.01",
+  "totalUniqueModels": 142,
+  "allowedLicenses": [
+    "CC0-1.0",
+    "MIT",
+    "Apache-2.0",
+    "BSD-3-Clause",
+    "CC-BY-3.0",
+    "CC-BY-4.0"
+  ],
+  "packs": {
+    "tier1-heroes": {
+      "url": "./models/tier1-heroes.glb",
+      "bytes": 384024,
+      "gzipBytes": 175217,
+      "tris": 19337,
+      "modelCount": 4
+    },
+    "pack-mentors-royals": {
+      "url": "./models/pack-mentors-royals.glb",
+      "bytes": 1461032,
+      "gzipBytes": 810526,
+      "tris": 48993,
+      "modelCount": 18
+    },
+    "pack-companions-wildlife": {
+      "url": "./models/pack-companions-wildlife.glb",
+      "bytes": 1457228,
+      "gzipBytes": 573862,
+      "tris": 27512,
+      "modelCount": 18
+    },
+    "pack-bosses-12": {
+      "url": "./models/pack-bosses-12.glb",
+      "bytes": 1294944,
+      "gzipBytes": 794021,
+      "tris": 49097,
+      "modelCount": 15
+    },
+    "pack-world-props": {
+      "url": "./models/pack-world-props.glb",
+      "bytes": 1475808,
+      "gzipBytes": 850416,
+      "tris": 72476,
+      "modelCount": 87
+    }
+  },
+  "models": {
+    "xing_suo": {
+      "pack": "tier1-heroes",
+      "node": "xing_suo",
+      "category": "hero",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [
+        "Hit_A",
+        "Idle_A",
+        "Interact",
+        "Running_A",
+        "Walking_A",
+        "Cheering",
+        "Waving",
+        "Hammering",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit CC0) + TokenCraft Blender 4.5.9 Hero Pass"
+    },
+    "gudu_teardrop": {
+      "pack": "tier1-heroes",
+      "node": "gudu_teardrop",
+      "category": "hero-spirit",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [
+        "Idle_A",
+        "Cheering"
+      ],
+      "morphTargets": [
+        "mouthOpen",
+        "happy",
+        "surprised",
+        "proud"
+      ],
+      "license": "CC0-1.0",
+      "author": "TokenCraft Blender 4.5.9 Organic Subdivision Mesh (CC0-1.0)"
+    },
+    "xing_suo_spyglass": {
+      "pack": "tier1-heroes",
+      "node": "xing_suo_spyglass",
+      "category": "hero-prop",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "TokenCraft Blender 4.5.9 Open Prop (CC0-1.0)"
+    },
+    "gudu_ember_crown": {
+      "pack": "tier1-heroes",
+      "node": "gudu_ember_crown",
+      "category": "hero-prop",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "TokenCraft Blender 4.5.9 Open Prop (CC0-1.0)"
+    },
+    "dwarf_smith_anvil": {
+      "pack": "pack-mentors-royals",
+      "node": "dwarf_smith_anvil",
+      "category": "mentor",
+      "race": "dwarf",
+      "scale": [
+        1.16,
+        0.8,
+        1.16
+      ],
+      "animations": [
+        "Hit_A",
+        "Idle_A",
+        "Idle_B",
+        "Interact",
+        "Running_A",
+        "Walking_A",
+        "Cheering",
+        "Sit_Chair_Idle",
+        "Waving",
+        "Hammering",
+        "Working_A",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit)"
+    },
+    "dwarf_miner_gravel": {
+      "pack": "pack-mentors-royals",
+      "node": "dwarf_miner_gravel",
+      "category": "mentor",
+      "race": "dwarf",
+      "scale": [
+        1.14,
+        0.82,
+        1.14
+      ],
+      "animations": [
+        "Hit_A",
+        "Idle_A",
+        "Idle_B",
+        "Interact",
+        "Running_A",
+        "Walking_A",
+        "Cheering",
+        "Sit_Chair_Idle",
+        "Waving",
+        "Hammering",
+        "Working_A",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit)"
+    },
+    "elf_star_lucia": {
+      "pack": "pack-mentors-royals",
+      "node": "elf_star_lucia",
+      "category": "mentor",
+      "race": "elf",
+      "scale": [
+        0.93,
+        1.07,
+        0.93
+      ],
+      "animations": [
+        "Hit_A",
+        "Idle_A",
+        "Idle_B",
+        "Interact",
+        "Running_A",
+        "Walking_A",
+        "Cheering",
+        "Sit_Chair_Idle",
+        "Waving",
+        "Hammering",
+        "Working_A",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit)"
+    },
+    "elf_forest_syl": {
+      "pack": "pack-mentors-royals",
+      "node": "elf_forest_syl",
+      "category": "mentor",
+      "race": "elf",
+      "scale": [
+        0.94,
+        1.06,
+        0.94
+      ],
+      "animations": [
+        "Hit_A",
+        "Idle_A",
+        "Idle_B",
+        "Interact",
+        "Running_A",
+        "Walking_A",
+        "Cheering",
+        "Sit_Chair_Idle",
+        "Waving",
+        "Hammering",
+        "Working_A",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit)"
+    },
+    "king_otto": {
+      "pack": "pack-mentors-royals",
+      "node": "king_otto",
+      "category": "royal",
+      "race": "human-royal",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [
+        "Hit_A",
+        "Idle_A",
+        "Idle_B",
+        "Interact",
+        "Running_A",
+        "Walking_A",
+        "Cheering",
+        "Sit_Chair_Idle",
+        "Waving",
+        "Hammering",
+        "Working_A",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit) + TokenCraft Royal Sculpt"
+    },
+    "queen_celine": {
+      "pack": "pack-mentors-royals",
+      "node": "queen_celine",
+      "category": "royal",
+      "race": "human-royal",
+      "scale": [
+        0.97,
+        0.98,
+        0.97
+      ],
+      "animations": [
+        "Hit_A",
+        "Idle_A",
+        "Idle_B",
+        "Interact",
+        "Running_A",
+        "Walking_A",
+        "Cheering",
+        "Sit_Chair_Idle",
+        "Waving",
+        "Hammering",
+        "Working_A",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit) + TokenCraft Royal Sculpt"
+    },
+    "paladin_ironface": {
+      "pack": "pack-mentors-royals",
+      "node": "paladin_ironface",
+      "category": "mentor",
+      "race": "human-knight",
+      "scale": [
+        1.02,
+        1.02,
+        1.02
+      ],
+      "animations": [
+        "Hit_A",
+        "Idle_A",
+        "Idle_B",
+        "Interact",
+        "Running_A",
+        "Walking_A",
+        "Cheering",
+        "Sit_Chair_Idle",
+        "Waving",
+        "Hammering",
+        "Working_A",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit)"
+    },
+    "royal_guard_knight": {
+      "pack": "pack-mentors-royals",
+      "node": "royal_guard_knight",
+      "category": "royal-guard",
+      "race": "human-knight",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [
+        "Hit_A",
+        "Idle_A",
+        "Idle_B",
+        "Interact",
+        "Running_A",
+        "Walking_A",
+        "Cheering",
+        "Sit_Chair_Idle",
+        "Waving",
+        "Hammering",
+        "Working_A",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit)"
+    },
+    "witch_apothecary_bobo": {
+      "pack": "pack-mentors-royals",
+      "node": "witch_apothecary_bobo",
+      "category": "mentor",
+      "race": "witch",
+      "scale": [
+        0.96,
+        0.94,
+        0.96
+      ],
+      "animations": [
+        "Hit_A",
+        "Idle_A",
+        "Idle_B",
+        "Interact",
+        "Running_A",
+        "Walking_A",
+        "Cheering",
+        "Sit_Chair_Idle",
+        "Waving",
+        "Hammering",
+        "Working_A",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit)"
+    },
+    "wizard_merlin": {
+      "pack": "pack-mentors-royals",
+      "node": "wizard_merlin",
+      "category": "mentor",
+      "race": "wizard",
+      "scale": [
+        1,
+        1.02,
+        1
+      ],
+      "animations": [
+        "Hit_A",
+        "Idle_A",
+        "Idle_B",
+        "Interact",
+        "Running_A",
+        "Walking_A",
+        "Cheering",
+        "Sit_Chair_Idle",
+        "Waving",
+        "Hammering",
+        "Working_A",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit)"
+    },
+    "scholar_oliver": {
+      "pack": "pack-mentors-royals",
+      "node": "scholar_oliver",
+      "category": "mentor",
+      "race": "scholar",
+      "scale": [
+        0.98,
+        1.02,
+        0.98
+      ],
+      "animations": [
+        "Hit_A",
+        "Idle_A",
+        "Idle_B",
+        "Interact",
+        "Running_A",
+        "Walking_A",
+        "Cheering",
+        "Sit_Chair_Idle",
+        "Waving",
+        "Hammering",
+        "Working_A",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit)"
+    },
+    "cleric_viola": {
+      "pack": "pack-mentors-royals",
+      "node": "cleric_viola",
+      "category": "mentor",
+      "race": "elf-scholar",
+      "scale": [
+        0.95,
+        1.03,
+        0.95
+      ],
+      "animations": [
+        "Hit_A",
+        "Idle_A",
+        "Idle_B",
+        "Interact",
+        "Running_A",
+        "Walking_A",
+        "Cheering",
+        "Sit_Chair_Idle",
+        "Waving",
+        "Hammering",
+        "Working_A",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit)"
+    },
+    "grandmaster_cloudsail": {
+      "pack": "pack-mentors-royals",
+      "node": "grandmaster_cloudsail",
+      "category": "mentor",
+      "race": "master-shipwright",
+      "scale": [
+        1.08,
+        1.06,
+        1.08
+      ],
+      "animations": [
+        "Hit_A",
+        "Idle_A",
+        "Idle_B",
+        "Interact",
+        "Running_A",
+        "Walking_A",
+        "Cheering",
+        "Sit_Chair_Idle",
+        "Waving",
+        "Hammering",
+        "Working_A",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit)"
+    },
+    "golem_obsidian_seven": {
+      "pack": "pack-mentors-royals",
+      "node": "golem_obsidian_seven",
+      "category": "mentor",
+      "race": "construct",
+      "scale": [
+        1.08,
+        1.08,
+        1.08
+      ],
+      "animations": [
+        "Hit_A",
+        "Idle_A",
+        "Idle_B",
+        "Interact",
+        "Running_A",
+        "Walking_A",
+        "Cheering",
+        "Sit_Chair_Idle",
+        "Waving",
+        "Hammering",
+        "Working_A",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit)"
+    },
+    "crystal_twin_alpha": {
+      "pack": "pack-mentors-royals",
+      "node": "crystal_twin_alpha",
+      "category": "mentor-apprentice",
+      "race": "sprite",
+      "scale": [
+        0.78,
+        0.78,
+        0.78
+      ],
+      "animations": [
+        "Hit_A",
+        "Idle_A",
+        "Idle_B",
+        "Interact",
+        "Running_A",
+        "Walking_A",
+        "Cheering",
+        "Sit_Chair_Idle",
+        "Waving",
+        "Hammering",
+        "Working_A",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit)"
+    },
+    "crystal_twin_beta": {
+      "pack": "pack-mentors-royals",
+      "node": "crystal_twin_beta",
+      "category": "mentor-apprentice",
+      "race": "sprite",
+      "scale": [
+        0.78,
+        0.78,
+        0.78
+      ],
+      "animations": [
+        "Hit_A",
+        "Idle_A",
+        "Idle_B",
+        "Interact",
+        "Running_A",
+        "Walking_A",
+        "Cheering",
+        "Sit_Chair_Idle",
+        "Waving",
+        "Hammering",
+        "Working_A",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit)"
+    },
+    "villager_farmer_a": {
+      "pack": "pack-mentors-royals",
+      "node": "villager_farmer_a",
+      "category": "townfolk",
+      "race": "human",
+      "scale": [
+        0.98,
+        0.98,
+        0.98
+      ],
+      "animations": [
+        "Hit_A",
+        "Idle_A",
+        "Idle_B",
+        "Interact",
+        "Running_A",
+        "Walking_A",
+        "Cheering",
+        "Sit_Chair_Idle",
+        "Waving",
+        "Hammering",
+        "Working_A",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit)"
+    },
+    "villager_farmer_b": {
+      "pack": "pack-mentors-royals",
+      "node": "villager_farmer_b",
+      "category": "townfolk",
+      "race": "human",
+      "scale": [
+        0.96,
+        0.96,
+        0.96
+      ],
+      "animations": [
+        "Hit_A",
+        "Idle_A",
+        "Idle_B",
+        "Interact",
+        "Running_A",
+        "Walking_A",
+        "Cheering",
+        "Sit_Chair_Idle",
+        "Waving",
+        "Hammering",
+        "Working_A",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit)"
+    },
+    "owl_master_gewu": {
+      "pack": "pack-companions-wildlife",
+      "node": "owl_master_gewu",
+      "category": "companion",
+      "species": "owl",
+      "scale": [
+        0.85,
+        0.85,
+        0.85
+      ],
+      "animations": [
+        "idle",
+        "idle_alt",
+        "walk",
+        "fly",
+        "sit",
+        "call",
+        "hit"
+      ],
+      "license": "CC0-1.0",
+      "author": "Vuena"
+    },
+    "fox_companion_ali": {
+      "pack": "pack-companions-wildlife",
+      "node": "fox_companion_ali",
+      "category": "companion",
+      "species": "fox",
+      "scale": [
+        0.9,
+        0.9,
+        0.9
+      ],
+      "animations": [
+        "idle",
+        "idle_alt",
+        "walk",
+        "run",
+        "jump",
+        "sit",
+        "call"
+      ],
+      "license": "CC0-1.0",
+      "author": "Vuena"
+    },
+    "cat_ginger_tuanzi": {
+      "pack": "pack-companions-wildlife",
+      "node": "cat_ginger_tuanzi",
+      "category": "companion",
+      "species": "cat",
+      "scale": [
+        0.82,
+        0.82,
+        0.82
+      ],
+      "animations": [
+        "idle",
+        "idle_alt",
+        "walk",
+        "sit",
+        "sleep",
+        "call"
+      ],
+      "license": "CC0-1.0",
+      "author": "Vuena"
+    },
+    "otter_curator_inkpaw": {
+      "pack": "pack-companions-wildlife",
+      "node": "otter_curator_inkpaw",
+      "category": "companion",
+      "species": "otter",
+      "scale": [
+        0.95,
+        0.95,
+        0.95
+      ],
+      "animations": [
+        "Idle_A",
+        "Waving",
+        "Interact"
+      ],
+      "license": "CC0-1.0",
+      "author": "Mint CC0"
+    },
+    "hound_sniffer": {
+      "pack": "pack-companions-wildlife",
+      "node": "hound_sniffer",
+      "category": "companion",
+      "species": "dog",
+      "scale": [
+        0.42,
+        0.42,
+        0.42
+      ],
+      "animations": [
+        "AnimalArmature|Eating",
+        "AnimalArmature|Gallop",
+        "AnimalArmature|Idle",
+        "AnimalArmature|Walk"
+      ],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "parrot_repeater": {
+      "pack": "pack-companions-wildlife",
+      "node": "parrot_repeater",
+      "category": "companion-bird",
+      "species": "parrot",
+      "scale": [
+        0.018,
+        0.018,
+        0.018
+      ],
+      "animations": [
+        "parrot_A_"
+      ],
+      "license": "CC-BY-3.0",
+      "author": "Mirada / ro.me (three.js examples)"
+    },
+    "flamingo_glider": {
+      "pack": "pack-companions-wildlife",
+      "node": "flamingo_glider",
+      "category": "wildlife-bird",
+      "species": "flamingo",
+      "scale": [
+        0.018,
+        0.018,
+        0.018
+      ],
+      "animations": [
+        "flamingo_flyA_"
+      ],
+      "license": "CC-BY-3.0",
+      "author": "Mirada / ro.me (three.js examples)"
+    },
+    "stork_messenger": {
+      "pack": "pack-companions-wildlife",
+      "node": "stork_messenger",
+      "category": "wildlife-bird",
+      "species": "stork",
+      "scale": [
+        0.018,
+        0.018,
+        0.018
+      ],
+      "animations": [
+        "storkFly_B_"
+      ],
+      "license": "CC-BY-3.0",
+      "author": "Mirada / ro.me (three.js examples)"
+    },
+    "stag_forest_king": {
+      "pack": "pack-companions-wildlife",
+      "node": "stag_forest_king",
+      "category": "wildlife",
+      "species": "stag",
+      "scale": [
+        0.48,
+        0.48,
+        0.48
+      ],
+      "animations": [
+        "AnimalArmature|Eating",
+        "AnimalArmature|Gallop",
+        "AnimalArmature|Idle",
+        "AnimalArmature|Walk"
+      ],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "deer_meadow": {
+      "pack": "pack-companions-wildlife",
+      "node": "deer_meadow",
+      "category": "wildlife",
+      "species": "deer",
+      "scale": [
+        0.46,
+        0.46,
+        0.46
+      ],
+      "animations": [
+        "AnimalArmature|Eating",
+        "AnimalArmature|Gallop",
+        "AnimalArmature|Idle",
+        "AnimalArmature|Walk"
+      ],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "horse_white_steed": {
+      "pack": "pack-companions-wildlife",
+      "node": "horse_white_steed",
+      "category": "wildlife",
+      "species": "horse",
+      "scale": [
+        0.48,
+        0.48,
+        0.48
+      ],
+      "animations": [
+        "AnimalArmature|Eating",
+        "AnimalArmature|Gallop",
+        "AnimalArmature|Idle",
+        "AnimalArmature|Walk"
+      ],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "alpaca_cloud": {
+      "pack": "pack-companions-wildlife",
+      "node": "alpaca_cloud",
+      "category": "wildlife",
+      "species": "alpaca",
+      "scale": [
+        0.46,
+        0.46,
+        0.46
+      ],
+      "animations": [
+        "AnimalArmature|Eating",
+        "AnimalArmature|Gallop",
+        "AnimalArmature|Idle",
+        "AnimalArmature|Walk"
+      ],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "fox_meadow_swift": {
+      "pack": "pack-companions-wildlife",
+      "node": "fox_meadow_swift",
+      "category": "wildlife",
+      "species": "fox",
+      "scale": [
+        0.016,
+        0.016,
+        0.016
+      ],
+      "animations": [
+        "Survey",
+        "Walk",
+        "Run"
+      ],
+      "license": "CC0-1.0",
+      "author": "PixelMannen / Khronos glTF Sample"
+    },
+    "sheep_pastoral": {
+      "pack": "pack-companions-wildlife",
+      "node": "sheep_pastoral",
+      "category": "wildlife",
+      "species": "sheep",
+      "scale": [
+        0.65,
+        0.65,
+        0.65
+      ],
+      "animations": [
+        "Death",
+        "Idle",
+        "Jump",
+        "Run",
+        "Walk",
+        "WalkSlow",
+        "Idle_A",
+        "Walking_A"
+      ],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "llama_highland": {
+      "pack": "pack-companions-wildlife",
+      "node": "llama_highland",
+      "category": "wildlife",
+      "species": "llama",
+      "scale": [
+        0.65,
+        0.65,
+        0.65
+      ],
+      "animations": [
+        "Death",
+        "Idle",
+        "Jump",
+        "Run",
+        "Walk",
+        "WalkSlow",
+        "Idle_A",
+        "Walking_A"
+      ],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "pug_dock_pup": {
+      "pack": "pack-companions-wildlife",
+      "node": "pug_dock_pup",
+      "category": "wildlife",
+      "species": "dog",
+      "scale": [
+        0.6,
+        0.6,
+        0.6
+      ],
+      "animations": [
+        "Death",
+        "Idle",
+        "Jump",
+        "Run",
+        "Walk",
+        "WalkSlow",
+        "Idle_A",
+        "Waving",
+        "Interact"
+      ],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "koi_golden": {
+      "pack": "pack-companions-wildlife",
+      "node": "koi_golden",
+      "category": "wildlife-aquatic",
+      "species": "koi",
+      "scale": [
+        0.55,
+        0.55,
+        0.55
+      ],
+      "animations": [
+        "Fish_Armature|Attack",
+        "Fish_Armature|Death",
+        "Fish_Armature|Out_Of_Water",
+        "Fish_Armature|Swimming_Fast",
+        "Fish_Armature|Swimming_Impulse",
+        "Fish_Armature|Swimming_Normal",
+        "Idle_A"
+      ],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "phoenix_spirit_bird": {
+      "pack": "pack-companions-wildlife",
+      "node": "phoenix_spirit_bird",
+      "category": "wildlife-bird",
+      "species": "phoenix",
+      "scale": [
+        1.15,
+        1.15,
+        1.15
+      ],
+      "animations": [
+        "Idle_A",
+        "Cheering"
+      ],
+      "license": "CC0-1.0",
+      "author": "Mint CC0"
+    },
+    "boss_ch01_red_imp": {
+      "pack": "pack-bosses-12",
+      "node": "boss_ch01_red_imp",
+      "chapter": "ch01",
+      "category": "boss",
+      "scale": [
+        1.45,
+        1.45,
+        1.45
+      ],
+      "animations": [
+        "Idle_A",
+        "Skeletons_Taunt",
+        "Hit_A"
+      ],
+      "license": "CC0-1.0",
+      "author": "Mint CC0"
+    },
+    "boss_ch02_jester_clown": {
+      "pack": "pack-bosses-12",
+      "node": "boss_ch02_jester_clown",
+      "chapter": "ch02",
+      "category": "boss",
+      "scale": [
+        1.35,
+        1.35,
+        1.35
+      ],
+      "animations": [
+        "Death_A",
+        "Hit_A",
+        "Idle_A",
+        "Interact",
+        "Walking_A",
+        "Cheering",
+        "Skeletons_Taunt",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit)"
+    },
+    "boss_ch03_clockwork_clanker": {
+      "pack": "pack-bosses-12",
+      "node": "boss_ch03_clockwork_clanker",
+      "chapter": "ch03",
+      "category": "boss",
+      "scale": [
+        1.38,
+        1.38,
+        1.38
+      ],
+      "animations": [
+        "Death_A",
+        "Hit_A",
+        "Idle_A",
+        "Interact",
+        "Walking_A",
+        "Cheering",
+        "Skeletons_Taunt",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit)"
+    },
+    "boss_ch04_cyclops_monstrosity": {
+      "pack": "pack-bosses-12",
+      "node": "boss_ch04_cyclops_monstrosity",
+      "chapter": "ch04",
+      "category": "boss",
+      "scale": [
+        1.42,
+        1.42,
+        1.42
+      ],
+      "animations": [
+        "Death_A",
+        "Hit_A",
+        "Idle_A",
+        "Interact",
+        "Walking_A",
+        "Cheering",
+        "Skeletons_Taunt",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit)"
+    },
+    "boss_ch05_frost_golem": {
+      "pack": "pack-bosses-12",
+      "node": "boss_ch05_frost_golem",
+      "chapter": "ch05",
+      "category": "boss",
+      "scale": [
+        1.48,
+        1.48,
+        1.48
+      ],
+      "animations": [
+        "Death_A",
+        "Hit_A",
+        "Idle_A",
+        "Interact",
+        "Walking_A",
+        "Cheering",
+        "Skeletons_Taunt",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit)"
+    },
+    "boss_ch06_dirty_hoarder": {
+      "pack": "pack-bosses-12",
+      "node": "boss_ch06_dirty_hoarder",
+      "chapter": "ch06",
+      "category": "boss",
+      "scale": [
+        1.4,
+        1.4,
+        1.4
+      ],
+      "animations": [
+        "Death_A",
+        "Hit_A",
+        "Idle_A",
+        "Interact",
+        "Walking_A",
+        "Cheering",
+        "Skeletons_Taunt",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit)"
+    },
+    "boss_ch07_babble_slime": {
+      "pack": "pack-bosses-12",
+      "node": "boss_ch07_babble_slime",
+      "chapter": "ch07",
+      "category": "boss",
+      "scale": [
+        1.65,
+        1.65,
+        1.65
+      ],
+      "animations": [
+        "Idle_A",
+        "Hit_A"
+      ],
+      "license": "CC0-1.0",
+      "author": "Mint CC0"
+    },
+    "boss_ch07_repeater_mech": {
+      "pack": "pack-bosses-12",
+      "node": "boss_ch07_repeater_mech",
+      "chapter": "ch07",
+      "category": "boss-sub",
+      "scale": [
+        0.55,
+        0.55,
+        0.55
+      ],
+      "animations": [
+        "Dance",
+        "Idle",
+        "No",
+        "Punch",
+        "Walking",
+        "Wave",
+        "Yes"
+      ],
+      "license": "CC0-1.0",
+      "author": "Quaternius & Don McCurdy"
+    },
+    "boss_ch08_kraken_tentacle": {
+      "pack": "pack-bosses-12",
+      "node": "boss_ch08_kraken_tentacle",
+      "chapter": "ch08",
+      "category": "boss",
+      "scale": [
+        1.85,
+        1.85,
+        1.85
+      ],
+      "animations": [
+        "Idle_A",
+        "Skeletons_Taunt",
+        "Hit_A"
+      ],
+      "license": "CC0-1.0",
+      "author": "Mint CC0"
+    },
+    "boss_ch09_sycophant_knight": {
+      "pack": "pack-bosses-12",
+      "node": "boss_ch09_sycophant_knight",
+      "chapter": "ch09",
+      "category": "boss",
+      "scale": [
+        1.36,
+        1.36,
+        1.36
+      ],
+      "animations": [
+        "Death_A",
+        "Hit_A",
+        "Idle_A",
+        "Interact",
+        "Walking_A",
+        "Cheering",
+        "Skeletons_Taunt",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit)"
+    },
+    "boss_ch10_guessing_lich": {
+      "pack": "pack-bosses-12",
+      "node": "boss_ch10_guessing_lich",
+      "chapter": "ch10",
+      "category": "boss",
+      "scale": [
+        1.38,
+        1.38,
+        1.38
+      ],
+      "animations": [
+        "Death_A",
+        "Hit_A",
+        "Idle_A",
+        "Interact",
+        "Walking_A",
+        "Cheering",
+        "Skeletons_Taunt",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit)"
+    },
+    "boss_ch11_trojan_horse": {
+      "pack": "pack-bosses-12",
+      "node": "boss_ch11_trojan_horse",
+      "chapter": "ch11",
+      "category": "boss",
+      "scale": [
+        1.75,
+        1.75,
+        1.75
+      ],
+      "animations": [
+        "Idle_A",
+        "Hit_A"
+      ],
+      "license": "CC0-1.0",
+      "author": "Mint CC0"
+    },
+    "boss_ch12_overfit_dragon": {
+      "pack": "pack-bosses-12",
+      "node": "boss_ch12_overfit_dragon",
+      "chapter": "ch12",
+      "category": "boss",
+      "scale": [
+        1.95,
+        1.95,
+        1.95
+      ],
+      "animations": [
+        "Idle_A",
+        "Skeletons_Taunt",
+        "Hit_A"
+      ],
+      "license": "CC0-1.0",
+      "author": "Mint CC0"
+    },
+    "boss_minion_skeleton": {
+      "pack": "pack-bosses-12",
+      "node": "boss_minion_skeleton",
+      "chapter": "ch10",
+      "category": "boss-minion",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [
+        "Death_A",
+        "Hit_A",
+        "Idle_A",
+        "Interact",
+        "Walking_A",
+        "Cheering",
+        "Skeletons_Taunt",
+        "Spellcast_Raise"
+      ],
+      "license": "CC0-1.0",
+      "author": "Kay Lousberg (KayKit)"
+    },
+    "boss_minion_mushroom": {
+      "pack": "pack-bosses-12",
+      "node": "boss_minion_mushroom",
+      "chapter": "ch06",
+      "category": "boss-minion",
+      "scale": [
+        1.15,
+        1.15,
+        1.15
+      ],
+      "animations": [
+        "Idle_A",
+        "Hit_A"
+      ],
+      "license": "CC0-1.0",
+      "author": "Mint CC0"
+    },
+    "prop_blacksmith_shop": {
+      "pack": "pack-world-props",
+      "node": "prop_blacksmith_shop",
+      "category": "prop",
+      "subcategory": "building",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_village_inn": {
+      "pack": "pack-world-props",
+      "node": "prop_village_inn",
+      "category": "prop",
+      "subcategory": "building",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_windmill_village": {
+      "pack": "pack-world-props",
+      "node": "prop_windmill_village",
+      "category": "prop",
+      "subcategory": "building",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_bell_tower": {
+      "pack": "pack-world-props",
+      "node": "prop_bell_tower",
+      "category": "prop",
+      "subcategory": "building",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_cottage_1": {
+      "pack": "pack-world-props",
+      "node": "prop_cottage_1",
+      "category": "prop",
+      "subcategory": "building",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_cottage_2": {
+      "pack": "pack-world-props",
+      "node": "prop_cottage_2",
+      "category": "prop",
+      "subcategory": "building",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_cottage_3": {
+      "pack": "pack-world-props",
+      "node": "prop_cottage_3",
+      "category": "prop",
+      "subcategory": "building",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_cottage_4": {
+      "pack": "pack-world-props",
+      "node": "prop_cottage_4",
+      "category": "prop",
+      "subcategory": "building",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_sawmill": {
+      "pack": "pack-world-props",
+      "node": "prop_sawmill",
+      "category": "prop",
+      "subcategory": "building",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_sawmill_wheel": {
+      "pack": "pack-world-props",
+      "node": "prop_sawmill_wheel",
+      "category": "prop",
+      "subcategory": "mechanism",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_stable": {
+      "pack": "pack-world-props",
+      "node": "prop_stable",
+      "category": "prop",
+      "subcategory": "building",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_gazebo": {
+      "pack": "pack-world-props",
+      "node": "prop_gazebo",
+      "category": "prop",
+      "subcategory": "building",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_stone_well": {
+      "pack": "pack-world-props",
+      "node": "prop_stone_well",
+      "category": "prop",
+      "subcategory": "village",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_tower_windmill": {
+      "pack": "pack-world-props",
+      "node": "prop_tower_windmill",
+      "category": "prop",
+      "subcategory": "building",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_water_tower": {
+      "pack": "pack-world-props",
+      "node": "prop_water_tower",
+      "category": "prop",
+      "subcategory": "building",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_watchtower_roof": {
+      "pack": "pack-world-props",
+      "node": "prop_watchtower_roof",
+      "category": "prop",
+      "subcategory": "building",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_square_tower_arch": {
+      "pack": "pack-world-props",
+      "node": "prop_square_tower_arch",
+      "category": "prop",
+      "subcategory": "fortress",
+      "scale": [
+        1.25,
+        1.25,
+        1.25
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Kenney"
+    },
+    "prop_beacon_lighthouse": {
+      "pack": "pack-world-props",
+      "node": "prop_beacon_lighthouse",
+      "category": "prop",
+      "subcategory": "building",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "MIT",
+      "author": "GameHub Watchtower"
+    },
+    "prop_castle_gate": {
+      "pack": "pack-world-props",
+      "node": "prop_castle_gate",
+      "category": "prop",
+      "subcategory": "fortress",
+      "scale": [
+        1.3,
+        1.3,
+        1.3
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Kenney"
+    },
+    "prop_drawbridge": {
+      "pack": "pack-world-props",
+      "node": "prop_drawbridge",
+      "category": "prop",
+      "subcategory": "fortress",
+      "scale": [
+        1.3,
+        1.3,
+        1.3
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Kenney"
+    },
+    "prop_siege_ballista": {
+      "pack": "pack-world-props",
+      "node": "prop_siege_ballista",
+      "category": "prop",
+      "subcategory": "siege",
+      "scale": [
+        1.15,
+        1.15,
+        1.15
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Kenney"
+    },
+    "prop_siege_catapult": {
+      "pack": "pack-world-props",
+      "node": "prop_siege_catapult",
+      "category": "prop",
+      "subcategory": "siege",
+      "scale": [
+        1.15,
+        1.15,
+        1.15
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Kenney"
+    },
+    "prop_flag_banner_long": {
+      "pack": "pack-world-props",
+      "node": "prop_flag_banner_long",
+      "category": "prop",
+      "subcategory": "banner",
+      "scale": [
+        1.2,
+        1.2,
+        1.2
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Kenney"
+    },
+    "prop_flag_pennant": {
+      "pack": "pack-world-props",
+      "node": "prop_flag_pennant",
+      "category": "prop",
+      "subcategory": "banner",
+      "scale": [
+        1.2,
+        1.2,
+        1.2
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Kenney"
+    },
+    "prop_dungeon_arch": {
+      "pack": "pack-world-props",
+      "node": "prop_dungeon_arch",
+      "category": "prop",
+      "subcategory": "architecture",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_dungeon_arch_bars": {
+      "pack": "pack-world-props",
+      "node": "prop_dungeon_arch_bars",
+      "category": "prop",
+      "subcategory": "architecture",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_horse_statue": {
+      "pack": "pack-world-props",
+      "node": "prop_horse_statue",
+      "category": "prop",
+      "subcategory": "monument",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_market_stall_1": {
+      "pack": "pack-world-props",
+      "node": "prop_market_stall_1",
+      "category": "prop",
+      "subcategory": "market",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_market_stall_2": {
+      "pack": "pack-world-props",
+      "node": "prop_market_stall_2",
+      "category": "prop",
+      "subcategory": "market",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_village_cart": {
+      "pack": "pack-world-props",
+      "node": "prop_village_cart",
+      "category": "prop",
+      "subcategory": "vehicle",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_diorama_cart": {
+      "pack": "pack-world-props",
+      "node": "prop_diorama_cart",
+      "category": "prop",
+      "subcategory": "vehicle",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Kenney"
+    },
+    "prop_sail_ship": {
+      "pack": "pack-world-props",
+      "node": "prop_sail_ship",
+      "category": "prop",
+      "subcategory": "ship",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_boat_sail": {
+      "pack": "pack-world-props",
+      "node": "prop_boat_sail",
+      "category": "prop",
+      "subcategory": "ship",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_viking_ship": {
+      "pack": "pack-world-props",
+      "node": "prop_viking_ship",
+      "category": "prop",
+      "subcategory": "ship",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_row_skiff": {
+      "pack": "pack-world-props",
+      "node": "prop_row_skiff",
+      "category": "prop",
+      "subcategory": "ship",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_dock_long": {
+      "pack": "pack-world-props",
+      "node": "prop_dock_long",
+      "category": "prop",
+      "subcategory": "harbor",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_dock_wide": {
+      "pack": "pack-world-props",
+      "node": "prop_dock_wide",
+      "category": "prop",
+      "subcategory": "harbor",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_dock_stairs": {
+      "pack": "pack-world-props",
+      "node": "prop_dock_stairs",
+      "category": "prop",
+      "subcategory": "harbor",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_mine_entrance": {
+      "pack": "pack-world-props",
+      "node": "prop_mine_entrance",
+      "category": "prop",
+      "subcategory": "mining",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_blacksmith_anvil": {
+      "pack": "pack-world-props",
+      "node": "prop_blacksmith_anvil",
+      "category": "prop",
+      "subcategory": "smithy",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Mint CC0"
+    },
+    "prop_war_hammer_gold": {
+      "pack": "pack-world-props",
+      "node": "prop_war_hammer_gold",
+      "category": "prop",
+      "subcategory": "smithy",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_alchemy_cauldron": {
+      "pack": "pack-world-props",
+      "node": "prop_alchemy_cauldron",
+      "category": "prop",
+      "subcategory": "alchemy",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_bonfire_lit": {
+      "pack": "pack-world-props",
+      "node": "prop_bonfire_lit",
+      "category": "prop",
+      "subcategory": "hearth",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_brass_bell": {
+      "pack": "pack-world-props",
+      "node": "prop_brass_bell",
+      "category": "prop",
+      "subcategory": "clockwork",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_royal_throne": {
+      "pack": "pack-world-props",
+      "node": "prop_royal_throne",
+      "category": "prop",
+      "subcategory": "royal",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "TokenCraft Open Asset (Blender CC0)"
+    },
+    "prop_armillary_sphere": {
+      "pack": "pack-world-props",
+      "node": "prop_armillary_sphere",
+      "category": "prop",
+      "subcategory": "astronomy",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "TokenCraft Open Asset (Blender CC0)"
+    },
+    "prop_royal_crown_gold": {
+      "pack": "pack-world-props",
+      "node": "prop_royal_crown_gold",
+      "category": "prop",
+      "subcategory": "royal",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_royal_crown_gem": {
+      "pack": "pack-world-props",
+      "node": "prop_royal_crown_gem",
+      "category": "prop",
+      "subcategory": "royal",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_royal_chalice": {
+      "pack": "pack-world-props",
+      "node": "prop_royal_chalice",
+      "category": "prop",
+      "subcategory": "royal",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_grand_bookshelf": {
+      "pack": "pack-world-props",
+      "node": "prop_grand_bookshelf",
+      "category": "prop",
+      "subcategory": "archive",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_archive_shelf_large": {
+      "pack": "pack-world-props",
+      "node": "prop_archive_shelf_large",
+      "category": "prop",
+      "subcategory": "archive",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_feast_table_big": {
+      "pack": "pack-world-props",
+      "node": "prop_feast_table_big",
+      "category": "prop",
+      "subcategory": "furniture",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_study_table_small": {
+      "pack": "pack-world-props",
+      "node": "prop_study_table_small",
+      "category": "prop",
+      "subcategory": "furniture",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_wooden_bench_1": {
+      "pack": "pack-world-props",
+      "node": "prop_wooden_bench_1",
+      "category": "prop",
+      "subcategory": "furniture",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_wooden_bench_2": {
+      "pack": "pack-world-props",
+      "node": "prop_wooden_bench_2",
+      "category": "prop",
+      "subcategory": "furniture",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_stone_pedestal": {
+      "pack": "pack-world-props",
+      "node": "prop_stone_pedestal",
+      "category": "prop",
+      "subcategory": "monument",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_ornate_column": {
+      "pack": "pack-world-props",
+      "node": "prop_ornate_column",
+      "category": "prop",
+      "subcategory": "architecture",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_tome_open_1": {
+      "pack": "pack-world-props",
+      "node": "prop_tome_open_1",
+      "category": "prop",
+      "subcategory": "archive",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_tome_open_2": {
+      "pack": "pack-world-props",
+      "node": "prop_tome_open_2",
+      "category": "prop",
+      "subcategory": "archive",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_tome_closed": {
+      "pack": "pack-world-props",
+      "node": "prop_tome_closed",
+      "category": "prop",
+      "subcategory": "archive",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_parchment_scroll": {
+      "pack": "pack-world-props",
+      "node": "prop_parchment_scroll",
+      "category": "prop",
+      "subcategory": "archive",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_chest_closed": {
+      "pack": "pack-world-props",
+      "node": "prop_chest_closed",
+      "category": "prop",
+      "subcategory": "treasure",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_chest_ingots": {
+      "pack": "pack-world-props",
+      "node": "prop_chest_ingots",
+      "category": "prop",
+      "subcategory": "treasure",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_chest_gold": {
+      "pack": "pack-world-props",
+      "node": "prop_chest_gold",
+      "category": "prop",
+      "subcategory": "treasure",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_fantasy_chest": {
+      "pack": "pack-world-props",
+      "node": "prop_fantasy_chest",
+      "category": "prop",
+      "subcategory": "treasure",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Mint CC0"
+    },
+    "prop_coin_pile": {
+      "pack": "pack-world-props",
+      "node": "prop_coin_pile",
+      "category": "prop",
+      "subcategory": "treasure",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_crystal_cluster_1": {
+      "pack": "pack-world-props",
+      "node": "prop_crystal_cluster_1",
+      "category": "prop",
+      "subcategory": "crystal",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_crystal_cluster_2": {
+      "pack": "pack-world-props",
+      "node": "prop_crystal_cluster_2",
+      "category": "prop",
+      "subcategory": "crystal",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_crystal_cluster_3": {
+      "pack": "pack-world-props",
+      "node": "prop_crystal_cluster_3",
+      "category": "prop",
+      "subcategory": "crystal",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_potion_flask_1": {
+      "pack": "pack-world-props",
+      "node": "prop_potion_flask_1",
+      "category": "prop",
+      "subcategory": "alchemy",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_street_lantern": {
+      "pack": "pack-world-props",
+      "node": "prop_street_lantern",
+      "category": "prop",
+      "subcategory": "lighting",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Kenney"
+    },
+    "prop_wall_banner": {
+      "pack": "pack-world-props",
+      "node": "prop_wall_banner",
+      "category": "prop",
+      "subcategory": "banner",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_wall_torch": {
+      "pack": "pack-world-props",
+      "node": "prop_wall_torch",
+      "category": "prop",
+      "subcategory": "lighting",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_oak_barrel": {
+      "pack": "pack-world-props",
+      "node": "prop_oak_barrel",
+      "category": "prop",
+      "subcategory": "village",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_cargo_crate": {
+      "pack": "pack-world-props",
+      "node": "prop_cargo_crate",
+      "category": "prop",
+      "subcategory": "village",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_grain_bags": {
+      "pack": "pack-world-props",
+      "node": "prop_grain_bags",
+      "category": "prop",
+      "subcategory": "village",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_hay_stack": {
+      "pack": "pack-world-props",
+      "node": "prop_hay_stack",
+      "category": "prop",
+      "subcategory": "village",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_village_fence": {
+      "pack": "pack-world-props",
+      "node": "prop_village_fence",
+      "category": "prop",
+      "subcategory": "village",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_garden_hedge": {
+      "pack": "pack-world-props",
+      "node": "prop_garden_hedge",
+      "category": "prop",
+      "subcategory": "nature",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Kenney"
+    },
+    "prop_tree_crooked": {
+      "pack": "pack-world-props",
+      "node": "prop_tree_crooked",
+      "category": "prop",
+      "subcategory": "nature",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Kenney"
+    },
+    "prop_tree_high_round": {
+      "pack": "pack-world-props",
+      "node": "prop_tree_high_round",
+      "category": "prop",
+      "subcategory": "nature",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Kenney"
+    },
+    "prop_pine_tree_1": {
+      "pack": "pack-world-props",
+      "node": "prop_pine_tree_1",
+      "category": "prop",
+      "subcategory": "nature",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_birch_tree_1": {
+      "pack": "pack-world-props",
+      "node": "prop_birch_tree_1",
+      "category": "prop",
+      "subcategory": "nature",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_birch_autumn": {
+      "pack": "pack-world-props",
+      "node": "prop_birch_autumn",
+      "category": "prop",
+      "subcategory": "nature",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_flowerbed": {
+      "pack": "pack-world-props",
+      "node": "prop_flowerbed",
+      "category": "prop",
+      "subcategory": "nature",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_mushroom_cluster": {
+      "pack": "pack-world-props",
+      "node": "prop_mushroom_cluster",
+      "category": "prop",
+      "subcategory": "nature",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    },
+    "prop_rock_cluster": {
+      "pack": "pack-world-props",
+      "node": "prop_rock_cluster",
+      "category": "prop",
+      "subcategory": "nature",
+      "scale": [
+        1,
+        1,
+        1
+      ],
+      "animations": [],
+      "license": "CC0-1.0",
+      "author": "Quaternius (Tomas Laulhe)"
+    }
+  }
+}
